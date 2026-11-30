@@ -8,8 +8,10 @@ hardened tool bodies of the hand-lowered production agents (those bug-fixes are
 not in the IR and are out of scope for a mechanical transpile).
 
 Written in pure Jac, importing Python stdlib directly. The *generated* agents
-keep `::py::` for verbatim tool bodies — the faithful "run the skill's
-prescribed snippet, can't drift" choice (pipeline B.4).
+carry Python for verbatim tool bodies — the faithful "run the skill's
+prescribed snippet, can't drift" choice (pipeline B.4). Emitters write it as
+`::py::` blocks and pyembed.embed_py_blocks rewrites them last, since jac 0.40
+removed inline Python.
 
 Public API (used by the playground backend):
     transpile_ir(ir_text: str, name: str) -> str        # IR YAML -> .jac source
@@ -22,6 +24,7 @@ import os;
 import re;
 import from .toolib { builtin, builtin_names, builtin_catalogue }
 import from .envbind { extract_manifest, preflight_src, runpy_src, exec_subprocess_tools }
+import from .pyembed { embed_py_blocks }
 import from ...sigil_agir_yaml { load_agir }
 import from ...sigil_ais { PSEUDO_TOOLS }
 import glob as _glob;
@@ -3300,7 +3303,9 @@ def _transpile(ir_text: str, name: str, model_name: str = "") -> str {
 }
 
 def transpile_ir(ir_text: str, name: str, model_name: str = "") -> str {
-    return _transpile(ir_text, name, model_name);
+    # The emitters write `::py::` blocks; embed_py_blocks turns them into the form
+    # jac >= 0.40 accepts (see pyembed.jac). Last, so every emitter is covered.
+    return embed_py_blocks(_transpile(ir_text, name, model_name));
 }
 
 # Detect an agent's INPUT SHAPE beyond the task text: does it expect an image

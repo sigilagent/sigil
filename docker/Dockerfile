@@ -17,7 +17,12 @@
 #                            cache is keyed to the absolute path, and this path is
 #                            final, so the image ships warm)
 #   /home/jac/.sigil         Sigil's state: config, secrets, logs, run/ — a volume
-#   /opt/jac/state/pg        the graph: jac 0.37 keeps it in an embedded Postgres
+#   /opt/jac/pg              the Postgres distribution, fetched at build time. The
+#                            jac 0.40 base image no longer ships one, and without it
+#                            each container start tried to download Postgres into
+#                            a root-owned cache and never came up. Kept outside the
+#                            graph volume below, so no volume can hide it.
+#   /opt/jac/state/pg        the graph: jac keeps it in an embedded Postgres
 #                            cluster under $JAC_CACHE_HOME, one database per
 #                            project path — a volume. (.jac/data in the app holds
 #                            only Sigil's graph write lock; it stays in the image,
@@ -28,7 +33,7 @@
 #                            the graph still points at it — a volume. The build
 #                            creates it (it is gitignored, so not in the context):
 #                            a VOLUME Docker has to create itself is root-owned.
-ARG JAC_VERSION=0.37.25
+ARG JAC_VERSION=0.40.2
 FROM jaseci/jaclang:${JAC_VERSION}
 ARG JAC_VERSION
 # Links the published package (ghcr.io/sigilagent/sigil) to its repository.
@@ -48,8 +53,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && chown jac:jac "$JAC_CACHE_HOME"/rt/*/site/jaclang/client/_bun/bun \
     && chmod a+x "$JAC_CACHE_HOME"/rt/*/site/jaclang/client/_bun/bun \
-    && mkdir -p /opt/sigil/app /home/jac/.sigil "$JAC_CACHE_HOME/pg" \
-    && chown -R jac:jac /opt/sigil /home/jac/.sigil "$JAC_CACHE_HOME/pg" "$XDG_CACHE_HOME" \
+    && mkdir -p /opt/sigil/app /home/jac/.sigil "$JAC_CACHE_HOME/pg" "$JAC_CACHE_HOME/toolchains" /opt/jac/pg \
+    && chown -R jac:jac /opt/sigil /home/jac/.sigil "$JAC_CACHE_HOME/pg" "$JAC_CACHE_HOME/toolchains" /opt/jac/pg "$XDG_CACHE_HOME" \
     && printf '%s\n' \
         '#!/bin/sh' \
         '# Sigil launcher shim (docker/Dockerfile), the image twin of install.sh step 4' \
@@ -100,10 +105,15 @@ RUN want="$(sed -n 's/^jac-version *= *"=*\([0-9][0-9.]*\)".*/\1/p' jac.toml | h
     && { [ "$want" = "$have" ] || { echo "jac.toml pins jac $want; this image is jac $have (JAC_VERSION=$JAC_VERSION)." >&2; exit 1; }; } \
     && chmod +x sigil \
     && jac install \
+    && jac native build postgres \
+    && cp -a "$(ls -d "$JAC_CACHE_HOME"/pg/dist/*/ | head -1)". /opt/jac/pg/ \
+    && test -x /opt/jac/pg/bin/postgres \
     && SIGIL_NO_DAEMON=1 SIGIL_NO_SERVE=1 sigil local help | grep -q "the skill compiler" \
     && rm -rf .jac/data/* "$JAC_CACHE_HOME"/pg/* /home/jac/.sigil/* /tmp/* \
     && mkdir -p .jac/data src/crystallized
 
+# jac finds the distribution fetched above here, instead of downloading one per start.
+ENV JAC_PG_DIST=/opt/jac/pg
 VOLUME ["/home/jac/.sigil", "/opt/jac/state/pg", "/opt/sigil/app/src/crystallized"]
 EXPOSE 8199 1455
 

@@ -1809,9 +1809,9 @@ tools:
     src = transpile_ir(ir, "runpytest");
     assert "_sigil_run_py([sys.executable" in src, "the tool call was not rewritten";
     assert "def _sigil_run_py(" in src, "the runner was not emitted";
-    # every python block must be opened AND closed, or the jac parser reads
-    # python as jac from the first unbalanced fence onward
-    assert (src.count("::py::") % 2) == 0, "unbalanced ::py:: fences in the emitted module";
+    # no inline-python fence may survive lowering: jac >= 0.40 reads one as Jac
+    # (pyembed.embed_py_blocks turns every block into an embedded source)
+    assert "::py::" not in [ln.strip() for ln in src.splitlines()], "an inline ::py:: fence survived lowering";
 }
 
 # A record-shaped slot typed list[str] hands each record back as a JSON-object

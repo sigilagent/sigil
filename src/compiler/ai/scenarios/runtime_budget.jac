@@ -69,7 +69,10 @@ with entry:__main__ {
     os.environ["AGIR_STEP_BUDGET"] = "25";
     import spin_probe;
     outs: list[any] = ["q?", "unclear"] * 200;   # cognition never converges
-    m = MockLLM(model_name="mockllm", config={"outputs": outs});
+    # `any`: run() declares `model: Model` and this hands it a MockLLM on purpose.
+    # A spin_probe.jac left in the cwd by an earlier run makes the import resolve at
+    # compile time, and jac 0.40 would then reject the call as a type error.
+    m: any = MockLLM(model_name="mockllm", config={"outputs": outs});
     hit = False;
     try {
         spin_probe.run("spin forever", m, "");
