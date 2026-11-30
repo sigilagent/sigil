@@ -28,7 +28,7 @@
 #                            the graph still points at it — a volume. The build
 #                            creates it (it is gitignored, so not in the context):
 #                            a VOLUME Docker has to create itself is root-owned.
-ARG JAC_VERSION=0.37.25
+ARG JAC_VERSION=0.40.2
 FROM jaseci/jaclang:${JAC_VERSION}
 ARG JAC_VERSION
 # Links the published package (ghcr.io/sigilagent/sigil) to its repository.

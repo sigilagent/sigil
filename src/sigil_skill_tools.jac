@@ -46,6 +46,7 @@ import from .approvals { check_exec, allowlist_add }
 import from .sigil_workspace { _trace, ask_approval }
 import from .sigil_runtime { commit_now, skill_run_dir }
 import from .agent { run_task }
+import from .sigil_skill_tools_py { make_runner }
 
 # ---------------------------------------------------------------------------
 # Naming + description — one skill, one tool
@@ -219,25 +220,10 @@ def _run_locked(sig: str, t: str) -> str {
 # The tools themselves
 # ---------------------------------------------------------------------------
 def _make_tool(signature: str, description: str) -> any {
-    # One byLLM Tool per skill, minted fresh each turn. byLLM reads a tool's name
-    # from `func.__name__`, its description from `_jac_semstr`, and its parameter
-    # docs from `_jac_semstr_inner` — the same three things a `sem` block sets on
-    # a static tool, set here on a closure instead.
-    ::py::
-    def _runner(task: str = "") -> str:
-        return run_skill(signature, task)
-
-    _runner.__name__ = tool_name(signature)
-    _runner.__qualname__ = _runner.__name__
-    _runner.__annotations__ = {"task": str, "return": str}
-    _runner.__doc__ = description
-    _runner._jac_semstr = description
-    _runner._jac_semstr_inner = {
-        "task": "The task to run this skill on, in plain language. "
-                "Leave empty to run it on what it is for.",
-    }
-    ::py::
-    fn: any = _runner;
+    # One byLLM Tool per skill, minted fresh each turn. The closure carries the
+    # name, description and parameter docs byLLM reads (see make_runner).
+    fn: any = make_runner(lambda (task: str) -> str { return run_skill(signature, task); },
+                          tool_name(signature), description);
     return Tool(func=fn);
 }
 

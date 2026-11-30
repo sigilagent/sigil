@@ -10,14 +10,7 @@
 import ast;
 import shutil;
 
-::py::
-import os as _os
-
-
-def _rt_text():
-    here = _os.path.dirname(_os.path.abspath(__file__))
-    return open(_os.path.join(here, "assets", "osp_runtime.py.txt")).read()
-::py::
+import from .toolib_test_py { _rt_text }
 
 
 def _call_builtin(name: str, args: dict[str, any]) -> str {

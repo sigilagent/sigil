@@ -1454,7 +1454,7 @@ with entry:__main__ {
             if _det {
                 print("gate: FAILED  (G2_OVERLOAD: mega-slot lumping, "
                       + str(len(_det)) + " node(s))");
-                for _d in _det { print("  - " + str(_d)); }
+                for _dd in _det { print("  - " + str(_dd)); }
                 sys.exit(1);
             }
             print("gate: ok  (" + str(len(gv.module_src.splitlines())) + " lines lowered)");

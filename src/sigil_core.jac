@@ -447,7 +447,7 @@ def _embed(text: str, model: str) -> list[any] {
     # (openai text-embedding-3-*, ollama/nomic-embed-text, …). Non-raising.
     try {
         import litellm;
-        r = litellm.embedding(model=model, input=[text]);
+        r: any = litellm.embedding(model=model, input=[text]);
         return list(r["data"][0]["embedding"]);
     } except Exception as e { return []; }
 }

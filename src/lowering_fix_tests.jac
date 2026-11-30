@@ -25,32 +25,9 @@ import re;
 import ast;
 
 import from .compiler.mechanical.compiler { transpile_ir }
+import from .compiler.mechanical.pyembed { embedded_py }
 
-::py::
-import os as _os
-
-
-def _runtime_ns():
-    """Exec the injected runtime asset and hand back its namespace.
-
-    Same approach as report_fix_tests.jac: the asset is the thing that ships inside
-    every compiled agent, so the helpers are tested as text, exactly as emitted.
-    """
-    import subprocess as _subprocess, sys, json as _json, tempfile, glob as _glob
-    here = _os.path.dirname(_os.path.abspath(__file__))
-    path = _os.path.join(here, "compiler", "mechanical", "assets", "osp_runtime.py.txt")
-    src = open(path).read()
-    ns = {"os": _os, "sys": sys, "_subprocess": _subprocess, "_json": _json,
-          "tempfile": tempfile, "_glob": _glob}
-    exec(src, ns)
-    return ns
-
-
-def _asset_text():
-    here = _os.path.dirname(_os.path.abspath(__file__))
-    return open(_os.path.join(here, "compiler", "mechanical", "assets",
-                             "osp_runtime.py.txt")).read()
-::py::
+import from .lowering_fix_tests_py { _runtime_ns, _asset_text }
 
 
 # ---------------------------------------------------------------- the injected runtime
@@ -305,11 +282,10 @@ test "a py-block marker inside a tool body cannot split the emitted block" {
     # The delimiter is not line-anchored: an inner occurrence closed the block early and
     # the rest of the module (the entry point) was parsed as Jac.
     src = transpile_ir(PY_MARKER_IR, "marker_seal");
-    body = src.split("::py::");
-    assert len(body) == 3, "expected exactly one balanced py block, got "
-        + str(len(body) - 1) + " delimiter(s)";
-    assert ":: py ::" in src;                 # the inner marker was defused, not dropped
-    assert "inline python" in src;            # …and the body still rode along
+    py: list[str] = embedded_py(src);
+    assert len(py) == 1, "expected exactly one embedded python block, got " + str(len(py));
+    assert ":: py ::" in py[0];               # the inner marker was defused, not dropped
+    assert "inline python" in py[0];          # …and the body still rode along
 }
 
 
@@ -1278,7 +1254,7 @@ test "a tool body's multi-line string literal is emitted verbatim, not re-indent
     assert "    def build_module(" in src, "tool body should stay nested in its __impl";
     assert "        return src" in src, "body statements must still be indented";
     # and the whole python block still parses
-    py = src.split("::py::")[1];
+    py = embedded_py(src)[0];
     ast.parse(py);
 }
 
@@ -1732,20 +1708,7 @@ test "an edit source is matched by name overlap, and a path is never one" {
 # 27,206 chars). Uncaptured installs now go to a log; captured output is untouched.
 import from .compiler.mechanical.envbind { preflight_src }
 
-::py::
-def _popen_probe(ns):
-    """Drive the runtime's Popen wrapper with a stand-in for the real __init__ and
-    return the keyword arguments each call would have spawned with."""
-    seen = []
-    def fake(self, args, *a, **kw):
-        seen.append(dict(kw))
-    ns["_orig_popen_init"] = fake
-    pin = ns["_popen_init"]
-    pin(None, ["python3", "-m", "pip", "install", "pandas"])
-    pin(None, ["python3", "-m", "pip", "install", "pandas"], stdout=-1, stderr=-1)
-    pin(None, ["python3", "script.py"])
-    return seen
-::py::
+import from .lowering_fix_tests_py { _popen_probe }
 
 test "an uncaptured pip install is routed to a log; everything else is untouched" {
     ns = _runtime_ns();
@@ -1930,14 +1893,7 @@ test "an unparseable tool body is named as a gate error, not shipped as a stub" 
 # phone as raw braces and quotes (hackernews_topic_log, caught live) and read as
 # an error. The builtin renders JSON as plain lines before sending.
 # ---------------------------------------------------------------------------
-::py::
-def _send_render(body, text):
-    head = body.split("try:\n    _rows")[0]
-    src = "def _f(text):\n" + "\n".join("    " + l for l in head.splitlines()) + "\n    return _text\n"
-    ns = {}
-    exec(src, ns)
-    return ns["_f"](text)
-::py::
+import from .lowering_fix_tests_py { _send_render }
 
 import from .compiler.mechanical.toolib { builtin }
 

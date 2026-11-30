@@ -9,7 +9,7 @@ entry-point = "observatory"
 # ships breaking changes as clean breaks, so another version fails in ways that
 # look like Sigil bugs. jac itself only reads this at `jac scale deploy`.
 # Bump it WITH the migration that makes the tree work on the new version.
-jac-version = "==0.37.25"
+jac-version = "==0.40.2"
 
 # byLLM is CORE to jac: the native `jac` binary bundles it as the built-in `byllm`
 # plugin, so there is NO `pip install byllm`. Import it as
@@ -101,6 +101,14 @@ enabled = false
 # machinery under the name it has now.
 [scale.gateway]
 colocate = true
+
+# Sigil's own code runs on Python, as it always has. jac 0.40 compiles any module
+# nothing pins to the server to NATIVE code by default, and the native lowering
+# is not yet faithful for everything Sigil does: describe_schedule's string work
+# returned a different answer natively than on Python (src/sigil_cron.test.jac).
+# The browser app (web/) is not under src/ and stays client.
+[placement.pins]
+"src.*" = "server"
 
 [dependencies.npm]
 react = "^18.2.0"
