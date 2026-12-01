@@ -28,10 +28,14 @@ import from .sigil_acp_py { AcpError, PRESETS, DEFAULT_SPEC, author_spec, resolv
 import from .sigil_claude_cc { agent_run, FIXER }
 
 
-def author_run(prompt: str, cwd: str, max_turns: int = 40, persona: any = None, model: str = "") -> dict[str, any] {
-    # Run the configured authoring agent over `cwd`. Same result keys as
-    # agent_run (num_turns, total_cost_usd), plus "agent" naming who ran.
-    spec = author_spec();
+def author_run(prompt: str, cwd: str, max_turns: int = 40, persona: any = None, model: str = "",
+               spec: str = "", on_event: any = None) -> dict[str, any] {
+    # Run an authoring agent over `cwd`: `spec` if given, else the configured one
+    # (SIGIL_AUTHOR_AGENT). Same result keys as agent_run (num_turns,
+    # total_cost_usd), plus "agent" naming who ran. `on_event` sees an ACP
+    # agent's session updates as they happen; the built-in runner reports only
+    # at the end.
+    spec = spec or author_spec();
     agent: dict[str, any] = resolve_agent(spec);
     if not agent["argv"] {
         r: dict[str, any] = dict(agent_run(
@@ -42,7 +46,7 @@ def author_run(prompt: str, cwd: str, max_turns: int = 40, persona: any = None, 
         return r;
     }
     text = str(persona[2]) if persona else "";
-    return acp_run(str(agent["spec"]), prompt, cwd, text, max_turns, 0.0, None, oracle_commands());
+    return acp_run(str(agent["spec"]), prompt, cwd, text, max_turns, 0.0, on_event, oracle_commands());
 }
 
 

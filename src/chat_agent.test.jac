@@ -204,3 +204,57 @@ test "an interrupted turn leaves the request and what it had done in the convers
     assert "So far: two posts" in last;
     CHAT_HISTORY.clear();
 }
+
+glob CANVAS_AGIR: str = '''---
+name: greet_user
+description: Greet a user by name.
+---
+agir_version: 0.1
+types: {}
+walker:
+  name: GreetUserAgent
+  carries:
+    task:     { type: str, role: input, doc: "the task, with the person's name" }
+    name:     { type: str, produced_by: read_name, doc: "the person's name" }
+    greeting: { type: str, produced_by: write_greeting, doc: "a one-sentence greeting" }
+nodes:
+  - id: read_name
+    type: EXTRACT
+    output: str
+    reads: [task]
+    writes: [name]
+    doc: "Read the name from the task."
+  - id: write_greeting
+    type: GENERATE
+    output: str
+    reads: [name]
+    writes: [greeting]
+    doc: "Write a one-sentence greeting that includes the name."
+  - id: finish
+    type: RETURN
+    reads: [greeting]
+    doc: "Return the greeting."
+edges:
+  - { from: read_name, to: write_greeting }
+  - { from: write_greeting, to: finish }
+studio:
+  layout:
+    read_name: { x: 0, y: 0 }
+''';
+
+test "the Studio canvas tools edit the open AG-IR, gate it, and stay off without one" {
+    _CANVAS.clear();
+    assert not _canvas_on();
+    _CANVAS.update({"on": True, "agir": CANVAS_AGIR, "selected": "finish", "name": "greet_user", "changed": False});
+    assert _canvas_on();
+    seen = agir_read();
+    assert seen.startswith("Selected on the canvas: finish") and "write_greeting" in seen;
+    assert "exactly once" in agir_edit("type: str", "type: int");   # ambiguous: refused, nothing changed
+    assert not _CANVAS["changed"];
+    msg = agir_edit("Return the greeting.", "Return the greeting, unchanged.");
+    assert msg.startswith("Applied to the canvas. gate: ok"), msg;
+    assert _CANVAS["changed"] and "unchanged." in _CANVAS["agir"];
+    broke = agir_edit("to: finish", "to: nowhere");
+    assert "FAILED" in broke and "Fix what the gate names" in broke;
+    _CANVAS.clear();
+}
