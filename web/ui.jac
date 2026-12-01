@@ -84,6 +84,7 @@ glob:pub ICONS: dict[str, list[str]] = {
     "sun": ["M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0", "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"],
     "chevron": ["m9 6 6 6-6 6"],
     "copy": ["M8 8h11v11H8z", "M5 16V5h11"],
+    "edit": ["M12 20h9", "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"],
     "play": ["M7 5v14l11-7z"],
     "stop": ["M7 7h10v10H7z"],
     "grid": ["M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"],
