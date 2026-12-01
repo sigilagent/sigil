@@ -122,6 +122,10 @@ zod = "^4.3.6"
 "@hookform/resolvers" = "^5.2.2"
 vis-network = "^9.1.9"
 vis-data = "^7.1.9"
+# the Studio editor (web/builder/): canvas, layered layout, AG-IR text
+"@xyflow/react" = "^12.3.0"
+"@dagrejs/dagre" = "^1.1.4"
+yaml = "^2.6.0"
 
 [dependencies.npm.dev]
 vite = "^6.4.1"

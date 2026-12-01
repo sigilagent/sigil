@@ -375,6 +375,42 @@ session that writes the AG-IR against the compile oracle, keeping the grounded
 spec loop and the gate battery: `sigil --claude compile ./SKILL.md --agent`. See
 [claude-code](claude-code.md) for what that trades away.
 
+### Authoring agents
+
+The session that writes the AG-IR (and the agent a failing compile escalates to)
+need not be Claude Code. Any agent that speaks the
+[Agent Client Protocol](https://agentclientprotocol.com) can do it:
+
+```bash
+sigil compile ./SKILL.md --author gemini          # a preset
+sigil compile ./SKILL.md --author "acp:my-agent --acp"   # any ACP command line
+export SIGIL_AUTHOR_AGENT=codex                    # the default for --agent
+```
+
+| preset | runs |
+|---|---|
+| `claude-cc` (default) | the built-in Claude Code runner (`claude -p`) |
+| `claude` | `npx -y @zed-industries/claude-code-acp` |
+| `codex` | `npx -y @zed-industries/codex-acp` |
+| `gemini` | `gemini --experimental-acp` |
+| `qwen` | `qwen --experimental-acp` |
+| `goose` | `goose acp` |
+| `opencode` | `opencode acp` |
+
+Without `npx`, the npm-based presets run through bun (jac's own, if nothing else).
+Each agent uses its own login; Sigil never passes it an `ANTHROPIC_API_KEY` unless
+`SIGIL_CLAUDE_ALLOW_API_KEY` is set.
+
+Sigil is the ACP client, and it answers the agent's permission requests itself:
+reads and edits inside the scratch workspace are allowed, the one command allowed
+is the compile oracle (`sigil gate`, with no shell operators), and everything else
+(paths outside the workspace, other commands, web fetches) is refused. The rules
+are stated in the agent's first prompt; when an agent ends its turn on a refusal,
+Sigil tells it what was refused and why, and lets it finish (up to three times).
+The compile notes list anything it was refused. `SIGIL_ACP_KEEP_LOG=1` keeps the
+agent's own log. The Observatory's editor uses the same agents for chat-driven
+edits (see [overview](overview.md#the-observatory)).
+
 ## Running a compiled artifact
 
 An ejected artifact is a terminal app, not a script. Run it in a terminal

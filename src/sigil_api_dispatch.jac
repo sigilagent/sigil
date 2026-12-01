@@ -94,6 +94,12 @@ def api_dispatch(name: str, a: dict[str, any]) -> dict[str, any] {
                              "message": {"role": "assistant", "content": str(r["result"])}}]
             };
         }
+        elif name == "author_agents" {
+            # Who can author an AG-IR here: the built-in Claude Code runner and
+            # each known ACP agent, with whether it can start on this machine.
+            import from .sigil_acp { author_agents, author_spec }
+            payload["data"] = {"current": author_spec(), "agents": author_agents()};
+        }
         elif name == "models" {
             data: list[any] = [];
             for tier in ["frontier", "small", "router"] {

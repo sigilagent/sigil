@@ -17,6 +17,11 @@ scopes it with you and, once confident, proposes it with a Build button
 you hand it with the paperclip.
 
 #/studio/<signature> selects a skill, so a skill in the viewer can be linked to.
+#/studio/<signature>/edit opens it in the editor (web/builder/) in the viewer's
+place, and #/studio/~new/edit starts a blank one. While the editor is open the chat
+works on its document: every message carries the canvas text, and an edit the
+chat makes (its own agir_* tools, or an authoring agent the chat's picker names)
+comes back as one undoable step on the canvas.
 The panes talk through the page: a turn that compiled or ran a skill selects it,
 and the viewer's "Ask about this step" and "Run" put a chip on the chat's input.
 """
@@ -29,6 +34,7 @@ import from .ui {
 }
 import from .chat { ChatPane }
 import from .agir_canvas { AgirCanvas }
+import from .builder.builder { Builder }
 import from "./console_interop.js" { storeGet, storeSet, navTo, focusId, readFiles, seen, remember, copyText }
 import from react { useEffect }
 
@@ -326,6 +332,7 @@ def Viewer(sig: str, dark: bool, onFocus: Callable[[any], None], onChanged: Call
                 <Logo size={36}/>
                 <h2 className="m-0 text-[15px] font-semibold">No agent open</h2>
                 <p className="m-0 text-[13px] leading-relaxed text-muted">Pick one off the shelf, or ask Sigil to build one. Its AG-IR is drawn here as a graph you can click through.</p>
+                <a href="#/studio/~new/edit" className={BTN2_SM + " no-underline"}><Icon name="edit" size={12}/>Start on a blank canvas</a>
             </div>
         </section>;
     }
@@ -338,6 +345,10 @@ def Viewer(sig: str, dark: bool, onFocus: Callable[[any], None], onChanged: Call
                 {(<span className={chip("")}>{_originLabel(origin, fromSkill)}</span>) if d else None}
                 {(<span className={chip("acc")}>{str(model) + " of " + str(len(nodes)) + " steps decided by the model"}</span>) if (len(nodes) > 0) else None}
                 <span className="ml-auto flex flex-wrap items-center gap-2">
+                    {(<a href={"#/studio/" + sig + "/edit"} className={BTN2_SM + " no-underline"}
+                        title="Change it on a canvas, by hand or by asking the chat">
+                        <Icon name="edit" size={12}/>Edit
+                    </a>) if (d and d.agir) else None}
                     <button type="button" className={BTN_SM} onClick={lambda (e: MouseEvent) { onFocus({"sig": sig, "node": "", "run": True}); }}>
                         <Icon name="play" size={12} fill={True}/>Run
                     </button>
@@ -438,8 +449,13 @@ def:pub StudioPage(route: list[str], draft: str, clearDraft: Callable[[], None],
     has job: str = "";
     has asked: str = "";
     has shelfOpen: bool = True;
+    has canvas: any = None;       # what the editor holds: {text, signature, selected, name, dirty, steps}
+    has incoming: any = None;     # the chat's latest edit for the editor: {text, gate, note, n}
+    has inN: int = 0;
 
-    sig = str(route[1]) if ((len(route) > 1) and (str(route[0]) == "studio")) else "";
+    raw = str(route[1]) if ((len(route) > 1) and (str(route[0]) == "studio")) else "";
+    editing = (len(route) > 2) and (str(route[2]) == "edit") and (str(route[0]) == "studio");
+    sig = "" if (raw == "~new") else raw;
 
     async def loadSkills() {
         r = root spawn api_console(op="skills", args={});
@@ -482,6 +498,25 @@ def:pub StudioPage(route: list[str], draft: str, clearDraft: Callable[[], None],
         if (n == 0) and (not sig) { panes = False; }
     }
     def collapse() { shelfOpen = False; storeSet(SHELF_KEY, False); }
+    def onCanvas(c: any) { canvas = c; }
+    def applyAgir(x: any) {
+        inN = inN + 1;
+        incoming = {**x, "n": inN};
+    }
+    def askAbout(step: str) {
+        nm = str(canvas.name) if (canvas and canvas.name) else sig;
+        focus = {"sig": nm or "this agent", "node": step, "run": False};
+        focusId("chat-input");
+    }
+    def saved(s: str) {
+        loadSkills();
+        refresh();
+        if s != sig { navTo("/studio/" + s + "/edit"); }
+    }
+    def closeEditor() {
+        canvas = None;
+        navTo(("/studio/" + sig) if sig else "/");
+    }
     def expand(e: MouseEvent) { shelfOpen = True; storeSet(SHELF_KEY, True); }
     def newAgent() {
         focus = None;
@@ -497,14 +532,14 @@ def:pub StudioPage(route: list[str], draft: str, clearDraft: Callable[[], None],
     }, [sig]);
 
     pending = asked if asked else draft;
-    hero = (chatN == 0) and (not sig) and (not panes) and (not pending) and (not job);
+    hero = (chatN == 0) and (not sig) and (not panes) and (not pending) and (not job) and (not editing);
 
     if hero {
         return <Hero skills={skills} onAsk={askFirst} onJob={startJob} onOpen={openSkill}/>;
     }
 
     return <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
-        {if shelfOpen {
+        {if shelfOpen and (not editing) {
             <Shelf skills={skills} sig={sig} onCollapse={collapse} onNew={newAgent}/>
         } else {
             <div className="hidden lg:flex w-14 shrink-0 flex-col items-center gap-2 py-3 border-r border-line bg-ink-1">
@@ -515,10 +550,18 @@ def:pub StudioPage(route: list[str], draft: str, clearDraft: Callable[[], None],
                 <span className="font-mono text-[11px] text-faint">{str(len(skills))}</span>
             </div>
         }}
-        <div className="lg:w-[440px] xl:w-[480px] shrink-0 min-h-[70vh] lg:min-h-0 flex flex-col border-b lg:border-b-0 lg:border-r border-line">
+        <div className={("lg:w-[360px] xl:w-[400px]" if editing else "lg:w-[440px] xl:w-[480px]") + " shrink-0 min-h-[70vh] lg:min-h-0 flex flex-col border-b lg:border-b-0 lg:border-r border-line"}>
             <ChatPane draft={pending} clearDraft={clearAsked} refresh={refresh} onSkill={openSkill} onCount={counted}
-                focus={focus} clearFocus={clearFocus} job={job} clearJob={clearJob}/>
+                focus={focus} clearFocus={clearFocus} job={job} clearJob={clearJob}
+                canvas={canvas if editing else None} onAgir={applyAgir}/>
         </div>
-        <Viewer sig={sig} dark={dark} onFocus={setFocus} onChanged={loadSkills}/>
+        {if editing {
+            <section aria-label="Agent editor" className="flex-1 min-w-0 min-h-[85vh] lg:min-h-0 flex flex-col">
+                <Builder sig={sig} dark={dark} incoming={incoming} onDoc={onCanvas} onSaved={saved}
+                         onClose={closeEditor} onAsk={askAbout}/>
+            </section>
+        } else {
+            <Viewer sig={sig} dark={dark} onFocus={setFocus} onChanged={loadSkills}/>
+        }}
     </div>;
 }

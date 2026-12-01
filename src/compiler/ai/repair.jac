@@ -23,8 +23,8 @@ import from jaclang.byllm.lib { Model }
 import from .lift_types { CompileVerdict }
 import from .gates { compile_gate }
 # absolute imports (main.jac / gates.jac style): parent-relative `..` breaks here
-import from src.sigil_claude_cc { agent_run }
-import from src.sigil_runtime { repo_root, default_contract }
+import from src.sigil_acp { author_run, author_label }
+import from src.sigil_runtime { repo_root, project_root, default_contract }
 
 glob repair_llm: any = Model(model_name="gpt-4o-mini");
 glob _REPAIR_PINNED: bool = False;
@@ -117,7 +117,10 @@ def _sigil_bin() -> str {
     import shutil;
     found = shutil.which("sigil");
     if found { return str(found); }
-    local = os.path.join(repo_root(), "sigil");
+    # The checkout's launcher sits at the project root, beside src/ (repo_root()
+    # is src/ itself, where there is no launcher). Without this, an agent on a
+    # machine with no `sigil` on PATH was told to run a command that does not exist.
+    local = os.path.join(project_root(), "sigil");
     return local if os.path.exists(local) else "sigil";
 }
 
@@ -132,7 +135,7 @@ def claude_repair(ir_text: str, name: str, diagnostic: str) -> dict[str, any] {
     try {
         with open(ir_path, "w") as f { f.write(ir_text); }
         with open(os.path.join(work, "contract.md"), "w") as f { f.write(default_contract()); }
-        r = agent_run(
+        r = author_run(
             prompt=_repair_brief(name, diagnostic),
             cwd=work,
             model=os.getenv("SIGIL_CLAUDE_FRONTIER", "claude-cc/opus"),
@@ -141,13 +144,13 @@ def claude_repair(ir_text: str, name: str, diagnostic: str) -> dict[str, any] {
         out = Path(ir_path).read_text();
         changed = out.strip() != ir_text.strip();
         attempts.append(
-            "claude escalation: " + str(r.get("num_turns", "?")) + " turns, "
+            "agent escalation (" + str(r.get("agent") or author_label()) + "): " + str(r.get("num_turns", "?")) + " turns, "
             + ("IR rewritten" if changed else "IR unchanged")
             + (", $" + ("%.3f" % float(r.get("total_cost_usd") or 0.0)))
         );
         if not changed { out = ""; }
     } except Exception as e {
-        attempts.append("claude escalation failed: " + str(e)[:200]);
+        attempts.append("agent escalation (" + author_label() + ") failed: " + str(e)[:300]);
         out = "";
     } finally {
         try { shutil.rmtree(work); } except Exception {  }

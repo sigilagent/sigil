@@ -1215,7 +1215,7 @@ with entry:__main__ {
         # the skill on the graph; -e also ejects one runnable .jac program.
         path = _arg(argv, 1);
         if (not path) or path.startswith("-") {
-            print("usage: compile <SKILL.md> [--with <SKILL.md>]... [--task <task.md> [--task-bundle <dir>]] [-e|--eject [out.jac]] [--lint|--no-lint] [--clarify] [--no-adjudicate] [--strict] [--agent|--legacy]");
+            print("usage: compile <SKILL.md> [--with <SKILL.md>]... [--task <task.md> [--task-bundle <dir>]] [-e|--eject [out.jac]] [--lint|--no-lint] [--clarify] [--no-adjudicate] [--strict] [--agent [--author <agent>]|--legacy]");
         } else {
             eject = False; eject_path = ""; agent_author = False; strict = False;
             clarify = False; frontend = ""; lint_force = False; no_lint = False;
@@ -1228,6 +1228,13 @@ with entry:__main__ {
             while i < len(argv) {
                 flg = _arg(argv, i);   # not `a` — the entry block is one scope and `a` is reused below as a list
                 if flg == "--agent" { agent_author = True; }
+                # --author <agent>: who writes the AG-IR under --agent (and who
+                # the repair escalation runs): claude-cc, an ACP preset such as
+                # gemini, or acp:<command line>. Implies --agent.
+                elif flg == "--author" {
+                    os.environ["SIGIL_AUTHOR_AGENT"] = _arg(argv, i + 1);
+                    agent_author = True; i += 1;
+                }
                 elif flg == "--strict" { strict = True; }
                 elif flg == "--clarify" { clarify = True; }
                 # opt OUT of the adjudicator: assume Maybe for every obligation the
@@ -1431,33 +1438,15 @@ with entry:__main__ {
         if not irp {
             print("usage: gate <file.agir> [name]");
         } else {
-            import from src.compiler.ai.gates { compile_gate, gate_type_unification, det_overloaded }
+            # The checks live in sigil_builder.gate_report, shared with the Studio
+            # editor and the chat's AG-IR tools, so none of them can disagree with
+            # this verb about what passes (COMPILE, G4, G2_OVERLOAD).
+            import from src.sigil_builder { gate_report }
             with open(user_path(irp)) as f { ir_src = f.read(); }
             gname = _arg(argv, 2) if len(argv) > 2 else os.path.splitext(os.path.basename(irp))[0];
-            gv = compile_gate(ir_src, gname);
-            if not gv.ok {
-                print("gate: FAILED");
-                print(gv.errors);
-                sys.exit(1);
-            }
-            g9 = gate_type_unification(ir_src);
-            if g9 {
-                print("gate: FAILED  (COMPILE ok, G4 found " + str(len(g9)) + " issue(s))");
-                for i9 in g9 { print("  - " + str(i9)); }
-                sys.exit(1);
-            }
-            # Same helper the lift's gate battery uses, so `sigil gate` and the
-            # author loop cannot disagree about what counts as a mega-slot.
-            import from src.compiler.ai.author_direct { _views_from_ir }
-            (_wfdet, _vbdet) = _views_from_ir(ir_src);
-            _det = det_overloaded(_wfdet);
-            if _det {
-                print("gate: FAILED  (G2_OVERLOAD: mega-slot lumping, "
-                      + str(len(_det)) + " node(s))");
-                for _dd in _det { print("  - " + str(_dd)); }
-                sys.exit(1);
-            }
-            print("gate: ok  (" + str(len(gv.module_src.splitlines())) + " lines lowered)");
+            gr = gate_report(ir_src, gname);
+            print(gr["report"]);
+            if not gr["ok"] { sys.exit(1); }
         }
     } elif cmd == "channel" {
         sub = _arg(argv, 1);
@@ -1713,6 +1702,7 @@ with entry:__main__ {
         print("");
         print("compile & run skills");
         print("  compile <SKILL.md> [-e|--eject [out.jac]] [--agent]   gated compile onto the graph; -e ejects a standalone runnable .jac");
+        print("  compile <SKILL.md> --author <agent>   an agent authors the AG-IR: claude-cc, an ACP agent (gemini, codex, goose, ...) or acp:<cmd>");
         print("  lint <SKILL.md> [--fix]             the skill linter: authoring findings + suggested edits; --fix reviews & applies them one by one");
         print("  register-skill <path> [md|agir|osp] add a skill (SKILL.md runs the same compiler as `compile` / hand-authored AG-IR / precompiled OSP)");
         print("  solve \"<task>\" [skill]              route a task: run a compiled skill (HIT), compile a new one (MISS), or adapt one (PARTIAL)");

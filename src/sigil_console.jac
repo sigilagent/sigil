@@ -44,7 +44,8 @@ walker:pub api_console {
 glob LOCAL_OPS: list[str] = [
     "compile_start", "compile_status", "compile_answer", "compile_jobs",
     "secret_save", "secret_delete",
-    "connect_start", "connect_poll", "connect_key", "connect_remove"
+    "connect_start", "connect_poll", "connect_key", "connect_remove",
+    "builder_run_start", "builder_run_status", "builder_edit_start", "builder_edit_status"
 ];
 
 def console_endpoint(op: str, args: dict[str, any]) -> any {
@@ -94,6 +95,16 @@ def _local(op: str, a: dict[str, any]) -> any {
     if op == "connect_remove" {
         import from .sigil_connect { disconnect }
         return disconnect(str(a.get("provider") or ""));
+    }
+    if op.startswith("builder_") {
+        import from .sigil_builder { run_start, run_status, edit_start, edit_status }
+        if op == "builder_run_start" { return run_start(str(a.get("signature") or ""), str(a.get("task") or "")); }
+        if op == "builder_run_status" { return run_status(str(a.get("job") or "")); }
+        if op == "builder_edit_start" {
+            return edit_start(str(a.get("agir") or ""), str(a.get("message") or ""), list(a.get("transcript") or []),
+                              str(a.get("engine") or ""), str(a.get("selected") or ""));
+        }
+        if op == "builder_edit_status" { return edit_status(str(a.get("job") or ""), int(a.get("since") or 0)); }
     }
     return {"ok": False, "error": "unknown op '" + op + "'"};
 }
@@ -216,7 +227,7 @@ def console_dispatch(op: str, a: dict[str, any]) -> any {
         import from .chat_agent { web_chat_turn }
         import from .approvals { approvals_pending }
         t0 = time.time();
-        out = web_chat_turn(str(a.get("message") or ""), list(a.get("history") or []));
+        out = web_chat_turn(str(a.get("message") or ""), list(a.get("history") or []), dict(a.get("canvas") or {}));
         # The approvals this turn queued, so the reply can carry their cards.
         out["pending"] = [p for p in approvals_pending() if float(p["ts"]) >= t0 - 1.0];
         return out;
@@ -226,6 +237,23 @@ def console_dispatch(op: str, a: dict[str, any]) -> any {
         return web_chat_interrupt();
     }
     if op == "compile_run" { return compile_run(str(a.get("job") or "")); }
+    # The Studio editor (web/builder/): see src/sigil_builder.jac.
+    if op == "builder_gate" {
+        import from .sigil_builder { gate_report }
+        return gate_report(str(a.get("agir") or ""));
+    }
+    if op == "builder_save" {
+        import from .sigil_builder { save }
+        return save(str(a.get("agir") or ""));
+    }
+    if op == "builder_agents" {
+        import from .sigil_builder { agents }
+        return agents();
+    }
+    if op == "builder_edit_run" {
+        import from .sigil_builder { edit_run }
+        return edit_run(str(a.get("job") or ""));
+    }
     return {"ok": False, "error": "unknown op '" + op + "'"};
 }
 

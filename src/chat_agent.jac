@@ -51,6 +51,7 @@ glob _TOKEN_SINK: any = None; # callback(token) — the REPL renders streamed to
 glob _WEB_UI: bool = False;   # this turn came from the web console, which can show a Build button
 glob _SURFACE: str = "";     # where this turn's reply is read (a channel), for formatting
 glob _CHANNEL: dict[str, str] = {};   # {channel, peer} of a channel turn; empty elsewhere
+glob _CANVAS: dict[str, any] = {};   # the Studio editor's open AG-IR on a web turn: {agir, selected, name, changed}
 glob _WEB_TURN: any = threading.Lock();   # the server runs requests on threads; a web turn owns the chat state
 
 def set_token_sink(fn: any) -> None { _TOKEN_SINK = fn; }
@@ -190,6 +191,61 @@ def propose_agent(name: str = "", summary: str = "", skill_md: str = "") -> str 
     return ("Proposed '" + str(name or "agent") + "' to the user as a card with a Build button. "
             + "Do not compile it yourself. In your reply, say in a sentence or two what it will do "
             + "and that they can press Build, or tell you what to change.");
+}
+
+# ---------------------------------------------------------------------------
+# The Studio canvas — a web turn can carry the AG-IR open in the editor
+# (web/builder/). These three tools read and change THAT text, not the library:
+# the edited text goes back with the reply, lands on the canvas as one undoable
+# step, and nothing is saved until the person presses Save. Every write runs the
+# same gate as `sigil gate` (sigil_builder.gate_report) and hands the verdict back.
+# ---------------------------------------------------------------------------
+def _canvas_on() -> bool { return bool(_CANVAS.get("on")); }
+
+def _canvas_put(text: str) -> str {
+    import from .sigil_builder { gate_report }
+    _CANVAS["agir"] = text;
+    _CANVAS["changed"] = True;
+    g = gate_report(text, str(_CANVAS.get("name") or ""));
+    _CANVAS["gate"] = g;
+    _trace("agir_edit", ("gate ok" if g["ok"] else "gate failed"), bool(g["ok"]));
+    return ("Applied to the canvas. " + str(g["report"])
+            + ("" if g["ok"] else "\nFix what the gate names, then edit again."));
+}
+
+sem agir_read = """Read the AG-IR open on the Studio canvas: the YAML text, exactly as the editor
+holds it (unsaved edits included). Read it before you change it.""";
+def agir_read() -> str {
+    _trace("agir_read", str(_CANVAS.get("name") or "agent"));
+    text = str(_CANVAS.get("agir") or "");
+    sel = str(_CANVAS.get("selected") or "");
+    return (("Selected on the canvas: " + sel + "\n\n") if sel else "") + (text if text.strip() else "(the canvas is empty)");
+}
+
+sem agir_edit = """Change the AG-IR on the Studio canvas by replacing one exact span of its text
+(copy `old` from agir_read, including indentation; it must occur exactly once). Each edit
+is checked by Sigil's gate and the verdict comes back: keep editing until it passes.""";
+sem agir_edit.old = "The exact text to replace, copied from agir_read.";
+sem agir_edit.new = "What replaces it.";
+def agir_edit(old: str = "", new: str = "") -> str {
+    text = str(_CANVAS.get("agir") or "");
+    if not old { return "agir_edit needs `old`: an exact span of the current text (see agir_read)."; }
+    n = text.count(old);
+    if n != 1 {
+        _trace("agir_edit", "no unique match", False);
+        return ("`old` occurs " + str(n) + " times in the canvas text; it must occur exactly once. "
+                + "Call agir_read and copy a longer span.");
+    }
+    return _canvas_put(text.replace(old, new, 1));
+}
+
+sem agir_write = """Replace the whole AG-IR on the Studio canvas (for a new agent or a large rework;
+prefer agir_edit for small changes). Keep the `studio:` block from agir_read: it holds the
+canvas positions. Checked by Sigil's gate like agir_edit.""";
+sem agir_write.agir = "The complete AG-IR YAML.";
+def agir_write(agir: str = "") -> str {
+    if not str(agir).strip() { return "agir_write needs the complete AG-IR text."; }
+    return _canvas_put(str(agir));
 }
 
 def _propose_on() -> bool {
@@ -572,7 +628,8 @@ def chat_agent(message: str) -> str by chat_llm(
         model_connections, connect_model, use_model_provider,
         cfg_set_model, cfg_set_persona, cfg_set_prompt_mode,
         doc_index, read_docs, spawn_subagent, spawn_parallel
-    ] + skill_tools() + ([propose_agent] if _propose_on() else []),
+    ] + skill_tools() + ([propose_agent] if _propose_on() else [])
+      + ([agir_read, agir_edit, agir_write] if _canvas_on() else []),
     conversation=CHAT_HISTORY,
     incl_info=CHAT_INFO,
     max_react_iterations=14,
@@ -612,6 +669,16 @@ def _refresh_info(message: str) -> None {
     mems = recollect(message, 4);
     if mems { info["relevant_memory"] = [str(m["content"]) for m in mems]; }
     if _SURFACE { info["replying_on"] = _SURFACE; }
+    if _canvas_on() {
+        info["studio_canvas"] = (
+            "The person has the agent '" + str(_CANVAS.get("name") or "untitled") + "' open in the Studio editor"
+            + ((", with step '" + str(_CANVAS.get("selected")) + "' selected") if _CANVAS.get("selected") else "")
+            + ". When they ask to add, change, connect or remove steps, carries or tools, or to explain "
+            + "the agent, work on THAT document: agir_read first, then agir_edit (or agir_write), until "
+            + "the gate passes. Your edits land on their canvas; they save when they are happy. Use "
+            + "propose_agent only for a brand-new agent they want compiled from a SKILL.md."
+        );
+    }
     CHAT_INFO.clear();
     CHAT_INFO.update(info);
 }
@@ -806,7 +873,7 @@ def web_chat_interrupt() -> dict[str, any] {
     return {"ok": True, "running": request_interrupt("web")};
 }
 
-def web_chat_turn(message: str, history: list[any]) -> dict[str, any] {
+def web_chat_turn(message: str, history: list[any], canvas: dict[str, any] = {}) -> dict[str, any] {
     # One chat turn for the web console. The REPL keeps CHAT_HISTORY alive in its
     # own process; a console request runs in a fresh process, so the browser holds
     # the conversation and hands it back each turn. Same agent, same tools, same
@@ -819,6 +886,14 @@ def web_chat_turn(message: str, history: list[any]) -> dict[str, any] {
     with _WEB_TURN {
         CHAT_HISTORY = _starts_clean(_plain_history([h for h in list(history or []) if isinstance(h, dict)][-32:]));
         _WEB_UI = True;
+        _CANVAS.clear();
+        cv: dict[str, any] = dict(canvas or {});
+        if cv.get("on") {
+            import from .sigil_builder { agir_name }
+            text = str(cv.get("agir") or "");
+            _CANVAS.update({"on": True, "agir": text, "selected": str(cv.get("selected") or ""),
+                            "name": agir_name(text) if text.strip() else "untitled_agent", "changed": False});
+        }
         begin_turn("web");   # the console's Stop, or a message sent mid-turn
         try {
             out = chat_turn(message);
@@ -826,6 +901,11 @@ def web_chat_turn(message: str, history: list[any]) -> dict[str, any] {
             _WEB_UI = False;
             end_turn();
         }
+        if _CANVAS.get("changed") {
+            out["agir"] = str(_CANVAS.get("agir") or "");
+            out["agir_gate"] = _CANVAS.get("gate");   # the verdict on the last write, for the editor
+        }
+        _CANVAS.clear();
         out["history"] = _plain_last_user(_starts_clean(_plain_history(list(CHAT_HISTORY))), message);
         out["context"] = {**dict(CHAT_INFO), "chat_model": str(describe_soul().get("chat_model") or "")};
     }

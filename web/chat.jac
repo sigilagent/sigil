@@ -36,6 +36,7 @@ import from .compile { MODES }
 import from .compile_card { CompileCard }
 import from .markdown { Markdown }
 import from "./console_interop.js" { storeGet, storeSet, scrollToEnd, focusId, nowMs, fmtClock, readFiles }
+import from "./builder/agir.js" { sleep }
 import from react { useEffect }
 
 glob STORE_KEY: str = "sigil.chat";
@@ -376,6 +377,65 @@ def Assistant(x: any, idx: int, showTools: bool, busy: str,
     </div>;
 }
 
+# An authoring agent at work on the Studio canvas (sigil_builder.edit_*): what it
+# is doing as it does it, then its reply and whether the canvas changed. A finished
+# card is drawn from what the message kept, so a reload never applies an edit twice.
+def AgentEdit(x: any, idx: int, onFinish: Callable[[int, any], None]) -> JsxElement {
+    has events: list[any] = [];
+    has since: int = 0;
+    has now: int = 0;
+
+    async def poll(job: str) {
+        n = since;
+        seenAll: list[any] = list(events);
+        while True {
+            await sleep(1500);
+            r: any = None;
+            try {
+                rr = root spawn api_console(op="builder_edit_status", args={"job": job, "since": n});
+                r = rr.reports[0] if rr.reports else None;
+            } except Exception as e { r = None; }
+            now = nowMs();
+            if not r { continue; }
+            if not r.ok { onFinish(idx, {"ok": False, "error": str(r.error or "the edit was lost"), "changed": False}); return; }
+            if r.events and (len(r.events) > 0) {
+                seenAll = seenAll + list(r.events);
+                events = seenAll;
+            }
+            n = int(r.count or n);
+            since = n;
+            if r.done { onFinish(idx, r.result); return; }
+        }
+    }
+
+    useEffect(lambda {
+        if x.done { return; }
+        now = nowMs();
+        poll(str(x.job));
+        return;
+    }, [str(x.job)]);
+
+    shown: list[any] = list(x.events) if x.done else events;
+    secs = int(((nowMs() if (not x.done) else int(x.ended or x.at)) - int(x.at)) / 1000);
+    return <div className="flex-1 min-w-0 flex flex-col gap-2">
+        <div className="flex items-center gap-2 text-xs text-muted">
+            <span className={CHIP + " font-mono"}>{str(x.label or x.engine)}</span>
+            {(<Spinner label={"editing the canvas · " + _dur(secs)}/>) if (not x.done) else (<span>{"took " + _dur(secs)}</span>)}
+        </div>
+        {(<div className="flex flex-wrap gap-1.5">
+            {for (i, ev) in enumerate(shown[-12:]) {
+                <span key={"ev" + str(i)} className={TOOL_CHIP} title={str(ev.title)}>{str(ev.title)[:48]}</span>
+            }}
+        </div>) if (len(shown) > 0) else None}
+        {(<div className="text-sm leading-relaxed text-fg min-w-0"><Markdown text={str(x.reply)}/></div>) if (x.done and x.reply) else None}
+        {(<span className={"text-[12.5px] " + ("text-ok" if x.gateOk else "text-warn")}>
+            {"Applied to the canvas" + (" · gate ok" if x.gateOk else " · the gate still has problems (see the editor)")}
+        </span>) if (x.done and x.changed) else None}
+        {(<span className="text-[12.5px] text-muted">The canvas did not change.</span>) if (x.done and (not x.changed) and (not x.error)) else None}
+        {(<Note text={str(x.error)} tone="bad"/>) if (x.done and x.error) else None}
+    </div>;
+}
+
 def PanelSec(title: str, children: any = None) -> JsxElement {
     return <section className="flex flex-col gap-1.5">
         <h3 className={LABEL + " m-0"}>{title}</h3>
@@ -415,6 +475,11 @@ def _framed(t: str, focus: any) -> str {
     return "About skill " + str(focus.sig) + ((", step " + str(focus.node)) if focus.node else "") + ": " + t;
 }
 
+def _agentLabel(agents: list[any], spec: str) -> str {
+    for a in agents { if str(a.spec) == spec { return str(a.label); } }
+    return spec;
+}
+
 def _focusLabel(focus: any) -> str {
     if not focus { return ""; }
     if focus.run { return "run " + str(focus.sig); }
@@ -424,7 +489,8 @@ def _focusLabel(focus: any) -> str {
 def:pub ChatPane(draft: str, clearDraft: Callable[[], None], refresh: Callable[[], None],
                  onSkill: Callable[[str], None], onCount: Callable[[int], None],
                  focus: any, clearFocus: Callable[[], None],
-                 job: str, clearJob: Callable[[], None]) -> JsxElement {
+                 job: str, clearJob: Callable[[], None],
+                 canvas: any = None, onAgir: any = None) -> JsxElement {
     has msgs: list[any] = [];
     has history: list[any] = [];
     has ctx: any = None;
@@ -441,6 +507,8 @@ def:pub ChatPane(draft: str, clearDraft: Callable[[], None], refresh: Callable[[
     has panel: bool = False;
     has adopted: bool = False;
     has starting: bool = False;
+    has engine: str = "sigil";    # who edits the Studio canvas: "sigil" (this chat's agent) or an authoring agent's spec
+    has agents: list[any] = [];
 
     async def call(op: str, args: dict[str, any]) -> any {
         # A turn can run for minutes; a dropped request must not leave the page
@@ -468,6 +536,7 @@ def:pub ChatPane(draft: str, clearDraft: Callable[[], None], refresh: Callable[[
     def boot() {
         load();
         showTools = bool(storeGet("sigil.chatTools", True));
+        engine = str(storeGet("sigil.chatEngine", "sigil"));
         if int(TURN["since"]) > 0 {
             # A turn started before this page was last left is still running.
             running = True;
@@ -499,6 +568,10 @@ def:pub ChatPane(draft: str, clearDraft: Callable[[], None], refresh: Callable[[
         }
         fr: any = None if auto else focus;
         sent = _framed(t, fr);
+        if canvas and (engine != "sigil") and (not auto) {
+            await sendToAgent(t, sent, fr);
+            return;
+        }
         running = True;
         err = "";
         started = nowMs();
@@ -509,7 +582,8 @@ def:pub ChatPane(draft: str, clearDraft: Callable[[], None], refresh: Callable[[
         if not auto { compose = ""; }
         if fr { clearFocus(); }
         save(shown, history, ctx);
-        m: any = await call("chat_turn", {"message": sent, "history": _slim(_tail(history, SEND_CAP))});
+        cv: dict[str, any] = {"on": True, "agir": str(canvas.text), "selected": str(canvas.selected or "")} if canvas else {};
+        m: any = await call("chat_turn", {"message": sent, "history": _slim(_tail(history, SEND_CAP)), "canvas": cv});
         running = False;
         good = bool(m) and (not m.error) and (m.ok != False);
         if good {
@@ -520,8 +594,10 @@ def:pub ChatPane(draft: str, clearDraft: Callable[[], None], refresh: Callable[[
             asst = {
                 "role": "assistant", "text": str(m.reply or ""), "at": nowMs(),
                 "tools": tools, "pending": pend, "decided": {},
-                "interrupted": bool(m.interrupted), "proposal": _proposal(hs)
+                "interrupted": bool(m.interrupted), "proposal": _proposal(hs),
+                "edited": bool(m.agir)
             };
+            if m.agir and onAgir { onAgir({"text": str(m.agir), "gate": m.agir_gate, "note": "Sigil"}); }
             after: list[any] = msgs + [asst];
             msgs = after;
             history = hs;
@@ -544,6 +620,62 @@ def:pub ChatPane(draft: str, clearDraft: Callable[[], None], refresh: Callable[[
             queued = "";
             send(q, False);
         }
+    }
+
+    # The canvas, by an authoring agent: a job the card below the message follows.
+    async def sendToAgent(t: str, sent: str, fr: any) {
+        talk: list[any] = [];
+        for x in msgs[-10:] {
+            if str(x.role) == "user" { talk.append({"role": "user", "text": str(x.text)}); }
+            elif (str(x.role) in ["assistant", "agentedit"]) and x.text { talk.append({"role": "assistant", "text": str(x.text)}); }
+            elif (str(x.role) == "agentedit") and x.reply { talk.append({"role": "assistant", "text": str(x.reply)}); }
+        }
+        shown: list[any] = msgs + [{"role": "user", "text": t, "at": nowMs(), "auto": False, "focus": _focusLabel(fr)}];
+        msgs = shown;
+        compose = "";
+        if fr { clearFocus(); }
+        err = "";
+        m: any = await call("builder_edit_start", {"agir": str(canvas.text), "message": sent, "transcript": talk,
+                                                   "engine": engine, "selected": str(canvas.selected or "")});
+        if m and m.ok {
+            after: list[any] = shown + [{"role": "agentedit", "job": str(m.job), "engine": engine,
+                                          "label": _agentLabel(agents, engine), "at": nowMs(), "done": False}];
+            msgs = after;
+            save(after, history, ctx);
+        } else {
+            failed: list[any] = shown + [{"role": "error", "text": str(m.error) if (m and m.error) else "the edit did not start", "at": nowMs()}];
+            msgs = failed;
+            save(failed, history, ctx);
+        }
+    }
+
+    def finishEdit(idx: int, res: any) {
+        r: any = res if res else {};
+        out: list[any] = [];
+        landed: any = None;
+        for (i, x) in enumerate(msgs) {
+            if (i == idx) and (not x.done) {
+                g: any = r.gate if r.gate else None;
+                y = {**x, "done": True, "ended": nowMs(), "reply": str(r.reply or ""), "changed": bool(r.changed),
+                     "gateOk": bool(g and g.ok), "error": str(r.error or ""), "events": []};
+                out.append(y);
+                if r.changed { landed = {"text": str(r.agir), "gate": g, "note": str(x.label or x.engine)}; }
+            } else { out.append(x); }
+        }
+        msgs = out;
+        save(out, history, ctx);
+        if landed and onAgir and canvas { onAgir(landed); }
+        scrollToEnd("chat-log");
+    }
+
+    async def loadAgents() {
+        m: any = await call("builder_agents", {});
+        if m and m.ok { agents = [a for a in list(m.agents) if a.available]; }
+    }
+
+    def pickEngine(e: ChangeEvent) {
+        engine = str(e.target.value);
+        storeSet("sigil.chatEngine", engine);
     }
 
     def retry(i: int) {
@@ -698,6 +830,11 @@ def:pub ChatPane(draft: str, clearDraft: Callable[[], None], refresh: Callable[[
     }, [focus]);
 
     useEffect(lambda {
+        if canvas and (len(agents) == 0) { loadAgents(); }
+        return;
+    }, [bool(canvas)]);
+
+    useEffect(lambda {
         scrollToEnd("chat-log");
         onCount(len(msgs));
         return;
@@ -746,12 +883,24 @@ def:pub ChatPane(draft: str, clearDraft: Callable[[], None], refresh: Callable[[
         }
     }
     lastIdx = len(msgs) - 1;
+    agentBusy = len([x for x in msgs if (str(x.role) == "agentedit") and (not x.done)]) > 0;
+    canvasName = str(canvas.name or "this agent") if canvas else "";
     orphan = (not running) and (len(msgs) > 0) and (str(msgs[lastIdx].role) == "user");
     elapsed = int((clock - started) / 1000) if running else 0;
 
     return <section aria-label="Chat with Sigil" className="relative flex flex-col h-full min-h-0">
         <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-line">
             <h2 className="m-0 text-[13px] font-semibold mr-auto">Chat</h2>
+            {(<label className="inline-flex items-center gap-1.5 text-xs text-muted" title="Who makes the changes you ask for on the canvas">
+                <span>Edits by</span>
+                <select value={engine} onChange={pickEngine}
+                    className="h-8 rounded-lg border border-line-2 bg-ink-2 text-fg-2 text-xs px-2">
+                    <option value="sigil">Sigil</option>
+                    {for a in agents {
+                        <option key={str(a.spec)} value={str(a.spec)}>{str(a.label) + (" · ACP" if str(a.spec).startswith("acp:") else "")}</option>
+                    }}
+                </select>
+            </label>) if canvas else None}
             {(<span className={CHIP + " font-mono"}>{model}</span>) if model else None}
             <button type="button" aria-pressed={"true" if showTools else "false"} onClick={flipTools}
                 className={PRESS_ON if showTools else PRESS_OFF}>Tool calls</button>
@@ -764,7 +913,9 @@ def:pub ChatPane(draft: str, clearDraft: Callable[[], None], refresh: Callable[[
 
         <div id="chat-log" role="log" aria-label="Messages" className="flex-1 min-h-0 overflow-y-auto">
             <div className="px-4 pt-5 pb-3 flex flex-col gap-5">
-                {(<p className="m-0 text-[13px] leading-relaxed text-muted">Ask Sigil anything, or hand it a task. Describe an agent you want and it will scope it with you; once it is sure, you get a Build button. The paperclip compiles a skill folder you already have.</p>) if (booted and (len(msgs) == 0) and (not running)) else None}
+                {(<p className="m-0 text-[13px] leading-relaxed text-muted">{"You are editing " + canvasName + ". Ask for changes here (\"add a step that checks the CSV has headers\", \"wire verify back to draft when it fails\") and they land on the canvas, one undo each. "
+                    + ("Sigil makes them with its own tools." if engine == "sigil" else (_agentLabel(agents, engine) + " makes them in a scratch copy, checking each with sigil gate."))}</p>) if (booted and canvas and (len(msgs) == 0) and (not running)) else None}
+                {(<p className="m-0 text-[13px] leading-relaxed text-muted">Ask Sigil anything, or hand it a task. Describe an agent you want and it will scope it with you; once it is sure, you get a Build button. The paperclip compiles a skill folder you already have.</p>) if (booted and (not canvas) and (len(msgs) == 0) and (not running)) else None}
 
                 {for (i, x) in enumerate(msgs) {
                     if str(x.role) == "user" {
@@ -777,6 +928,12 @@ def:pub ChatPane(draft: str, clearDraft: Callable[[], None], refresh: Callable[[
                         <div key={"m" + str(i)}>
                             <Assistant x={x} idx={i} showTools={showTools} busy={busy} onDecide={decide}
                                 onBuild={build} building={starting}/>
+                            {(<span className="block pl-10 pt-1 text-[12.5px] text-ok">Changed the canvas · Ctrl Z in the editor undoes it</span>) if x.edited else None}
+                        </div>
+                    } elif str(x.role) == "agentedit" {
+                        <div key={"m" + str(i)} className="flex gap-3">
+                            <Avatar/>
+                            <AgentEdit x={x} idx={i} onFinish={finishEdit}/>
                         </div>
                     } elif str(x.role) == "compile" {
                         <div key={"m" + str(i)} className="flex gap-3">
@@ -821,7 +978,7 @@ def:pub ChatPane(draft: str, clearDraft: Callable[[], None], refresh: Callable[[
                 </span>) if focus else None}
                 <label htmlFor="chat-input" className="sr-only">Message Sigil</label>
                 <textarea id="chat-input" rows={2} value={compose}
-                    placeholder={("What should " + str(focus.sig) + " run on?") if (focus and focus.run) else "Message Sigil"}
+                    placeholder={("What should " + str(focus.sig) + " run on?") if (focus and focus.run) else (("Ask for a change to " + canvasName + "…") if canvas else "Message Sigil")}
                     onChange={lambda (e: ChangeEvent) { compose = e.target.value; }} onKeyDown={keyed}
                     className="resize-none max-h-48 bg-transparent border-0 outline-none text-sm leading-relaxed text-fg placeholder:text-faint"></textarea>
                 <div className="flex flex-wrap items-center gap-2">
@@ -835,7 +992,7 @@ def:pub ChatPane(draft: str, clearDraft: Callable[[], None], refresh: Callable[[
                     {(<Spinner label="Starting the compile…"/>) if starting else None}
                     <button type="button" aria-label="Send" className={BTN_SM + " ml-auto"}
                         title={"Stops the current answer and sends this" if running else "Send"}
-                        disabled={(busy != "") or (not compose.strip())}
+                        disabled={(busy != "") or (not compose.strip()) or (bool(canvas) and agentBusy)}
                         onClick={lambda (e: MouseEvent) { send(compose, False); }}>
                         <Icon name="send" size={14}/>Send
                     </button>

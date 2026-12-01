@@ -44,7 +44,8 @@ import from .flows { ViewBundle, KnowledgeItem, KnowledgeView, ToolDef }
 import from .gates { compile_gate, gate_standalone, gate_struct_cov }
 import from .report { finding, auto_gate, status_of }
 import from .repair { repair_compile_loop, _sigil_bin }
-import from src.sigil_claude_cc { agent_run, AUTHOR }
+import from src.sigil_claude_cc { AUTHOR }
+import from src.sigil_acp { author_run, author_label }
 import from src.sigil_runtime { repo_root }
 
 
@@ -199,7 +200,7 @@ def author_agir(skill: str, spec: RuleSet, name: str) -> dict[str, any] {
     out: str = "";
     try {
         _stage(work, skill, spec, name);
-        r = agent_run(
+        r = author_run(
             prompt=_brief(name, _must_trace(spec)),
             cwd=work,
             model=os.getenv("SIGIL_CLAUDE_FRONTIER", "claude-cc/opus"),
@@ -207,11 +208,13 @@ def author_agir(skill: str, spec: RuleSet, name: str) -> dict[str, any] {
             persona=AUTHOR
         );
         out = Path(os.path.join(work, "agent.ir")).read_text();
-        notes.append("author session: " + str(r.get("num_turns", "?")) + " turns, "
+        notes.append("author session (" + str(r.get("agent") or author_label()) + "): "
+                     + str(r.get("num_turns", "?")) + " turns, "
                      + str(len(out.splitlines())) + " IR lines, $"
-                     + ("%.3f" % float(r.get("total_cost_usd") or 0.0)));
+                     + ("%.3f" % float(r.get("total_cost_usd") or 0.0))
+                     + ((", refused: " + "; ".join([str(d) for d in r["denied"]])[:300]) if r.get("denied") else ""));
     } except Exception as e {
-        notes.append("author session failed: " + str(e)[:200]);
+        notes.append("author session (" + author_label() + ") failed: " + str(e)[:300]);
         out = "";
     } finally {
         try { shutil.rmtree(work); } except Exception {  }
