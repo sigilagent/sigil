@@ -122,6 +122,7 @@ def author_agents() -> list:
 
 class _Conn:
     def __init__(self, argv: list, cwd: str, env: dict, on_update, log_path: str, allow_exec: list = None):
+        self._log = log_path
         self._err = open(log_path, "ab") if log_path else subprocess.DEVNULL
         try:
             self.p = subprocess.Popen(
@@ -169,10 +170,10 @@ class _Conn:
         try:
             msg = q.get(timeout=timeout)
         except queue.Empty:
-            raise AcpError(method + ": no reply in " + str(int(timeout)) + "s")
+            raise AcpError(method + ": no reply in " + str(int(timeout)) + "s" + _tail(self._log))
         if "error" in msg:
             e = msg["error"] or {}
-            raise AcpError(method + ": " + str(e.get("message", e)) + " (" + str(e.get("code", "")) + ")")
+            raise AcpError(method + ": " + str(e.get("message", e)) + " (" + str(e.get("code", "")) + ")" + _tail(self._log))
         return msg.get("result")
 
     def notify(self, method: str, params: dict) -> None:
@@ -386,8 +387,9 @@ def acp_run(
     import tempfile
     fd, log = tempfile.mkstemp(prefix="sigil_acp_", suffix=".log")
     os.close(fd)
-    conn = _Conn(agent["argv"], cwd, dict(os.environ), on_update, log, allow_exec)
+    conn = _Conn(agent["argv"], cwd, _env(), on_update, log, allow_exec)
     stop = ""
+    resumes = 0
     try:
         init = conn.request("initialize", {
             "protocolVersion": PROTOCOL_VERSION,
@@ -403,29 +405,26 @@ def acp_run(
                 raise AcpError(agent["label"] + " needs you to sign in first: run it once on its own and log in (" + str(e) + ")")
             raise
         sid = sess["sessionId"]
-        text = (persona.strip() + "\n\n" + prompt) if persona and persona.strip() else prompt
-        q = conn.request_async("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": text}]})
+        text = rules(cwd, allow_exec) + "\n\n" + prompt
+        if persona and persona.strip():
+            text = persona.strip() + "\n\n" + text
         deadline = time.time() + timeout
-        cancelled_at = 0.0
+        seen = 0
+        resumes = 0
         while True:
-            try:
-                msg = q.get(timeout=1.0)
+            stats["text"] = []
+            stop = _turn(conn, sid, text, agent["label"], log, stats, max_turns, deadline)
+            fresh = conn.denied[seen:]
+            seen = len(conn.denied)
+            # Some agents (Claude Code among them) end the whole turn when a
+            # permission is refused, as if the user hit stop. Tell the agent
+            # what was refused and why, and let it finish within the rules.
+            if stop != "end_turn" or not fresh or resumes >= MAX_RESUMES:
                 break
-            except queue.Empty:
-                pass
-            now = time.time()
-            over = stats["tools"] > max_turns > 0
-            if (over or now > deadline) and not cancelled_at:
-                conn.notify("session/cancel", {"sessionId": sid})
-                cancelled_at = now
-            if cancelled_at and now - cancelled_at > 30:
-                raise AcpError(agent["label"] + " did not stop after a cancel")
-            if conn.closed and q.empty():
-                raise AcpError(agent["label"] + " exited mid-turn" + _tail(log))
-        if "error" in msg:
-            e = msg["error"] or {}
-            raise AcpError("session/prompt: " + str(e.get("message", e)) + _tail(log))
-        stop = str((msg.get("result") or {}).get("stopReason") or "")
+            if stats["tools"] > max_turns > 0 or time.time() > deadline:
+                break
+            resumes += 1
+            text = resume_prompt(fresh, cwd, allow_exec)
     finally:
         conn.close()
         if not os.getenv("SIGIL_ACP_KEEP_LOG"):
@@ -436,11 +435,66 @@ def acp_run(
     return {
         "agent": agent["spec"],
         "stop_reason": stop,
+        "resumes": resumes,
         "num_turns": stats["tools"],
         "total_cost_usd": stats["cost"],
         "result": "".join(stats["text"]),
         "denied": list(conn.denied),
     }
+
+
+MAX_RESUMES = 3
+
+
+def rules(cwd: str, allow_exec: list = None) -> str:
+    """The sandbox, stated up front so the agent does not learn it by refusal."""
+    cmds = [c for c in (allow_exec or []) if c]
+    run = ("The only shell commands you may run start with: " + ", ".join("`" + c + "`" for c in cmds) + "."
+           if cmds else "You may not run shell commands.")
+    return ("Sigil sandbox rules: read and edit files only inside " + cwd + ". " + run
+            + " No web access. Anything else is refused.")
+
+
+def resume_prompt(denied: list, cwd: str, allow_exec: list = None) -> str:
+    return ("Sigil's client refused: " + "; ".join(str(d) for d in denied) + ". "
+            + rules(cwd, allow_exec) + " Carry on with the original task within those rules"
+            " and finish it; do not retry what was refused.")
+
+
+def _turn(conn, sid: str, text: str, label: str, log: str, stats: dict, max_turns: int, deadline: float) -> str:
+    """One session/prompt round trip; cancels on the tool budget or the deadline."""
+    q = conn.request_async("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": text}]})
+    cancelled_at = 0.0
+    while True:
+        try:
+            msg = q.get(timeout=1.0)
+            break
+        except queue.Empty:
+            pass
+        now = time.time()
+        over = stats["tools"] > max_turns > 0
+        if (over or now > deadline) and not cancelled_at:
+            conn.notify("session/cancel", {"sessionId": sid})
+            cancelled_at = now
+        if cancelled_at and now - cancelled_at > 30:
+            raise AcpError(label + " did not stop after a cancel")
+        if conn.closed and q.empty():
+            raise AcpError(label + " exited mid-turn" + _tail(log))
+    if "error" in msg:
+        e = msg["error"] or {}
+        raise AcpError("session/prompt: " + str(e.get("message", e)) + _tail(log))
+    return str((msg.get("result") or {}).get("stopReason") or "")
+
+
+def _env() -> dict:
+    # Same rule as the built-in claude-cc path: an agent runs on its own login,
+    # never on an ANTHROPIC_API_KEY that happens to be in Sigil's environment,
+    # unless SIGIL_CLAUDE_ALLOW_API_KEY says so. The caller's env is untouched.
+    env = dict(os.environ)
+    if not os.environ.get("SIGIL_CLAUDE_ALLOW_API_KEY"):
+        env.pop("ANTHROPIC_API_KEY", None)
+        env.pop("ANTHROPIC_AUTH_TOKEN", None)
+    return env
 
 
 def _tail(log: str) -> str:

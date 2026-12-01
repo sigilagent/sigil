@@ -211,7 +211,8 @@ def author_agir(skill: str, spec: RuleSet, name: str) -> dict[str, any] {
         notes.append("author session (" + str(r.get("agent") or author_label()) + "): "
                      + str(r.get("num_turns", "?")) + " turns, "
                      + str(len(out.splitlines())) + " IR lines, $"
-                     + ("%.3f" % float(r.get("total_cost_usd") or 0.0)));
+                     + ("%.3f" % float(r.get("total_cost_usd") or 0.0))
+                     + ((", refused: " + "; ".join([str(d) for d in r["denied"]])[:300]) if r.get("denied") else ""));
     } except Exception as e {
         notes.append("author session (" + author_label() + ") failed: " + str(e)[:300]);
         out = "";

@@ -45,6 +45,13 @@ for line in sys.stdin:
         send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "s1"}})
     elif method == "session/prompt":
         text = p["prompt"][0]["text"]
+        if text.startswith("Sigil's client refused"):
+            # The client resumed us after refusals: note what it said, finish.
+            open(os.path.join(cwd, "resumed.txt"), "w").write(text)
+            update("s1", {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "finished"}})
+            send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+            continue
+        open(os.path.join(cwd, "prompt.txt"), "w").write(text)
         if mode == "loop":
             n = 0
             while True:
@@ -107,7 +114,15 @@ test "a whole turn: permission granted, files served inside the workspace only" 
     assert r["total_cost_usd"] == 0.25;
     # The persona leads the prompt; the agent echoed its first line into the file.
     assert open(os.path.join(work, "agent.ir")).read() == "name: x\n# You are the author.\n";
-    out = str(r["result"]);
+    # The sandbox is stated up front, not learned by refusal.
+    first = open(os.path.join(work, "prompt.txt")).read();
+    assert "Sigil sandbox rules" in first and "`sigil gate`" in first and "author the IR" in first;
+    # Four refusals ended the turn; the client said why and let the agent finish.
+    assert r["resumes"] == 1;
+    said = open(os.path.join(work, "resumed.txt")).read();
+    assert "rm -rf /" in said and "Carry on with the original task" in said;
+    assert r["result"] == "finished";                  # the last turn's answer
+    out = "".join([str((e.get("content") or {}).get("text") or "") for e in events if e.get("sessionUpdate") == "agent_message_chunk"]);
     assert "read:# You are the author." in out;       # line/limit honoured
     assert "escape:-32603" in out;                     # a write outside cwd is refused
     assert "term:-32601" in out;                       # no terminal capability, no terminal
