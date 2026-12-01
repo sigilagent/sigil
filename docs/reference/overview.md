@@ -70,6 +70,28 @@ The web console has three places, in its top bar:
   steps the model decides, squares run as code, dots route or return. In the viewer,
   click a step to inspect it, and **Ask Sigil about this step** frames your next
   message around it. Set `SIGIL_CHAT_PROPOSE=0` to turn the Build proposal off.
+
+  **Edit** (or **Start on a blank canvas**) swaps the viewer for the editor: the
+  AG-IR on a canvas you change by hand. Drag steps in from the palette, drop a wire
+  on empty canvas (or press **+** under a card) to add the next step already
+  connected, press `/` to search for any step or action, right-click anything, and
+  hover a carry to light up which steps write and read it. The side panel edits the
+  selected step, the carries and types, the tools' code and the raw YAML (both
+  ways). **Validate** runs the same gate as `sigil gate`, **Save** gates and then
+  registers the next version, and **Run** saves and runs it, lighting each step as
+  the agent reaches it. Every edit is one undo step, and unsaved work is kept per
+  agent in the browser.
+
+  While the editor is open, the chat edits the same document. Ask for a change
+  ("add a step that counts the tasks and pass it to save", "rename plan_ok") and it
+  lands on the canvas as one undoable step, with the steps it touched highlighted.
+  **Edits by** in the chat's header picks who makes it: **Sigil** (the chat agent,
+  through its `agir_read` / `agir_edit` / `agir_write` tools, each write gated) or
+  an authoring agent: the built-in Claude Code runner or any ACP agent Sigil knows
+  (see [Authoring agents](skill-compilation.md)). An authoring agent works on a
+  scratch copy as `agent.ir`, may edit only there and run only `sigil gate`, and
+  shows its tool calls as it goes. Nothing reaches the library until you press
+  **Save**.
 - **Dashboard** — what needs you (approvals, failing skills or schedules, unfaithful
   compiles) and a tile for every other page: runs, usage, memory, automations,
   approvals, model providers, channels, MCP & tools, compile reports, the full skill
