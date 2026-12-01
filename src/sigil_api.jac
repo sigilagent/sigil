@@ -43,7 +43,7 @@ glob API_NAMES: list[str] = [
     "configure", "solve", "register_skill", "add_mcp", "eval", "relearn",
     "forget", "chat", "models", "tools_invoke", "inbound", "cron_tick",
     "cron_list", "cron_runs", "cron_enable", "cron_remove", "skill_agir",
-    "tasks", "hooks", "channels", "approvals", "console"
+    "tasks", "hooks", "channels", "approvals", "console", "author_agents"
 ];
 
 def in_child() -> bool {

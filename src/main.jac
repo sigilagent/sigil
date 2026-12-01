@@ -1215,7 +1215,7 @@ with entry:__main__ {
         # the skill on the graph; -e also ejects one runnable .jac program.
         path = _arg(argv, 1);
         if (not path) or path.startswith("-") {
-            print("usage: compile <SKILL.md> [--with <SKILL.md>]... [--task <task.md> [--task-bundle <dir>]] [-e|--eject [out.jac]] [--lint|--no-lint] [--clarify] [--no-adjudicate] [--strict] [--agent|--legacy]");
+            print("usage: compile <SKILL.md> [--with <SKILL.md>]... [--task <task.md> [--task-bundle <dir>]] [-e|--eject [out.jac]] [--lint|--no-lint] [--clarify] [--no-adjudicate] [--strict] [--agent [--author <agent>]|--legacy]");
         } else {
             eject = False; eject_path = ""; agent_author = False; strict = False;
             clarify = False; frontend = ""; lint_force = False; no_lint = False;
@@ -1228,6 +1228,13 @@ with entry:__main__ {
             while i < len(argv) {
                 flg = _arg(argv, i);   # not `a` — the entry block is one scope and `a` is reused below as a list
                 if flg == "--agent" { agent_author = True; }
+                # --author <agent>: who writes the AG-IR under --agent (and who
+                # the repair escalation runs): claude-cc, an ACP preset such as
+                # gemini, or acp:<command line>. Implies --agent.
+                elif flg == "--author" {
+                    os.environ["SIGIL_AUTHOR_AGENT"] = _arg(argv, i + 1);
+                    agent_author = True; i += 1;
+                }
                 elif flg == "--strict" { strict = True; }
                 elif flg == "--clarify" { clarify = True; }
                 # opt OUT of the adjudicator: assume Maybe for every obligation the
@@ -1713,6 +1720,7 @@ with entry:__main__ {
         print("");
         print("compile & run skills");
         print("  compile <SKILL.md> [-e|--eject [out.jac]] [--agent]   gated compile onto the graph; -e ejects a standalone runnable .jac");
+        print("  compile <SKILL.md> --author <agent>   an agent authors the AG-IR: claude-cc, an ACP agent (gemini, codex, goose, ...) or acp:<cmd>");
         print("  lint <SKILL.md> [--fix]             the skill linter: authoring findings + suggested edits; --fix reviews & applies them one by one");
         print("  register-skill <path> [md|agir|osp] add a skill (SKILL.md runs the same compiler as `compile` / hand-authored AG-IR / precompiled OSP)");
         print("  solve \"<task>\" [skill]              route a task: run a compiled skill (HIT), compile a new one (MISS), or adapt one (PARTIAL)");

@@ -23,7 +23,7 @@ import from jaclang.byllm.lib { Model }
 import from .lift_types { CompileVerdict }
 import from .gates { compile_gate }
 # absolute imports (main.jac / gates.jac style): parent-relative `..` breaks here
-import from src.sigil_claude_cc { agent_run }
+import from src.sigil_acp { author_run, author_label }
 import from src.sigil_runtime { repo_root, default_contract }
 
 glob repair_llm: any = Model(model_name="gpt-4o-mini");
@@ -132,7 +132,7 @@ def claude_repair(ir_text: str, name: str, diagnostic: str) -> dict[str, any] {
     try {
         with open(ir_path, "w") as f { f.write(ir_text); }
         with open(os.path.join(work, "contract.md"), "w") as f { f.write(default_contract()); }
-        r = agent_run(
+        r = author_run(
             prompt=_repair_brief(name, diagnostic),
             cwd=work,
             model=os.getenv("SIGIL_CLAUDE_FRONTIER", "claude-cc/opus"),
@@ -141,13 +141,13 @@ def claude_repair(ir_text: str, name: str, diagnostic: str) -> dict[str, any] {
         out = Path(ir_path).read_text();
         changed = out.strip() != ir_text.strip();
         attempts.append(
-            "claude escalation: " + str(r.get("num_turns", "?")) + " turns, "
+            "agent escalation (" + str(r.get("agent") or author_label()) + "): " + str(r.get("num_turns", "?")) + " turns, "
             + ("IR rewritten" if changed else "IR unchanged")
             + (", $" + ("%.3f" % float(r.get("total_cost_usd") or 0.0)))
         );
         if not changed { out = ""; }
     } except Exception as e {
-        attempts.append("claude escalation failed: " + str(e)[:200]);
+        attempts.append("agent escalation (" + author_label() + ") failed: " + str(e)[:300]);
         out = "";
     } finally {
         try { shutil.rmtree(work); } except Exception {  }
