@@ -597,7 +597,7 @@ def:pub ChatPane(draft: str, clearDraft: Callable[[], None], refresh: Callable[[
                 "interrupted": bool(m.interrupted), "proposal": _proposal(hs),
                 "edited": bool(m.agir)
             };
-            if m.agir and onAgir { onAgir({"text": str(m.agir), "gate": None, "note": "Sigil"}); }
+            if m.agir and onAgir { onAgir({"text": str(m.agir), "gate": m.agir_gate, "note": "Sigil"}); }
             after: list[any] = msgs + [asst];
             msgs = after;
             history = hs;

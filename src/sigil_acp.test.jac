@@ -201,3 +201,14 @@ test "author_run on an ACP spec runs the ACP agent with the persona text" {
         assert "# Persona line." in open(os.path.join(work, "agent.ir")).read();
     } finally { os.environ.pop("SIGIL_AUTHOR_AGENT", ""); }
 }
+
+test "the gate an agent is told to run is one that exists, and one it may run" {
+    import from .sigil_runtime { project_root }
+    import from .compiler.ai.repair { _sigil_bin }
+    launcher = os.path.join(project_root(), "sigil");
+    assert os.path.exists(launcher);                  # the checkout's own launcher, beside src/
+    assert (launcher + " gate") in oracle_commands();
+    b = _sigil_bin();
+    assert b == "sigil" or os.path.exists(b), b;      # never a path that is not there
+    assert any([(b + " gate").startswith(c) for c in oracle_commands()]);
+}

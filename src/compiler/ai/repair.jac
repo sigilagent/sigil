@@ -24,7 +24,7 @@ import from .lift_types { CompileVerdict }
 import from .gates { compile_gate }
 # absolute imports (main.jac / gates.jac style): parent-relative `..` breaks here
 import from src.sigil_acp { author_run, author_label }
-import from src.sigil_runtime { repo_root, default_contract }
+import from src.sigil_runtime { repo_root, project_root, default_contract }
 
 glob repair_llm: any = Model(model_name="gpt-4o-mini");
 glob _REPAIR_PINNED: bool = False;
@@ -117,7 +117,10 @@ def _sigil_bin() -> str {
     import shutil;
     found = shutil.which("sigil");
     if found { return str(found); }
-    local = os.path.join(repo_root(), "sigil");
+    # The checkout's launcher sits at the project root, beside src/ (repo_root()
+    # is src/ itself, where there is no launcher). Without this, an agent on a
+    # machine with no `sigil` on PATH was told to run a command that does not exist.
+    local = os.path.join(project_root(), "sigil");
     return local if os.path.exists(local) else "sigil";
 }
 

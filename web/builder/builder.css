@@ -252,3 +252,5 @@
 .sb .top { flex-wrap: wrap; row-gap: 6px; }
 .sb button.icon.on { color: var(--accent); background: var(--hi); }
 .sb .agent-name { width: 180px; }
+.sb .react-flow__controls-button { padding: 5px; border-radius: 0; }
+.sb .react-flow__controls-button svg { max-width: 12px; max-height: 12px; fill: var(--muted); }

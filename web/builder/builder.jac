@@ -430,7 +430,7 @@ def:pub Builder(sig: str, dark: bool, incoming: any,
                 {"Saving…" if saving else "Save"}
             </button>
             <button className="primary" disabled={len(doc["nodes"]) == 0} onClick={lambda (e: MouseEvent) { act("run"); }}>
-                {"● Running" if running else "▶ Run"}
+                {"Running…" if running else "Run"}
             </button>
             <button className="ghost" title="Back to the read-only view" onClick={lambda (e: MouseEvent) { onClose(); }}>Done</button>
         </header>

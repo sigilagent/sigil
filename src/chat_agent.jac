@@ -207,6 +207,7 @@ def _canvas_put(text: str) -> str {
     _CANVAS["agir"] = text;
     _CANVAS["changed"] = True;
     g = gate_report(text, str(_CANVAS.get("name") or ""));
+    _CANVAS["gate"] = g;
     _trace("agir_edit", ("gate ok" if g["ok"] else "gate failed"), bool(g["ok"]));
     return ("Applied to the canvas. " + str(g["report"])
             + ("" if g["ok"] else "\nFix what the gate names, then edit again."));
@@ -900,7 +901,10 @@ def web_chat_turn(message: str, history: list[any], canvas: dict[str, any] = {})
             _WEB_UI = False;
             end_turn();
         }
-        if _CANVAS.get("changed") { out["agir"] = str(_CANVAS.get("agir") or ""); }
+        if _CANVAS.get("changed") {
+            out["agir"] = str(_CANVAS.get("agir") or "");
+            out["agir_gate"] = _CANVAS.get("gate");   # the verdict on the last write, for the editor
+        }
         _CANVAS.clear();
         out["history"] = _plain_last_user(_starts_clean(_plain_history(list(CHAT_HISTORY))), message);
         out["context"] = {**dict(CHAT_INFO), "chat_model": str(describe_soul().get("chat_model") or "")};

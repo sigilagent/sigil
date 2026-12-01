@@ -54,11 +54,11 @@ def oracle_commands() -> list[str] {
     # The one command line an authoring agent may run: the compile oracle its
     # brief names (`<sigil> gate agent.ir <name>`), however sigil is reached.
     import shutil;
-    import from .sigil_runtime { repo_root }
+    import from .sigil_runtime { project_root }
     out: list[str] = ["sigil gate", "./sigil gate"];
     found = shutil.which("sigil");
     if found { out.append(str(found) + " gate"); }
-    local = os.path.join(repo_root(), "sigil");
+    local = os.path.join(project_root(), "sigil");   # the checkout's launcher, beside src/
     if os.path.exists(local) { out.append(local + " gate"); }
     return out;
 }
