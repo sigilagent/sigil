@@ -25,6 +25,8 @@
 #                  puts its own `sigil` there and keeps this shim private)
 #   SIGIL_REF      branch / tag / commit       (default: main in the repo copy;
 #                  a release asset is rewritten to pin its own tag — see below)
+#   SIGIL_REPO     GitHub owner/repo to fetch  (default: sigilagent/sigil; CI sets a
+#                  fork's PR to its fork; an update fetches from the existing clone)
 #   JAC_VERSION    the jac to install          (default: the fetched tree's pin)
 #   SIGIL_PRECOMPILE=0  skip step 5 (the first command compiles instead)
 #   SIGIL_WIZARD=0      skip step 6's questions (also skipped with no terminal)
@@ -34,7 +36,7 @@
 
 set -euo pipefail
 
-REPO="sigilagent/sigil"
+REPO="${SIGIL_REPO:-sigilagent/sigil}"
 SIGIL_HOME="${SIGIL_HOME:-$HOME/.sigil/app}"
 BIN_DIR="${SIGIL_BIN_DIR:-$HOME/.local/bin}"
 # Self-pinning releases: the release workflow rewrites DEFAULT_REF to the tag in
