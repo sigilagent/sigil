@@ -180,10 +180,12 @@ jobs:
           "$HOME/.local/bin/jac" --version
 
       # The installer clones SIGIL_REF from GitHub, so check it got this commit:
-      # its fallback clones the default branch when the ref is missing.
+      # its fallback clones the default branch when the ref is missing. A fork's
+      # PR branch is only in the fork, so clone from the repo the PR comes from.
       - name: Install Sigil from this commit
         env:
           SIGIL_REF: ${{ github.head_ref || github.ref_name }}
+          SIGIL_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
         run: |
           bash ./install.sh
           want="$(sed -n 's/^jac-version *= *"=*\([0-9][0-9.]*\)".*/\1/p' jac.toml | head -1)"
