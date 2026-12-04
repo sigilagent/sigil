@@ -24,6 +24,7 @@ import from src.sigil_agir_yaml { dump_agir }
 import from src.compiler.mechanical.envbind { extract_manifest, probe_manifest, scraped_path_inputs }
 import from src.compiler.mechanical.concurrency { extract_concurrency }
 import from src.compiler.mechanical.toolib { builtin }
+import from src.compiler.mechanical.jacbin { jac_command }
 import from .lift_types { CompileVerdict, Modality, RuleKind }
 import from .spec_loop { RuleSet }
 import from .ir_views { NodeType, Owner, StructCov, MODEL_TYPES }
@@ -882,7 +883,9 @@ def compile_gate(ir_text: str, name: str, check: bool = True) -> CompileVerdict 
     path = os.path.join(tmp, re.sub(r"[^0-9a-zA-Z_]", "_", str(name)) + ".jac");
     try {
         with open(path, "w") as f { f.write(osp); }
-        r = subprocess.run([_jac_bin(), "check", path], capture_output=True, text=True, timeout=180);
+        (jac_argv, jac_env) = jac_command();
+        if not jac_argv { jac_argv = [_jac_bin()]; jac_env = dict(os.environ); }
+        r = subprocess.run(jac_argv + ["check", path], capture_output=True, text=True, timeout=180, env=jac_env);
         out = str(r.stdout) + "\n" + str(r.stderr);
         n_err = len(re.findall(r"error\[E\d+\]", out));
         if (n_err > 0) or ("FAILED" in out and "PASSED" not in out) {
