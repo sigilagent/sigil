@@ -31,12 +31,13 @@ ENTRY = "src/sigilc.jac"
 LISTING = "tools/lean-files.txt"
 
 # Loaded by name at run time, so no import statement names them: the per-target
-# lowerings (agir_lower.lowering_class) and the runtime texts they paste into the
-# programs they emit.
+# lowerings (agir_lower.lowering_class), the runtime texts they paste into the
+# programs they emit, and the skill file `sigilc skill` prints.
 EXTRA = [
     "src/__init__.jac",
     "src/compiler/mechanical/*_lower.py",
     "src/compiler/mechanical/assets/*.txt",
+    "src/compiler/skill/SKILL.md",
 ]
 
 JAC_FROM = re.compile(r"^\s*import\s+from\s+([.\w]+)\s*\{", re.M)

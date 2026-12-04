@@ -27,6 +27,7 @@ src/compiler/mechanical/openai_agents_lower.py
 src/compiler/mechanical/pyembed.jac
 src/compiler/mechanical/targets.jac
 src/compiler/mechanical/toolib.jac
+src/compiler/skill/SKILL.md
 src/sigil_agir_yaml.jac
 src/sigil_ais.jac
 src/sigilc.jac
