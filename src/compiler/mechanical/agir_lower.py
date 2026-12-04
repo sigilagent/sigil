@@ -1,0 +1,814 @@
+"""The shared half of Sigil's non-Jac back-ends: AG-IR -> a program for an agent framework.
+
+compiler.jac lowers an AG-IR onto Jac/OSP. The modules beside this one lower the same
+document onto the agent frameworks enterprises already run:
+
+    adk_lower.py             Google ADK 2.x            a Workflow graph (function nodes, routed Edges, JoinNode)
+    openai_agents_lower.py   OpenAI Agents SDK          Agent objects + the control flow as plain Python
+    maf_lower.py             Microsoft Agent Framework  a WorkflowBuilder graph (executors, conditional + fan-in edges)
+
+Every target shares this module's analysis (reachability, loop back-edges, AND-joins,
+routing nodes, LOOP caps, tool resolution), its emitters for what is the same
+everywhere (declared types, tool bodies, the carry/knowledge tables, slot schemas and
+instructions), and one target-neutral PLAN per instruction: what code it runs on the
+carry file `st`, which slot it fills, which routes it decides. A target only renders
+plans into its own node/agent/edge forms and appends its runtime adapter to the shared
+core runtime (assets/agir_core_runtime.py.txt).
+
+The contract is the reference lowering's: mechanical and judgment-free, and anything
+that cannot be lowered as written is a recorded DEVIATION (ais-spec §10.3). Whatever
+the framework, a model only fills typed slots and never chooses a transition: every
+route is a guard evaluated by sigil_decide() in the emitted code.
+
+Pure Python on purpose: it takes the PARSED IR, so the Jac seam (targets.jac) hands it
+the document `load_agir` already read, and it is testable against the real frameworks
+with no jac toolchain in the loop.
+"""
+
+from __future__ import annotations
+
+import keyword
+import sys
+import os
+import re
+import textwrap
+from typing import Any
+
+SEM_OPS = ("SELECT", "EXTRACT", "MUTATE", "GENERATE", "DELEGATE")
+DU_TOOL_OPS = ("OBSERVE", "ACT", "COMPUTE", "LOOP", "BRANCH")
+SENTINELS = ("", "otherwise", "default", "else", "always", "true", "_")
+LOOP_CAP_KEYS = ("cap", "max_iterations", "max_iters", "max_attempts", "bound", "limit")
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def runtime_text(adapter: str) -> str:
+    """The shared core runtime followed by one target's adapter."""
+    out = []
+    for name in ("agir_core_runtime.py.txt", adapter):
+        with open(os.path.join(_HERE, "assets", name), encoding="utf-8") as f:
+            out.append(f.read().rstrip())
+    return "\n\n\n".join(out)
+
+
+# ---------------------------------------------------------------- helpers ----
+def _list(x: Any) -> list:
+    if x is None:
+        return []
+    if isinstance(x, (list, tuple)):
+        return list(x)
+    return [x]
+
+
+def _dict(x: Any) -> dict:
+    return x if isinstance(x, dict) else {}
+
+
+def _ident(s: Any) -> str:
+    """A Python identifier for an IR name (ids may hold '-', '.', spaces)."""
+    out = re.sub(r"\W", "_", str(s or "_"))
+    if not out or out[0].isdigit():
+        out = "_" + out
+    if keyword.iskeyword(out) or keyword.issoftkeyword(out):
+        out += "_"
+    return out
+
+
+def _camel(s: Any) -> str:
+    return "".join(p[:1].upper() + p[1:] for p in re.split(r"[^A-Za-z0-9]+", str(s or "")) if p) or "X"
+
+
+def _pystr(s: Any) -> str:
+    """A Python string literal, triple-quoted when that stays readable."""
+    s = str(s or "")
+    if "\n" in s and "'''" not in s and not s.endswith("\\") and "\\" not in s:
+        return "'''" + s + "'''"
+    return repr(s)
+
+
+def _parse_sig(sig: Any) -> tuple[list[str], list[str], str]:
+    """'(a: str, b) -> (x, y)' -> (['a','b'], ['str',''], '(x, y)')."""
+    if not sig:
+        return [], [], "any"
+    m = re.match(r"\s*\((.*?)\)\s*(->\s*(.*))?$", str(sig).strip(), re.S)
+    if not m:
+        return [], [], "any"
+    params: list[str] = []
+    ptypes: list[str] = []
+    raw = m.group(1).strip()
+    if raw:
+        for p in raw.split(","):
+            nm = p.split("=")[0].split(":")[0].strip()
+            ty = p.split("=")[0].split(":")[1].strip() if ":" in p.split("=")[0] else ""
+            if nm and nm not in params:
+                params.append(nm)
+                ptypes.append(ty)
+    return params, ptypes, (m.group(3) or "any").strip()
+
+
+def _is_sentinel(g: Any) -> bool:
+    return g is None or str(g).strip().lower() in SENTINELS
+
+
+# ---------------------------------------------------------------- lowering ---
+class AgirLowering:
+    EXPORTS: list = []
+
+    def __init__(self, ir: dict, name: str = ""):
+        self.ir = ir if isinstance(ir, dict) else {}
+        fm = _dict(self.ir.get("_frontmatter"))
+        self.skill = str(fm.get("name") or self.ir.get("name") or name or "agent")
+        self.description = str(fm.get("description") or self.ir.get("description") or "")
+        self.wname = _ident(self.skill)
+        self.types: dict = _dict(self.ir.get("types"))
+        self.carries: dict = {str(k): _dict(v) for k, v in _dict(_dict(self.ir.get("walker")).get("carries")).items()}
+        if "task" not in self.carries:
+            self.carries["task"] = {"type": "str", "role": "input"}
+        self.tools: dict = {str(k): _dict(v) for k, v in _dict(self.ir.get("tools")).items()}
+        self.knowledge: dict = _dict(self.ir.get("knowledge"))
+        self.nodes: list[dict] = [n for n in _list(self.ir.get("nodes")) if isinstance(n, dict) and n.get("id")]
+        self.nidx: dict = {str(n["id"]): n for n in self.nodes}
+        self.edges: list[dict] = []
+        seen = set()
+        for e in _list(self.ir.get("edges")):
+            if not isinstance(e, dict):
+                continue
+            f, t = str(e.get("from") or ""), str(e.get("to") or "")
+            if f not in self.nidx or t not in self.nidx:
+                continue
+            if str(e.get("modality") or "").lower() == "forbidden":
+                continue                       # §5.3: a forbidden transition is absent
+            key = (f, t, str(e.get("guard") or ""))
+            if key in seen:
+                continue
+            seen.add(key)
+            self.edges.append({"from": f, "to": t, "guard": e.get("guard")})
+        self.deviations: list[str] = []
+        self.wrapped_tools: dict[str, str] = {}     # tool name -> typed FunctionTool wrapper name
+        for c in self._guard_names():
+            if c not in self.carries:
+                self.carries[c] = {"type": "any"}
+                self.deviations.append(f"guard reads '{c}', which no carry declares; declared as an `any` carry")
+
+    # ---- analysis ---------------------------------------------------------
+    def _guard_names(self) -> list[str]:
+        out: list[str] = []
+        for e in self.edges:
+            g = e.get("guard")
+            if _is_sentinel(g):
+                continue
+            m = re.match(r"\s*(?:not\s+)?([A-Za-z_]\w*)", str(g))
+            if m and m.group(1).lower() not in ("true", "false", "not", "len") and m.group(1) not in self.types:
+                out.append(m.group(1))
+        return out
+
+    def _ntype(self, n: dict) -> str:
+        return str(n.get("type") or "").strip().upper()
+
+    def _out(self, nid: str) -> list[dict]:
+        return [e for e in self.edges if e["from"] == nid]
+
+    def _in(self, nid: str) -> list[dict]:
+        return [e for e in self.edges if e["to"] == nid]
+
+    def _back_edges(self) -> set:
+        """Edges that close a cycle, found by DFS from the entry in program order."""
+        back: set = set()
+        if not self.nodes:
+            return back
+        color: dict = {}
+
+        def dfs(u: str) -> None:
+            color[u] = 1
+            for e in self._out(u):
+                v = e["to"]
+                if color.get(v) == 1:
+                    back.add((u, v))
+                elif v not in color:
+                    dfs(v)
+            color[u] = 2
+
+        dfs(str(self.nodes[0]["id"]))
+        return back
+
+    def _reachable(self) -> set:
+        if not self.nodes:
+            return set()
+        seen = {str(self.nodes[0]["id"])}
+        stack = list(seen)
+        while stack:
+            u = stack.pop()
+            for e in self._out(u):
+                if e["to"] not in seen:
+                    seen.add(e["to"])
+                    stack.append(e["to"])
+        return seen
+
+    def _routing(self, nid: str) -> bool:
+        n = self.nidx[nid]
+        if any(not _is_sentinel(e.get("guard")) for e in self._out(nid)):
+            return True
+        return self._ntype(n) == "LOOP" and self._loop_cap(n) > 0 and len(self._out(nid)) > 1
+
+    def _loop_cap(self, n: dict) -> int:
+        for k in LOOP_CAP_KEYS:
+            v = n.get(k)
+            if v is None and isinstance(n.get("loop"), dict):
+                v = n["loop"].get(k)
+            try:
+                if v is not None and int(v) > 0:
+                    return int(v)
+            except (TypeError, ValueError):
+                pass
+        return 0
+
+    def _joins(self, back: set) -> dict[str, list[str]]:
+        """A node is an AND-join when >= 2 FORWARD in-edges come from siblings of one
+        unconditional fan-out: some node reaches every one of those predecessors via
+        unguarded forward edges and itself has >= 2 unguarded forward out-edges. A
+        merge after a guarded BRANCH is an OR-merge (one arrival) and stays a plain
+        node. Returns {join target: [the predecessors that feed the JoinNode]}."""
+        fwd_unguarded: dict[str, list[str]] = {}
+        for e in self.edges:
+            if (e["from"], e["to"]) in back or not _is_sentinel(e.get("guard")):
+                continue
+            if self._routing(e["from"]):
+                continue
+            fwd_unguarded.setdefault(e["from"], []).append(e["to"])
+        rev: dict[str, list[str]] = {}
+        for u, vs in fwd_unguarded.items():
+            for v in vs:
+                rev.setdefault(v, []).append(u)
+
+        def ancestors(x: str) -> set:
+            seen = {x}
+            stack = [x]
+            while stack:
+                y = stack.pop()
+                for p in rev.get(y, []):
+                    if p not in seen:
+                        seen.add(p)
+                        stack.append(p)
+            return seen
+
+        joins: dict[str, list[str]] = {}
+        for nid in self.nidx:
+            preds = [e["from"] for e in self._in(nid)
+                     if (e["from"], nid) not in back and _is_sentinel(e.get("guard")) and not self._routing(e["from"])]
+            preds = list(dict.fromkeys(preds))
+            if len(preds) < 2:
+                continue
+            common = set.intersection(*[ancestors(p) for p in preds])
+            if any(len(fwd_unguarded.get(c, [])) >= 2 for c in common):
+                joins[nid] = preds
+        return joins
+
+    # ---- tool resolution ---------------------------------------------------
+    def _node_tool(self, n: dict) -> str:
+        nid = str(n["id"])
+        for key in ("tool", "op"):
+            t = n.get(key)
+            if isinstance(t, list):
+                t = t[0] if t else None
+            if isinstance(t, str) and t in self.tools:
+                return t
+        for tname, t in self.tools.items():
+            if nid in [str(s) for s in _list(t.get("serves"))]:
+                return tname
+        return nid if nid in self.tools else ""
+
+    # ---- type mapping ------------------------------------------------------
+    def _pytype(self, t: Any, quote_objs: bool = False) -> str:
+        """IR type -> the Python annotation used in an LLM output schema. `dict` and
+        `any` travel as JSON text: structured-output providers reject open objects,
+        and the carry coercion parses the text back."""
+        s = str(t or "any").strip()
+        if s in self.types:
+            nm = "T_" + _ident(s)
+            # an object type may reference one declared after it: quote it, and
+            # emit_types rebuilds every object model once all are defined
+            return repr(nm) if quote_objs and _dict(self.types[s]).get("kind") != "enum" else nm
+        m = re.match(r"list\s*\[\s*(.+)\s*\]$", s)
+        if m:
+            inner = self._pytype(m.group(1), quote_objs)
+            if inner.startswith("'"):
+                return repr("list[" + inner.strip("'") + "]")
+            return f"list[{inner}]"
+        base = s.lower()
+        return {"str": "str", "path": "str", "int": "int", "float": "float", "bool": "bool",
+                "list": "list[str]"}.get(base, "str")
+
+    # ---- emitters ----------------------------------------------------------
+    def emit_types(self) -> list[str]:
+        out: list[str] = []
+        enums = [(k, v) for k, v in self.types.items() if _dict(v).get("kind") == "enum"]
+        objs = [(k, v) for k, v in self.types.items() if _dict(v).get("kind") != "enum"]
+        for k, v in enums:
+            mem = ", ".join(repr(str(m)) for m in _list(_dict(v).get("members")))
+            out.append(f"T_{_ident(k)} = Literal[{mem}]")
+        for k, v in objs:
+            out.append(f"class T_{_ident(k)}(BaseModel):")
+            fields = _dict(_dict(v).get("fields"))
+            if not fields:
+                out.append("    value: str = Field(description='the value')")
+            for fk, fv in fields.items():
+                fv = fv if isinstance(fv, dict) else {"type": fv}
+                desc = str(fv.get("doc") or fk)
+                out.append(f"    {_ident(fk)}: {self._pytype(fv.get('type'), quote_objs=True)} = Field(description={desc!r})")
+            out.append("")
+        for k, _ in objs:
+            out.append(f"T_{_ident(k)}.model_rebuild()")
+        return out
+
+    def _tool_def(self, tname: str, t: dict) -> list[str]:
+        body = textwrap.dedent(str(t.get("body") or "")).strip("\n")
+        cmd = str(t.get("command") or "").strip()
+        fn = _ident(tname)
+        params, _, _ = _parse_sig(t.get("sig"))
+        if not body and not cmd:
+            bi = _builtin(tname)
+            if bi:
+                body = textwrap.dedent(str(bi["body"])).strip("\n")
+                params, _, _ = _parse_sig(bi["sig"])
+        doc = str(t.get("doc") or "").strip()
+        lines = [f"# tool `{tname}` — surface {t.get('surface') or '?'}" + (f"; serves {', '.join(map(str, _list(t.get('serves'))))}" if t.get("serves") else "")]
+        if body:
+            if re.search(r"^def\s+" + re.escape(tname) + r"\s*\(", body, re.M):
+                lines.append(body)
+                if fn != tname:
+                    lines.append(f"{fn} = {tname}")
+            elif re.search(r"^def\s+\w+\s*\(", body, re.M):
+                first = re.search(r"^def\s+(\w+)\s*\(", body, re.M).group(1)
+                lines.append(body)
+                lines.append(f"{fn} = {first}")
+            else:
+                ps = ", ".join(_ident(p) for p in params)
+                lines.append(f"def {fn}({ps}):")
+                if doc:
+                    lines.append(f"    {doc!r}")
+                lines.append(textwrap.indent(body, "    "))
+            return lines
+        if cmd:
+            names = list(dict.fromkeys(re.findall(r"\{(\w+)\}", cmd))) or params
+            ps = ", ".join(_ident(p) for p in names)
+            kw = ", ".join(f"{p!r}: {_ident(p)}" for p in names)
+            lines.append(f"def {fn}({ps}):")
+            lines.append(f"    return sigil_run_command({cmd!r}, **{{{kw}}})")
+            return lines
+        self.deviations.append(f"tool '{tname}' has no body, command or builtin; it faults when called (hollow, §9.3)")
+        ps = ", ".join(_ident(p) for p in params)
+        lines.append(f"def {fn}({ps}):")
+        lines.append(f"    raise SigilFault({('hollow tool: ' + tname)!r})")
+        return lines
+
+    def emit_tools(self) -> list[str]:
+        out: list[str] = []
+        for tname, t in self.tools.items():
+            out.extend(self._tool_def(tname, t))
+            out.append("")
+        return out
+
+    def _knowledge_text(self, k: Any) -> str:
+        if isinstance(k, dict):
+            for key in ("body", "template", "pattern", "value", "text", "content"):
+                if k.get(key) is not None:
+                    v = k[key]
+                    return v if isinstance(v, str) else repr(v)
+            return ""
+        return str(k or "")
+
+    def emit_tables(self, entry_reads: list[str]) -> list[str]:
+        car = {}
+        for k, m in self.carries.items():
+            car[k] = {kk: m[kk] for kk in ("type", "role", "produced_by", "doc") if m.get(kk) is not None}
+            car[k] = {kk: (str(vv) if not isinstance(vv, (str, int, float, bool)) else vv) for kk, vv in car[k].items()}
+        out = ["SIGIL_CARRIES = {"]
+        for k, v in car.items():
+            out.append(f"    {k!r}: {v!r},")
+        out.append("}")
+        out.append(f"SIGIL_TYPES = {self._plain(self.types)!r}")
+        out.append(f"SIGIL_ENTRY_READS = {entry_reads!r}")
+        out.append("")
+        out.append("# knowledge — the machine's ROM (§5.2), resident on the instructions that read it")
+        kn: list[str] = []
+        for kname, k in self.knowledge.items():
+            var = "K_" + _ident(kname)
+            out.append(f"{var} = {_pystr(self._knowledge_text(k))}")
+            kn.append(f"{kname!r}: {var}")
+        out.append("SIGIL_KNOWLEDGE = {" + ", ".join(kn) + "}")
+        return out
+
+    def _plain(self, x: Any) -> Any:
+        if isinstance(x, dict):
+            return {str(k): self._plain(v) for k, v in x.items()}
+        if isinstance(x, (list, tuple)):
+            return [self._plain(v) for v in x]
+        if isinstance(x, (str, int, float, bool)) or x is None:
+            return x
+        return str(x)
+
+    def _resident(self, nid: str) -> list[str]:
+        out: list[str] = []
+        for kname, k in self.knowledge.items():
+            if nid in [str(r) for r in _list(_dict(k).get("resident_on"))]:
+                out.append(str(kname))
+        return out
+
+    def _slot_instruction(self, n: dict, opcode: str) -> str:
+        nid = str(n["id"])
+        doc = str(n.get("doc") or "").strip()
+        if not doc:
+            self.deviations.append(f"semantic instruction '{nid}' declares no doc (§4.1 requires one)")
+            doc = f"Perform the step `{nid}`."
+        parts = [doc]
+        for c in _list(n.get("constraints")):
+            parts.append("Constraint: " + (str(c.get("doc") or c.get("text") or c) if isinstance(c, dict) else str(c)))
+        for kname in self._resident(nid):
+            txt = self._knowledge_text(self.knowledge[kname]).strip()
+            if txt:
+                parts.append(f"Reference — {kname}:\n{txt}")
+        shape = {"SELECT": "Choose exactly one of the allowed values.",
+                 "EXTRACT": "Fill every field from the operands.",
+                 "MUTATE": "Return the revised value(s); change only what must change.",
+                 "GENERATE": "Write the content itself, not a description of it.",
+                 "DELEGATE": "Use the tools as needed, then return the result."}.get(opcode, "")
+        if shape:
+            parts.append(shape)
+        parts.append("The operands are given in the user message. Respond only with the requested fields.")
+        return "\n\n".join(parts)
+
+    def _slot_schema(self, n: dict, writes: list[str]) -> tuple[list[str], str]:
+        nid = str(n["id"])
+        cls = "Slot_" + _ident(nid)
+        out_t = str(n.get("output") or "").strip()
+        if out_t in self.types and _dict(self.types[out_t]).get("kind") != "enum":
+            return [], "T_" + _ident(out_t)
+        lines = [f"class {cls}(BaseModel):"]
+        if not writes:
+            lines.append("    result: str = Field(description='the result')")
+        for w in writes:
+            t = self.carries.get(w, {}).get("type")
+            if out_t in self.types and w == writes[0]:
+                t = out_t
+            desc = str(self.carries.get(w, {}).get("doc") or "")
+            if not desc:
+                # a single-output slot's field IS the step's product: describe it by the
+                # step's own spec, not by its carry name ("tasks md" helps no model)
+                step = str(n.get("doc") or "").strip().split("\n")[0][:300]
+                desc = (f"{w}: the result of this step — {step}" if (step and len(writes) == 1)
+                        else w.replace("_", " "))
+            lines.append(f"    {_ident(w)}: {self._pytype(t)} = Field(description={desc!r})")
+            if _ident(w) != w:
+                self.deviations.append(f"carry '{w}' is not a Python identifier; its schema field is '{_ident(w)}'")
+        return lines, cls
+
+    def _delegate_tool(self, tname: str) -> str:
+        """A typed wrapper so ADK can build a function declaration for the tool."""
+        if tname in self.wrapped_tools:
+            return self.wrapped_tools[tname]
+        t = self.tools.get(tname)
+        bi = _builtin(tname)
+        if t is None and bi is None:
+            self.deviations.append(f"DELEGATE tool '{tname}' is not defined in the module; omitted from its tool surface")
+            return ""
+        sig = (t or {}).get("sig") or (bi or {}).get("sig")
+        if t is None:
+            self.tools[tname] = {"surface": bi["surface"], "doc": bi["doc"]}
+        params, ptypes, _ = _parse_sig(sig)
+        w = "tool__" + _ident(tname)
+        self.wrapped_tools[tname] = w
+        return w
+
+    def emit_delegate_wrappers(self) -> list[str]:
+        out: list[str] = []
+        for tname, w in self.wrapped_tools.items():
+            t = self.tools.get(tname) or {}
+            bi = _builtin(tname)
+            sig = t.get("sig") or (bi or {}).get("sig")
+            if not str(t.get("body") or t.get("command") or "").strip() and bi:
+                sig = bi["sig"]
+            params, ptypes, _ = _parse_sig(sig)
+            ann = []
+            for p, ty in zip(params, ptypes):
+                py = {"int": "int", "float": "float", "bool": "bool"}.get(ty.strip().lower(), "str")
+                ann.append(f"{_ident(p)}: {py}")
+            doc = str(t.get("doc") or (bi or {}).get("doc") or f"The `{tname}` tool.")
+            out.append(f"def {w}({', '.join(ann)}) -> str:")
+            out.append(f"    {doc!r}")
+            call = ", ".join(f"{_ident(p)}={_ident(p)}" for p in params)
+            out.append(f"    _r = {_ident(tname)}({call})")
+            out.append("    return _r if isinstance(_r, str) else json.dumps(_r, default=str)")
+            out.append(f"{w}.__name__ = {tname!r}")
+            out.append("")
+        return out
+
+    # ---- the target-neutral plan ------------------------------------------
+    def plan_node(self, n: dict, back: set) -> dict:
+        """What one instruction does, independent of the framework that will run it.
+
+        kind  "slot"      an SU slot: schema / instruction / tools; the target makes the agent
+              "workers"   a data-parallel PARALLEL: one worker slot per list element
+              "code"      DU lines over the carry file `st` (already target-neutral)
+              "return"    RETURN: the report
+        routes            [(label, guard|None)] when the node decides its successor in code
+        """
+        nid = str(n["id"])
+        op = self._ntype(n)
+        reads = [str(r) for r in _list(n.get("reads"))]
+        writes = [str(w) for w in _list(n.get("writes"))]
+        tool = self._node_tool(n)
+        p: dict = {"id": nid, "op": op, "fn": "n_" + _ident(nid), "reads": reads, "writes": writes,
+                   "unit": "model" if op in SEM_OPS else "code", "code": [], "routes": None,
+                   "cap": 0, "advance": None, "doc": str(n.get("doc") or "").strip().splitlines()[:1]}
+        if op in SEM_OPS or (op in ("OBSERVE", "COMPUTE") and not tool and not n.get("body")):
+            if op not in SEM_OPS:
+                self.deviations.append(f"{op} '{nid}' has no tool or body (hollow, §9.3); re-owned to an EXTRACT slot")
+                op_eff, p["unit"] = "EXTRACT", "model (re-owned)"
+            else:
+                op_eff = op
+            if op_eff == "MUTATE":
+                self.deviations.append(
+                    f"MUTATE '{nid}' lowers as a whole-value revision slot (the prior value is an operand), "
+                    "not a verified diff (§4.1 SHOULD)")
+            # A GENERATE into ONE text carry is unconstrained text (§4.1): a plain-text
+            # agent. Wrapping a document body in a JSON string field buys nothing.
+            wt = str(self.carries.get(writes[0], {}).get("type") or "str").strip().lower() if len(writes) == 1 else ""
+            plain = (op_eff == "GENERATE" and len(writes) == 1 and wt in ("str", "any", "")
+                     and not str(n.get("output") or "").strip())
+            schema, cls = ([], "") if plain else self._slot_schema(n, writes)
+            instr = self._slot_instruction(n, op_eff)
+            if plain:
+                instr = instr.replace("Respond only with the requested fields.",
+                                      "Respond with the content only — no preamble, no commentary.")
+            tools: list[str] = []
+            if op_eff == "DELEGATE":
+                tools = [w for w in (self._delegate_tool(str(x)) for x in _list(_dict(n.get("autonomy")).get("tools"))) if w]
+                if not tools:
+                    self.deviations.append(f"DELEGATE '{nid}' has no usable tools; it runs as a plain slot")
+            p.update(kind="slot", opcode=op_eff, plain=plain, schema=schema, cls=cls, instr=instr,
+                     tools=tools, agent="agent_" + _ident(nid))
+        elif op == "RETURN":
+            p.update(kind="return")
+        elif op == "PARALLEL" and (
+                next((r for r in reads if str(self.carries.get(r, {}).get("type", "")).startswith("list")), "")
+                or isinstance(_dict(n.get("concurrency")).get("spawn"), list)):
+            list_src = next((r for r in reads if str(self.carries.get(r, {}).get("type", "")).startswith("list")), "")
+            spawn = _dict(n.get("concurrency")).get("spawn")
+            items = f"_get(st, {list_src!r})" if list_src else repr([str(s) for s in spawn])
+            p.update(kind="workers", unit="code (fan-out of model workers)", items=items,
+                     agent="worker_" + _ident(nid), cls="Worker_" + _ident(nid),
+                     schema=[f"class Worker_{_ident(nid)}(BaseModel):",
+                             "    result: str = Field(description='the result for this one sub-task')"],
+                     instr=self._slot_instruction(n, "GENERATE")
+                     + "\n\nYou are handling exactly ONE sub-task, given in the user message.")
+        else:
+            p["kind"] = "code"
+            code = p["code"]
+            if op == "CALL":
+                proc = str(n.get("procedure") or tool or "").strip()
+                if proc and proc in self.tools:
+                    surf = str(self.tools[proc].get("surface") or "")
+                    code.append(f"sigil_call_tool(st, {nid!r}, {_ident(proc)}, {reads!r}, {writes!r}, {surf!r})")
+                else:
+                    self.deviations.append(
+                        f"CALL '{nid}' names '{proc}', which is not a tool of this module; it yields an error value (§4.4.3)")
+                    if writes:
+                        code.append(f"_put(st, {writes[0]!r}, {('[CALL ' + nid + ': procedure ' + repr(proc) + ' is not available in this module]')!r})")
+            elif op == "PARALLEL":
+                code.append("pass  # structural fan-out: the out-edges run concurrently and rejoin at the join")
+            elif tool:
+                surf = str(self.tools[tool].get("surface") or op)
+                code.append(f"sigil_call_tool(st, {nid!r}, {_ident(tool)}, {reads!r}, {writes!r}, {surf!r})")
+            elif n.get("body") and op in ("COMPUTE", "BRANCH", "LOOP"):
+                code.append(f"sigil_compute(st, {nid!r}, {textwrap.dedent(str(n['body'])).strip()!r}, {writes!r})")
+            elif op == "ACT":
+                self.deviations.append(
+                    f"ACT '{nid}' has no tool; it writes its first text operand to the task's output path (§4.3.2)")
+                code.append(f"sigil_act_write(st, {nid!r}, {reads!r}, {writes!r})")
+            elif op == "BRANCH" and writes:
+                self.deviations.append(f"BRANCH '{nid}' writes {writes} but has no tool to decide them")
+        if self._routing(nid):
+            p["routes"] = [(self._label(nid, e["to"]), None if _is_sentinel(e.get("guard")) else str(e.get("guard")))
+                           for e in self._out(nid)]
+            if op == "LOOP" and self._loop_cap(n):
+                p["cap"] = self._loop_cap(n)
+                fwd = [e for e in self._out(nid) if (nid, e["to"]) not in back]
+                p["advance"] = self._label(nid, fwd[0]["to"]) if fwd else None
+        elif op == "LOOP" and len(self._out(nid)) > 1 and not self._loop_cap(n):
+            self.deviations.append(f"LOOP '{nid}' declares no cap (§4.4.2); bounded only by the step budget")
+        p["headline"] = p["op"] + " · " + p["unit"] + (" — " + p["doc"][0][:140] if p["doc"] else "")
+        return p
+
+    def route_call(self, p: dict, st: str = "st") -> str:
+        """The sigil_decide(...) expression for a routing node."""
+        return (f"sigil_decide({st}, {p['id']!r}, {p['routes']!r}, loop_cap={p['cap']}, "
+                f"advance={p['advance']!r}, visits=_v)")
+
+    def _label(self, src: str, dst: str) -> str:
+        return f"{src}->{dst}"
+
+    def prepare(self) -> None:
+        """Run the analysis once; every target's emit() starts here."""
+        if not self.nodes:
+            raise ValueError("AG-IR has no nodes")
+        self.back = self._back_edges()
+        self.reach = self._reachable()
+        self.joins = {t: ps for t, ps in self._joins(self.back).items() if t in self.reach}
+        self.entry = str(self.nodes[0]["id"])
+        rets = [n for n in self.nodes if self._ntype(n) == "RETURN"]
+        if len(rets) != 1:
+            self.deviations.append(f"module has {len(rets)} RETURN instructions (§4.5 requires exactly one)")
+        self.plans: list[dict] = []
+        for n in self.nodes:
+            if str(n["id"]) not in self.reach:
+                self.deviations.append(f"instruction '{n['id']}' is unreachable from the entry; not lowered")
+                continue
+            self.plans.append(self.plan_node(n, self.back))
+        cyc = [f"{a}->{b}" for a, b in sorted(self.back)]
+        if cyc and not any(self._ntype(n) == "LOOP" and self._loop_cap(n) for n in self.nodes):
+            self.deviations.append(
+                f"cycle(s) {', '.join(cyc)} carry no LOOP cap; bounded only by the step budget (SIGIL_STEP_BUDGET)")
+
+    def successors(self, nid: str) -> list[str]:
+        return [e["to"] for e in self._out(nid) if e["to"] in self.reach]
+
+    # ---- whole-module assembly (shared) ------------------------------------
+    TARGET = ""            # "adk" | "openai-agents" | "maf"
+    FRAMEWORK = ""         # human name, for the docstring
+    ADAPTER = ""           # assets/<file> appended after the core runtime
+    INSTALL = ""           # the pip line
+    RUN_HINTS: list = []   # extra "how to run" lines
+    DEFAULT_MODEL = ""
+    SHAPE = ""             # one sentence on how the framework carries the structure
+
+    def assemble(self, agents: list[str], body_sections: list[tuple[str, list[str]]], tail: list[str]) -> str:
+        devs = list(dict.fromkeys(self.deviations))
+        doc = [f'"""{self.skill} — a {self.FRAMEWORK} program compiled by Sigil from AG-IR.', ""]
+        if self.description:
+            doc += [textwrap.fill(self.description.replace('"""', "'''"), 88), ""]
+        doc += [
+            "GENERATED — do not edit. Change the AG-IR and re-lower it:",
+            f"    sigil lower {self.skill}.agir --target {self.TARGET}",
+            "",
+            "Run it:",
+            f"    {self.INSTALL}",
+            '    python agent.py "<task>" [--<input> <value> ...]',
+            *[f"    {h}" for h in self.RUN_HINTS],
+            "",
+            f"Model: SIGIL_MODEL (default {self.DEFAULT_MODEL}).",
+            "",
+            *textwrap.wrap("Structure, not prompting: " + self.SHAPE + " Every DU instruction is plain Python the "
+                           "program runs by construction; a model only fills typed slots and never chooses a "
+                           "transition — guards are evaluated in code.", 88),
+        ]
+        if devs:
+            doc += ["", "DEVIATIONS from the AG-IR as written (ais-spec §10.3):"]
+            doc += ["  - " + textwrap.shorten(d.replace('"""', "'''"), 200) for d in devs]
+        doc.append('"""')
+        entry_reads = [str(r) for r in _list(self.nodes[0].get("reads"))]
+        tables = self.emit_tables(entry_reads)
+        tables.append(f"SIGIL_NODE_IDS = {[p['id'] for p in self.plans]!r}")
+        types, tools, wrappers = self.emit_types(), self.emit_tools(), self.emit_delegate_wrappers()
+        parts = ["\n".join(doc), runtime_text(self.ADAPTER)]
+        parts.append("# ===== TABLES (carry file, types, knowledge) =====\n" + "\n".join(tables))
+        if types:
+            parts.append("# ===== TYPES =====\n" + "\n".join(types))
+        if tools:
+            parts.append("# ===== TOOLS (the DU's code, verbatim from the AG-IR) =====\n" + "\n".join(tools))
+        if wrappers:
+            parts.append("# ===== DELEGATE TOOL SURFACE (typed tool wrappers) =====\n" + "\n".join(wrappers))
+        if agents:
+            parts.append("# ===== SLOTS (SU: one agent per semantic instruction) =====\n" + "\n".join(agents))
+        for title, lines in body_sections:
+            parts.append(f"# ===== {title} =====\n" + "\n".join(lines))
+        parts.append(f"SIGIL_DEVIATIONS = {devs!r}")
+        parts.extend(tail)
+        return "\n\n\n".join(p.rstrip() for p in parts) + "\n"
+
+    def slot_schema_lines(self) -> list[str]:
+        out: list[str] = []
+        for p in self.plans:
+            if p.get("schema"):
+                out += p["schema"] + [""]
+        return out
+
+
+def _builtin(name: str) -> dict | None:
+    # Lazily: run as a script this module is `__main__` AND, imported by a target
+    # module, `agir_lower` — two copies, two tables. Filling whichever copy is asked
+    # means a builtin never lowers as hollow just because of how we were started.
+    if not BUILTINS:
+        load_toolib_builtins()
+    return BUILTINS.get(str(name or ""))
+
+
+# The standard tool library (toolib.jac). targets.jac injects the live table; standalone
+# use (the tests, the CLI below) reads the same literal out of toolib.jac so a
+# builtin-named tool lowers identically either way.
+BUILTINS: dict[str, dict] = {}
+
+
+def load_toolib_builtins() -> dict:
+    import ast
+    try:
+        with open(os.path.join(_HERE, "toolib.jac"), encoding="utf-8") as f:
+            s = f.read()
+        head = "glob BUILTINS: dict[str, any] = "
+        i = s.index(head) + len(head)
+        table = ast.literal_eval(s[i:s.index("\n};", i) + 2])
+    except (OSError, ValueError, SyntaxError):
+        return BUILTINS
+    for k, v in table.items():
+        BUILTINS.setdefault(k, v)
+    return BUILTINS
+
+
+TARGETS = {
+    "adk": ("adk_lower", "AdkLowering"),
+    "openai-agents": ("openai_agents_lower", "OpenAIAgentsLowering"),
+    "maf": ("maf_lower", "MafLowering"),
+}
+TARGET_ALIASES = {"google-adk": "adk", "openai": "openai-agents", "agentkit": "openai-agents",
+                  "openai-agentkit": "openai-agents", "agents-sdk": "openai-agents",
+                  "microsoft": "maf", "agent-framework": "maf", "microsoft-agent-framework": "maf"}
+
+
+def lowering_class(target: str):
+    import importlib
+    t = TARGET_ALIASES.get(str(target).lower(), str(target).lower())
+    if t not in TARGETS:
+        raise ValueError(f"unknown target '{target}' (one of: {', '.join(TARGETS)})")
+    mod, cls = TARGETS[t]
+    if __package__:
+        m = importlib.import_module("." + mod, __package__)
+    else:
+        # standalone (python agir_lower.py, `-I` included): the target modules are siblings
+        if _HERE not in sys.path:
+            sys.path.insert(0, _HERE)
+        m = importlib.import_module(mod)
+    return getattr(m, cls)
+
+
+def lower_to(target: str, ir: dict, name: str = "") -> dict:
+    """Lower a parsed AG-IR for one target. Returns {source, deviations, root, target}."""
+    lw = lowering_class(target)(ir, name)
+    src = lw.emit()
+    return {"source": src, "deviations": list(dict.fromkeys(lw.deviations)), "root": lw.wname,
+            "target": lw.TARGET, "exports": lw.EXPORTS}
+
+
+def write_package(source: str, out_dir: str, package: str, exports: list[str]) -> str:
+    """<out_dir>/<package>/agent.py (+ an __init__.py re-exporting the entry objects,
+    the layout `adk web` and the MAF DevUI discover). Returns the agent.py path."""
+    pkg_dir = os.path.join(out_dir, _ident(package))
+    os.makedirs(pkg_dir, exist_ok=True)
+    path = os.path.join(pkg_dir, "agent.py")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(source)
+    os.chmod(path, 0o755)
+    with open(os.path.join(pkg_dir, "__init__.py"), "w", encoding="utf-8") as f:
+        f.write("from . import agent\n" + "".join(f"from .agent import {e}\n" for e in exports))
+    return path
+
+
+def parse_agir_file(text: str) -> dict:
+    """A plain-YAML reader for standalone use (the Jac seam uses load_agir instead)."""
+    import yaml
+    fm: dict = {}
+    text = text.lstrip()
+    m = re.match(r"^---\n(.*?)\n---\n(.*)$", text, re.S)
+    if m:
+        fm = yaml.safe_load(m.group(1)) or {}
+        text = m.group(2)
+    ir = yaml.safe_load(text) or {}
+    ir["_frontmatter"] = fm
+    return ir
+
+
+def main(argv: list[str]) -> int:
+    """python agir_lower.py <file.agir> [out_dir] [--target adk|openai-agents|maf]"""
+    target, args = "adk", []
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--target" and i + 1 < len(argv):
+            target = argv[i + 1]
+            i += 2
+            continue
+        args.append(argv[i])
+        i += 1
+    if not args:
+        print(main.__doc__)
+        return 2
+    load_toolib_builtins()
+    res = lower_to(target, parse_agir_file(open(args[0], encoding="utf-8").read()),
+                   os.path.splitext(os.path.basename(args[0]))[0])
+    p = write_package(res["source"], args[1] if len(args) > 1 else ".", res["root"], res["exports"])
+    print(p)
+    for d in res["deviations"]:
+        print("  deviation:", d)
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main(sys.argv[1:]))

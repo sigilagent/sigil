@@ -150,6 +150,30 @@ jobs:
           jac run --no-serve src/compiler/ai/scenarios/runtime_budget.jac
           jac run --no-serve src/compiler/ai/scenarios/raise2_canonicalize.jac
 
+  # The agent-framework targets (`sigil lower --target adk|openai-agents|maf`). The
+  # generators are Python and their tests run each emitted program inside the real
+  # framework with a scripted model, so this job needs the three frameworks and no
+  # jac. Offline: no key, no model call. The pins are the versions the lowerings
+  # were written against; move them together with the lowering that needs it.
+  targets:
+    name: agent-framework targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install the frameworks
+        run: pip install "google-adk==2.15.1" "openai-agents==0.26.0" "agent-framework==1.26.0" pyyaml pytest
+
+      - name: Run the target tests
+        run: pytest src/compiler/mechanical/targets_test.py -q
+
   # What a user actually gets: install.sh, then the `sigil` launcher on PATH. The
   # job above drives src/main.jac directly, so it never touches the installer,
   # the launcher, `sigil serve`, `sigil login` or the daemon — every one of which

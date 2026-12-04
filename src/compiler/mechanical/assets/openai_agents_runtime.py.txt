@@ -1,0 +1,86 @@
+# ===== SIGIL OPENAI AGENTS SDK ADAPTER =======================================
+# The OpenAI Agents SDK half (appended after agir_core_runtime.py.txt). The SDK has
+# no graph primitive — orchestration is ordinary Python around Runner.run, which is
+# also what AgentKit's Agent Builder exports. So:
+#   carry file      -> a plain dict `st`
+#   SU instruction  -> an Agent whose output_type IS the slot signature, run with Runner.run
+#   instruction     -> an async step function returning its successor id(s)
+#   transition      -> sigil_decide() in code; the step returns the chosen target
+#   fan-out / join  -> asyncio.gather over the branches, each run up to the join
+#   tracing         -> one SDK trace per workflow run (when an OpenAI key is present)
+from agents import Agent, Runner, function_tool, trace, set_tracing_disabled
+
+_SIGIL_DEFAULT_MODEL = "gpt-5.4-nano"
+END = "__end__"
+
+
+def sigil_model():
+    """SIGIL_MODEL wins. An OpenAI model name runs on the SDK's native client;
+    `gemini-*`, `claude-*` or any `provider/model` name goes through LiteLLM, so the
+    compiled program is not tied to OpenAI's models."""
+    m = sigil_model_name(_SIGIL_DEFAULT_MODEL)
+    if m.startswith("gemini") and "/" not in m:
+        m = "gemini/" + m
+    elif m.startswith("claude") and "/" not in m:
+        m = "anthropic/" + m
+    if "/" in m:
+        from agents.extensions.models.litellm_model import LitellmModel
+        return LitellmModel(model=m)
+    return m
+
+
+def _sigil_tracing():
+    # SDK traces export to the OpenAI platform; with no OpenAI key there is nowhere
+    # to send them (and SIGIL_OPENAI_TRACING=0 opts out explicitly).
+    if not os.environ.get("OPENAI_API_KEY") or os.environ.get("SIGIL_OPENAI_TRACING", "1") in ("0", "false", "no"):
+        set_tracing_disabled(True)
+
+
+_sigil_tracing()
+
+
+async def sigil_slot(st, nid, agent, reads, writes, opcode):
+    turns = int(os.environ.get("SIGIL_MAX_TURNS", "12") or 12)
+
+    async def invoke(msg):
+        return (await Runner.run(agent, msg, max_turns=turns)).final_output
+    await sigil_slot_with(st, nid, invoke, reads, writes, opcode, agent.output_type is None)
+
+
+async def sigil_parallel(st, nid, worker, items, writes):
+    async def one(i, it):
+        return (await Runner.run(worker, str(it))).final_output
+    await sigil_parallel_with(st, nid, one, items, writes)
+
+
+async def sigil_drive(st, node, stop=None):
+    """Run the instruction graph from `node` until `stop` (a join) or the end.
+    STEPS maps an instruction id to its step function, which returns the ids of the
+    successors it chose; JOIN_OF maps a fan-out instruction to the instruction its
+    branches rejoin at, which then runs ONCE, after every branch has arrived."""
+    while node not in (None, END) and node != stop:
+        nxt = await STEPS[node](st)
+        if not nxt:
+            return
+        if len(nxt) == 1:
+            node = nxt[0]
+            continue
+        join = JOIN_OF.get(node)
+        await asyncio.gather(*(sigil_drive(st, b, join) for b in nxt))
+        node = join
+
+
+async def sigil_run(task, params=None):
+    """Run the workflow once. Returns (report, final carry file)."""
+    st = dict(params or {})
+    st["task"] = task
+    sigil_seed(st)
+    with trace(workflow_name=SIGIL_WORKFLOW_NAME):
+        await sigil_drive(st, SIGIL_ENTRY)
+    return st.get("report"), st
+
+
+def sigil_main(argv=None):
+    m = sigil_model()
+    return sigil_cli(sigil_run, f"sigil/openai-agents · {SIGIL_WORKFLOW_NAME} · model={getattr(m, 'model', m)}", argv)
+# ===== END SIGIL OPENAI AGENTS SDK ADAPTER ===================================
