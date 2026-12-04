@@ -1,0 +1,587 @@
+"""Tests for the agent-framework back-ends: AG-IR -> Google ADK / OpenAI Agents SDK /
+Microsoft Agent Framework (agir_lower.py and the per-target modules + runtimes).
+
+Run:
+    pip install google-adk openai-agents agent-framework pyyaml pytest
+    pytest src/compiler/mechanical/targets_test.py
+
+Every run here is offline and deterministic. Each framework's agents get a scripted
+model plugged in where the real one goes — ADK's BaseLlm, the Agents SDK's own
+ScriptedModel, an MAF chat client — so the framework's structured-output parsing and
+tool calling are exercised for real. A test states exactly what the "model" answers
+and then checks that the STRUCTURE (code) did the rest: the repair loop fired because
+a code gate failed, the route was taken because a code guard held, and so on. The
+behavioural tests run once per target: the same AG-IR must behave the same everywhere.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import json
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import agir_lower  # noqa: E402
+
+agir_lower.load_toolib_builtins()
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+os.environ["SIGIL_TRACE"] = "0"
+os.environ["SIGIL_OPENAI_TRACING"] = "0"
+
+
+# ================================================================ harnesses ====
+class Harness:
+    """One target: how to swap a scripted model into its agents, and how to run."""
+    target = ""
+    module = ""
+
+    def available(self) -> bool:
+        return importlib.util.find_spec(self.module) is not None
+
+    def script(self, mod, replies: dict) -> dict: ...
+
+    def run(self, mod, task, params=None): ...
+
+    def seen(self, model, i=0) -> str: ...
+
+    def calls(self, model) -> int: ...
+
+
+def _reply_text(r):
+    return r if isinstance(r, str) else json.dumps(r)
+
+
+def _agent_key(name: str) -> str:
+    return name[len("worker_"):] if name.startswith("worker_") else name
+
+
+class AdkHarness(Harness):
+    target, module = "adk", "google.adk"
+
+    def script(self, mod, replies):
+        from google.adk.agents import LlmAgent
+        from google.adk.models.base_llm import BaseLlm
+        from google.adk.models.llm_response import LlmResponse
+        from google.genai import types
+
+        class ScriptedLlm(BaseLlm):
+            model: str = "scripted"
+            replies: list = []
+            seen: list = []
+
+            async def generate_content_async(self, llm_request, stream=False):
+                self.seen.append(llm_request)
+                if not self.replies:
+                    raise AssertionError("scripted model ran out of replies")
+                r = self.replies.pop(0)
+                if isinstance(r, Exception):
+                    raise r
+                if isinstance(r, tuple):
+                    part = types.Part(function_call=types.FunctionCall(name=r[1], args=r[2]))
+                else:
+                    part = types.Part(text=_reply_text(r))
+                yield LlmResponse(content=types.Content(role="model", parts=[part]))
+
+        models = {}
+        for v in vars(mod).values():
+            if isinstance(v, LlmAgent):
+                k = _agent_key(v.name)
+                v.model = models[k] = ScriptedLlm(replies=list(replies.get(k, [])), seen=[])
+        return models
+
+    def run(self, mod, task, params=None):
+        return asyncio.run(mod.sigil_run(mod.root_agent, task, params))
+
+    def seen(self, model, i=0):
+        req = model.seen[i]
+        user = "".join(p.text or "" for c in req.contents for p in (c.parts or []))
+        resp = "".join(json.dumps(p.function_response.response) for c in req.contents
+                       for p in (c.parts or []) if p.function_response)
+        return f"{req.config.system_instruction}\n{user}\n{resp}"
+
+    def calls(self, model):
+        return len(model.seen)
+
+
+class OpenAIAgentsHarness(Harness):
+    target, module = "openai-agents", "agents"
+
+    def script(self, mod, replies):
+        from agents import Agent
+        from agents.testing.model import ScriptedModel, assistant_message, function_call
+        models = {}
+        for v in list(vars(mod).values()):
+            if isinstance(v, Agent):
+                k = _agent_key(v.name)
+                steps = []
+                for i, r in enumerate(replies.get(k, [])):
+                    steps.append(r if isinstance(r, Exception)
+                                 else [function_call(r[1], r[2], call_id=f"c{i}")] if isinstance(r, tuple)
+                                 else [assistant_message(_reply_text(r))])
+                v.model = models[k] = ScriptedModel(steps)
+        return models
+
+    def run(self, mod, task, params=None):
+        return asyncio.run(mod.sigil_run(task, params))
+
+    def seen(self, model, i=0):
+        c = model.calls[i]
+        return f"{c.system_instructions}\n{json.dumps(c.input, default=str)}"
+
+    def calls(self, model):
+        return len(model.calls)
+
+
+class MafHarness(Harness):
+    target, module = "maf", "agent_framework"
+
+    def script(self, mod, replies):
+        from agent_framework import Agent, BaseChatClient, ChatResponse, Content, FunctionInvocationLayer, Message
+
+        class ScriptedChatClient(FunctionInvocationLayer, BaseChatClient):
+            def __init__(self, rs):
+                super().__init__()
+                self.replies, self.seen = list(rs), []
+
+            async def _inner_get_response(self, *, messages, stream, options, **kwargs):
+                self.seen.append((list(messages), dict(options or {})))
+                if not self.replies:
+                    raise AssertionError("scripted model ran out of replies")
+                r = self.replies.pop(0)
+                if isinstance(r, Exception):
+                    raise r
+                c = (Content.from_function_call(call_id=f"c{len(self.seen)}", name=r[1], arguments=r[2])
+                     if isinstance(r, tuple) else Content.from_text(_reply_text(r)))
+                return ChatResponse(messages=[Message(role="assistant", contents=[c])])
+
+        models = {}
+        for v in list(vars(mod).values()):
+            if isinstance(v, Agent):
+                k = _agent_key(v.name)
+                v.client = models[k] = ScriptedChatClient(replies.get(k, []))
+        return models
+
+    def run(self, mod, task, params=None):
+        return asyncio.run(mod.sigil_run(mod.workflow, task, params))
+
+    def seen(self, model, i=0):
+        msgs, opts = model.seen[i]
+        return f"{opts.get('instructions')}\n" + "\n".join(str(m.to_dict() if hasattr(m, 'to_dict') else m) for m in msgs)
+
+    def calls(self, model):
+        return len(model.seen)
+
+
+HARNESSES = [AdkHarness(), OpenAIAgentsHarness(), MafHarness()]
+
+
+@pytest.fixture(params=HARNESSES, ids=lambda h: h.target)
+def h(request):
+    if not request.param.available():
+        pytest.skip(f"{request.param.module} is not installed")
+    return request.param
+
+
+def lower(h, ir_or_text, tmp_path, name="t"):
+    ir = agir_lower.parse_agir_file(ir_or_text) if isinstance(ir_or_text, str) else ir_or_text
+    res = agir_lower.lower_to(h.target, ir, name)
+    path = agir_lower.write_package(res["source"], str(tmp_path), res["root"], res["exports"])
+    spec = importlib.util.spec_from_file_location(f"gen_{h.target.replace('-', '_')}_{res['root']}_{id(tmp_path)}", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod, res
+
+
+def visits(state, nid):
+    return state.get("sigil__visits__" + nid, 0)
+
+
+CSV_AGIR = os.path.join(REPO, "examples", "csv-clean", "csv-clean.agir")
+WP_AGIR = os.path.join(REPO, "examples", "writing-plans", "writing-plans.agir")
+TRIAGE_AGIR = os.path.join(REPO, "examples", "ticket-triage", "ticket-triage.agir")
+
+
+# =========================================================== lowering shape ====
+def test_adk_lowering_shape(tmp_path):
+    h = AdkHarness()
+    if not h.available():
+        pytest.skip("google-adk is not installed")
+    mod, res = lower(h, open(CSV_AGIR).read(), tmp_path, "csv-clean")
+    src = res["source"]
+    # one fan-in JoinNode, exactly at the six-check join; the loop target is NOT a join
+    assert src.count("JoinNode(name=") == 1
+    assert "JoinNode(name='join__verification_gate')" in src
+    assert "join__apply_header_rename" not in src
+    assert "route='verification_gate->done'" in src and "route='verification_gate->fix_output'" in src
+    assert "agent_decide_column_meanings = LlmAgent(" in src
+    assert "output_schema=Slot_decide_column_meanings" in src
+    assert "agent_read_input_csv" not in src
+    assert any("MUTATE 'fix_output'" in d for d in res["deviations"])
+    assert any("carry no LOOP cap" in d for d in res["deviations"])
+    assert isinstance(mod.root_agent, mod.Workflow)
+
+
+def test_openai_agents_lowering_shape(tmp_path):
+    h = OpenAIAgentsHarness()
+    if not h.available():
+        pytest.skip("openai-agents is not installed")
+    mod, res = lower(h, open(CSV_AGIR).read(), tmp_path, "csv-clean")
+    src = res["source"]
+    assert "agent_decide_column_meanings = Agent(" in src
+    assert "output_type=Slot_decide_column_meanings" in src
+    assert "handoffs" not in src                     # control is code, never an LLM handoff
+    assert mod.JOIN_OF == {"spawn_verifications": "verification_gate"}
+    assert set(mod.STEPS) == set(mod.SIGIL_NODE_IDS)
+
+
+def test_maf_lowering_shape(tmp_path):
+    h = MafHarness()
+    if not h.available():
+        pytest.skip("agent-framework is not installed")
+    mod, res = lower(h, open(CSV_AGIR).read(), tmp_path, "csv-clean")
+    src = res["source"]
+    assert src.count("add_fan_in_edges(") == 1
+    assert "n_verify_headers_match_proposed_order], n_verification_gate)" in src
+    assert "condition=sigil_when('verification_gate->fix_output')" in src
+    assert "agent_decide_column_meanings = sigil_agent(" in src
+    assert "response_format=Slot_decide_column_meanings" in src
+    assert mod.workflow.name == "clean_csv"
+
+
+def test_same_deviations_on_every_target(tmp_path):
+    ir = agir_lower.parse_agir_file(open(CSV_AGIR).read())
+    devs = {t: agir_lower.lower_to(t, dict(ir), "csv-clean")["deviations"] for t in agir_lower.TARGETS}
+    assert devs["adk"] == devs["openai-agents"] == devs["maf"]
+
+
+# ================================================================ csv-clean ====
+def test_csv_clean_repair_loop_is_driven_by_code_gates(h, tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "messy.csv").write_text(open(os.path.join(REPO, "examples", "csv-clean", "messy.csv")).read())
+    monkeypatch.chdir(work)
+    mod, _ = lower(h, open(CSV_AGIR).read(), tmp_path, "csv-clean")
+    bad = ["first__name", "last_name", "customer_email", "signup_date", "total_spend_"]
+    good = ["first_name", "last_name", "customer_email", "signup_date", "total_spend"]
+    models = h.script(mod, {"decide_column_meanings": [{"proposed_headers": bad}],
+                            "fix_output": [{"proposed_headers": good}]})
+    report, st = h.run(mod, "clean messy.csv")
+    assert report is not None, "never reached RETURN"
+    # the model's first answer violated the rules; the CODE regex gate caught it,
+    # the BRANCH routed to the repair slot, and the loop re-ran the pipeline
+    assert visits(st, "fix_output") == 1
+    assert visits(st, "apply_header_rename") == 2
+    assert visits(st, "verification_gate") == 2        # the join fired once per pass
+    assert visits(st, "done") == 1
+    assert st["all_checks_passed"] is True
+    assert (work / "cleaned.csv").read_text().splitlines()[0] == ",".join(good)
+    assert report["clean_row_count"] == 9
+    # the slot saw ONLY its declared operand, plus its resident knowledge
+    seen = h.seen(models["decide_column_meanings"])
+    assert 'name=\\"input_headers\\"' in seen or 'name="input_headers"' in seen
+    assert "input_rows" not in seen.split("Operands for this step")[-1]
+    assert "snake_case" in seen
+
+
+def test_csv_clean_runaway_loop_faults_on_budget(h, tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "messy.csv").write_text("A B,C\n1,2\n")
+    monkeypatch.chdir(work)
+    monkeypatch.setenv("SIGIL_STEP_BUDGET", "40")
+    mod, _ = lower(h, open(CSV_AGIR).read(), tmp_path, "csv-clean")
+    h.script(mod, {"decide_column_meanings": [{"proposed_headers": ["Bad Name", "c"]}],
+                   "fix_output": [{"proposed_headers": ["Bad Name", "c"]}] * 20})
+    with pytest.raises(Exception, match="budget exhausted"):
+        h.run(mod, "clean messy.csv")
+
+
+# ============================================================ writing-plans ====
+def test_writing_plans_generate_then_act(h, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    mod, res = lower(h, open(WP_AGIR).read(), tmp_path / "pkg", "writing-plans")
+    assert "Slot_draft_header" not in res["source"]   # single-str GENERATE is plain text
+    tasks = "### Task 1: add toggle\n\n```python\ndef toggle(): ...\n```"
+    h.script(mod, {"draft_header": ["# Dark Mode Implementation Plan\n\n**Goal:** add a toggle."],
+                   "write_tasks": ["```markdown\n" + tasks + "\n```"]})
+    report, st = h.run(mod, "Write an implementation plan for dark mode. Save it as plan.md")
+    assert report is not None
+    assert report["tasks_md"] == tasks       # GENERATE strips the outer fence, keeps inner code
+    assert report["plan_ok"] is True
+    assert os.path.basename(report["plan_file"]) == "plan.md"   # ACT path from the task (§7.3)
+    text = open(report["plan_file"]).read()
+    assert text.startswith("# Dark Mode Implementation Plan") and "### Task 1" in text
+    assert res["deviations"] == []
+
+
+# ============================================================ synthetic IRs ====
+SELECT_IR = """
+---
+name: route_op
+description: pick an op and branch on it
+---
+types:
+  Op: {kind: enum, members: [merge, split]}
+walker:
+  name: RouteOp
+  carries:
+    task: {type: str, role: input}
+    op: {type: Op, produced_by: classify}
+    result: {type: str, produced_by: do_merge}
+nodes:
+  - {id: classify, type: SELECT, reads: [task], writes: [op], doc: "Which operation does the task ask for?"}
+  - {id: route, type: BRANCH, reads: [op]}
+  - {id: do_merge, type: COMPUTE, writes: [result], body: "result = 'merged'"}
+  - {id: do_split, type: COMPUTE, writes: [result], body: "result = 'split'"}
+  - {id: done, type: RETURN, reads: [result]}
+edges:
+  - {from: classify, to: route}
+  - {from: route, to: do_merge, guard: "op == Op.merge"}
+  - {from: route, to: do_split, guard: "op == split"}
+  - {from: do_merge, to: done}
+  - {from: do_split, to: done}
+"""
+
+
+def test_select_is_an_enum_and_the_branch_is_code(h, tmp_path):
+    mod, res = lower(h, SELECT_IR, tmp_path)
+    assert "T_Op = Literal['merge', 'split']" in res["source"] and "op: T_Op" in res["source"]
+    # an OR-merge after a guarded BRANCH is NOT a join (only one arm ever arrives)
+    assert "JoinNode(name=" not in res["source"] and "add_fan_in_edges(" not in res["source"]
+    h.script(mod, {"classify": [{"op": "split"}]})
+    report, st = h.run(mod, "split the pdf")
+    assert report["result"] == "split" and visits(st, "do_merge") == 0
+    mod2, _ = lower(h, SELECT_IR, tmp_path / "b")
+    h.script(mod2, {"classify": [{"op": "merge"}]})
+    report2, _ = h.run(mod2, "merge them")
+    assert report2["result"] == "merged"           # `Op.merge` resolves to the member
+
+
+def test_slot_retries_past_an_invalid_answer(h, tmp_path):
+    mod, _ = lower(h, SELECT_IR, tmp_path)
+    models = h.script(mod, {"classify": [{"op": "rotate"}, {"op": "split"}]})
+    report, _ = h.run(mod, "split it")
+    assert report["result"] == "split"
+    assert h.calls(models["classify"]) == 2
+
+
+def test_select_rejects_a_value_outside_the_enum(h, tmp_path):
+    mod, _ = lower(h, SELECT_IR, tmp_path)
+    h.script(mod, {"classify": [{"op": "rotate"}] * 3})
+    with pytest.raises(Exception, match="no schema-valid result"):
+        h.run(mod, "rotate it")
+
+
+DEAD_END_IR = """
+walker:
+  carries:
+    task: {type: str, role: input}
+    n: {type: int, produced_by: count}
+nodes:
+  - {id: count, type: COMPUTE, writes: [n], body: "n = 5"}
+  - {id: pick, type: BRANCH, reads: [n]}
+  - {id: a, type: COMPUTE, body: "n = 1", writes: [n]}
+  - {id: b, type: COMPUTE, body: "n = 2", writes: [n]}
+  - {id: done, type: RETURN}
+edges:
+  - {from: count, to: pick}
+  - {from: pick, to: a, guard: "n < 1"}
+  - {from: pick, to: b, guard: "n == 2"}
+  - {from: a, to: done}
+  - {from: b, to: done}
+"""
+
+
+def test_route_dead_end_is_a_fault_not_a_silent_success(h, tmp_path):
+    mod, _ = lower(h, DEAD_END_IR, tmp_path)
+    with pytest.raises(Exception, match="route dead-end at 'pick'"):
+        h.run(mod, "go")
+
+
+LOOP_CAP_IR = """
+walker:
+  carries:
+    task: {type: str, role: input}
+    draft: {type: str, produced_by: write}
+    ok: {type: bool, produced_by: check}
+nodes:
+  - {id: write, type: GENERATE, reads: [task], writes: [draft], doc: "Write a haiku."}
+  - {id: check, type: LOOP, reads: [draft], writes: [ok], tool: has_three_lines, cap: 2}
+  - {id: done, type: RETURN, reads: [draft]}
+edges:
+  - {from: write, to: check}
+  - {from: check, to: done, guard: "ok"}
+  - {from: check, to: write, guard: "not ok"}
+tools:
+  has_three_lines:
+    sig: "(draft) -> bool"
+    surface: OBSERVE
+    body: |
+      def has_three_lines(draft):
+          return len([l for l in draft.splitlines() if l.strip()]) == 3
+"""
+
+
+def test_loop_cap_advances_instead_of_spinning(h, tmp_path):
+    mod, res = lower(h, LOOP_CAP_IR, tmp_path)
+    assert not any("LOOP cap" in d for d in res["deviations"])
+    h.script(mod, {"write": ["one line"] * 5})
+    report, st = h.run(mod, "haiku")
+    assert visits(st, "write") == 2 and visits(st, "check") == 2
+    assert st["ok"] is False and report is not None   # capped, advanced, reported
+
+
+PARALLEL_IR = """
+walker:
+  carries:
+    task: {type: str, role: input}
+    topics: {type: "list[str]", produced_by: plan}
+    notes: {type: "list[str]", produced_by: fan}
+nodes:
+  - {id: plan, type: COMPUTE, writes: [topics], body: "topics = ['a', 'b', 'c']"}
+  - {id: fan, type: PARALLEL, reads: [topics], writes: [notes], doc: "Write one note on the topic.",
+     concurrency: {isolation: shared_read}}
+  - {id: done, type: RETURN}
+edges:
+  - {from: plan, to: fan}
+  - {from: fan, to: done}
+"""
+
+
+def test_data_parallel_runs_one_worker_per_element(h, tmp_path):
+    mod, _ = lower(h, PARALLEL_IR, tmp_path)
+    models = h.script(mod, {"fan": [{"result": "n1"}, {"result": "n2"}, {"result": "n3"}]})
+    report, st = h.run(mod, "notes")
+    assert sorted(report["notes"]) == ["n1", "n2", "n3"]
+    assert h.calls(models["fan"]) == 3
+
+
+DELEGATE_IR = """
+walker:
+  carries:
+    task: {type: str, role: input}
+    answer: {type: str, produced_by: investigate}
+nodes:
+  - {id: investigate, type: DELEGATE, reads: [task], writes: [answer],
+     doc: "Find out how many lines notes.txt has.", autonomy: {tools: [count_lines]}}
+  - {id: done, type: RETURN}
+edges:
+  - {from: investigate, to: done}
+tools:
+  count_lines:
+    sig: "(file_name: str) -> int"
+    surface: OBSERVE
+    doc: "Count the lines of a file."
+    body: |
+      def count_lines(file_name):
+          return len(open(file_name).read().splitlines())
+"""
+
+
+def test_delegate_gets_its_tools_and_a_typed_result(h, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "notes.txt").write_text("a\nb\nc\n")
+    mod, res = lower(h, DELEGATE_IR, tmp_path / "pkg")
+    assert "tool__count_lines" in res["source"]
+    models = h.script(mod, {"investigate": [("call", "count_lines", {"file_name": "notes.txt"}),
+                                            {"answer": "3 lines"}]})
+    report, st = h.run(mod, "how long is notes.txt")
+    assert report["answer"] == "3 lines"
+    # the second model turn saw the tool's REAL result (3), computed by the tool code
+    assert h.calls(models["investigate"]) == 2
+    assert "3" in h.seen(models["investigate"], 1).split("count_lines")[-1]
+
+
+def test_forbidden_edges_are_absent(h, tmp_path):
+    ir = agir_lower.parse_agir_file(DEAD_END_IR)
+    ir["edges"].append({"from": "count", "to": "done", "modality": "forbidden"})
+    res = agir_lower.lower_to(h.target, ir, "t")
+    src = res["source"]
+    assert "(n_count, n_done)" not in src                   # adk
+    assert "add_edge(n_count, n_done" not in src            # maf
+    if h.target == "openai-agents":                         # count's only successor is pick
+        assert "    return ['pick']" in src.split("async def n_count(st):")[1].split("async def")[0]
+
+
+# =========================================== hand-authored: ticket-triage ====
+TICKET = "From: Priya <priya@northwind.io>\nSubject: charged twice\n\nWe were charged twice today."
+GOOD = {"customer_email": "priya@northwind.io", "product": "Team", "severity": 4, "summary": "double charge"}
+
+
+def _triage(h, tmp_path, monkeypatch, extract, fix):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "ticket.txt").write_text(TICKET)
+    mod, res = lower(h, open(TRIAGE_AGIR).read(), tmp_path / "pkg", "ticket-triage")
+    models = h.script(mod, {"classify": [{"category": "billing"}], "extract_fields": [extract],
+                            "fix_fields": fix, "draft_page": ["SEV4 page"], "draft_reply": ["reply"]})
+    report, st = h.run(mod, "triage ticket.txt")
+    return report, st, models, json.loads((tmp_path / "triage.json").read_text())
+
+
+def test_triage_code_gate_repairs_a_hallucinated_email(h, tmp_path, monkeypatch):
+    bad = dict(GOOD, customer_email="priya@northwind.com")       # not in the ticket
+    report, st, models, rec = _triage(h, tmp_path, monkeypatch, bad, [GOOD])
+    assert visits(st, "fix_fields") == 1 and visits(st, "validate_fields") == 2
+    # the repair slot was told exactly what the code gate found
+    assert "customer_email does not appear in the ticket" in h.seen(models["fix_fields"])
+    assert rec["fields"]["customer_email"] == "priya@northwind.io"
+    assert rec["action"] == "page" and visits(st, "draft_reply") == 0
+
+
+def test_triage_loop_cap_advances_with_the_problem_on_record(h, tmp_path, monkeypatch):
+    bad = dict(GOOD, customer_email="nobody", severity=2)
+    report, st, models, rec = _triage(h, tmp_path, monkeypatch, bad, [bad, bad, bad])
+    assert visits(st, "validate_fields") == 2 and visits(st, "fix_fields") == 1   # cap: 2
+    assert st["fields_ok"] is False and "not a valid address" in st["field_problems"]
+    assert rec["action"] == "reply"                     # severity 2 -> the default edge
+    assert report is not None
+
+
+# ================================================= faults are never silent ====
+HOLLOW_IR = """
+walker:
+  carries:
+    task: {type: str, role: input}
+    data: {type: str, produced_by: fetch}
+nodes:
+  - {id: fetch, type: OBSERVE, tool: mystery_tool, writes: [data]}
+  - {id: done, type: RETURN}
+edges:
+  - {from: fetch, to: done}
+tools:
+  mystery_tool: {surface: OBSERVE}
+"""
+
+
+def test_hollow_tool_is_a_fault_not_a_wrong_answer(h, tmp_path):
+    mod, res = lower(h, HOLLOW_IR, tmp_path)
+    assert any("hollow" in d for d in res["deviations"])
+    with pytest.raises(Exception, match="hollow tool: mystery_tool"):
+        h.run(mod, "go")
+
+
+def test_standalone_cli_embeds_builtin_tools(tmp_path):
+    # run as a script, agir_lower is `__main__` AND `agir_lower`: the builtin table
+    # must reach the copy the target module uses (read_file lowered hollow once)
+    import subprocess
+    for t in agir_lower.TARGETS:
+        out = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(__file__), "agir_lower.py"),
+                              TRIAGE_AGIR, str(tmp_path / t), "--target", t],
+                             capture_output=True, text=True, check=True).stdout
+        assert "hollow" not in out, out
+        src = open(os.path.join(tmp_path, t, "ticket_triage", "agent.py")).read()
+        assert "def read_file(path):" in src
+
+
+def test_rate_limit_backs_off_without_spending_attempts(h, tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGIL_SLOT_RETRIES", "0")       # one validation attempt only
+    monkeypatch.setenv("SIGIL_RATE_LIMIT_WAIT", "5")
+    mod, _ = lower(h, SELECT_IR, tmp_path)
+    limited = RuntimeError("429 RESOURCE_EXHAUSTED: quota exceeded per minute. Please retry in 0s.")
+    models = h.script(mod, {"classify": [limited, {"op": "split"}]})
+    report, _ = h.run(mod, "split it")
+    assert report["result"] == "split"

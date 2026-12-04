@@ -8,6 +8,8 @@ src/compiler/
   mechanical/        the LOWER back-end — deterministic, judgment-free
     compiler.jac       transpile_ir(ir_text, name) -> .jac source
     assets/            runtime helpers injected verbatim into generated modules
+    targets.jac        agent-framework targets: AG-IR -> Google ADK / OpenAI Agents SDK /
+    agir_lower.py        Microsoft Agent Framework (see docs/reference/agent-framework-targets.md)
   ai/                the LIFT front-end — authors the AG-IR under a faithfulness constraint
     lift_types.jac     Rule / RuleSet / verdicts — the typed vocabulary
     ir_views.jac       the four AG-IR views (nodes/edges, carries, residency, tools, HIL)

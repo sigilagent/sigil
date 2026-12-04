@@ -1,0 +1,627 @@
+# ===== SIGIL AG-IR CORE RUNTIME ==============================================
+# The target-neutral half of every program a non-Jac backend emits (ADK, OpenAI
+# Agents SDK, Microsoft Agent Framework): the abstract machine of
+# docs/reference/ais-spec.md §2 over a carry file `st`, which is any mapping that
+# supports `in`, `[]`, `[]=` and `.get` — ADK's ctx.state, a plain dict, or the
+# MAF shared-state adapter. Inlined verbatim, so an emitted program needs its
+# framework and NOTHING of Sigil. Each target appends a small adapter that runs a
+# slot on its own agent type and carries sigil_decide()'s choice into its own
+# control-flow primitive.
+import os, sys, re, json, ast, inspect, shlex, subprocess, asyncio, textwrap
+from typing import Any, Literal, Optional
+
+if os.environ.get("GEMINI_API_KEY") and not os.environ.get("GOOGLE_API_KEY"):
+    os.environ["GOOGLE_API_KEY"] = os.environ["GEMINI_API_KEY"]
+
+from pydantic import BaseModel, Field
+
+# bookkeeping keys on the carry file; no leading underscore (MAF reserves those)
+STEPS_KEY = "sigil__steps"
+VISITS_KEY = "sigil__visits__"
+ERR_KEY = "sigil__error__"
+_SENTINELS = ("", "otherwise", "default", "else", "always", "true", "_")
+_CONTENT_PARAMS = ("content", "text", "data", "body", "code", "source", "markdown", "html", "payload")
+_PATH_PARAMS = ("path", "out", "dest", "outfile", "filename", "file", "out_path", "output_path",
+                "outpath", "target", "target_path", "dest_path")
+_PATH_SUFFIXES = ("_path", "_file", "_filename", "_dest", "_out", "_target")
+_SLOT_ARITY_CAP = 12
+
+
+class SigilFault(RuntimeError):
+    """A specified fault (ais-spec §10.1): aborts the run, names the instruction."""
+
+
+# ---------------------------------------------------------------- tracing ----
+def _trace_on():
+    return os.environ.get("SIGIL_TRACE", "1") not in ("0", "", "false", "no")
+
+
+def _short(v, n=160):
+    try:
+        s = v if isinstance(v, str) else json.dumps(v, default=str)
+    except Exception:
+        s = str(v)
+    s = s.replace("\n", "\\n")
+    return s if len(s) <= n else s[: n - 3] + "..."
+
+
+def _trace(msg):
+    if _trace_on():
+        print("  " + msg, file=sys.stderr, flush=True)
+
+
+# ------------------------------------------------------------ carry file -----
+def _is_pathish(name):
+    n = str(name or "")
+    return n != "task" and (n in ("path", "filename") or n.endswith(_PATH_SUFFIXES))
+
+
+def _default_for(t):
+    t = str(t or "any").strip()
+    base = t.split("[")[0].strip().lower()
+    if base in ("str", "path"):
+        return ""
+    if base == "int":
+        return 0
+    if base == "float":
+        return 0.0
+    if base == "bool":
+        return False
+    if base == "list":
+        return []
+    if base == "dict":
+        return {}
+    if t in SIGIL_TYPES:
+        td = SIGIL_TYPES[t]
+        if td.get("kind") == "enum":
+            return ""
+        return {}
+    return None
+
+
+def _coerce(v, t):
+    """Best-effort coercion of a value into a carry's declared type (§6)."""
+    t = str(t or "any").strip()
+    base = t.split("[")[0].strip().lower()
+    try:
+        if v is None:
+            return _default_for(t)
+        if isinstance(v, BaseModel):
+            v = v.model_dump()
+        if base in ("str", "path"):
+            return v if isinstance(v, str) else (json.dumps(v, default=str) if isinstance(v, (dict, list)) else str(v))
+        if base == "int":
+            return int(float(v)) if not isinstance(v, bool) else int(v)
+        if base == "float":
+            return float(v)
+        if base == "bool":
+            if isinstance(v, str):
+                return v.strip().lower() in ("true", "yes", "1", "pass", "passed", "ok", "y")
+            return bool(v)
+        if base == "list":
+            if isinstance(v, str):
+                try:
+                    p = json.loads(v)
+                    if isinstance(p, list):
+                        return p
+                except Exception:
+                    pass
+                return [x for x in v.splitlines() if x.strip()]
+            return list(v) if isinstance(v, (list, tuple, set)) else [v]
+        if base == "dict":
+            if isinstance(v, str):
+                try:
+                    p = json.loads(v)
+                    if isinstance(p, dict):
+                        return p
+                except Exception:
+                    pass
+            return dict(v) if isinstance(v, dict) else {"value": v}
+    except Exception:
+        return _default_for(t)
+    return v
+
+
+def _get(st, name):
+    if name in st:
+        return st[name]
+    if name in SIGIL_KNOWLEDGE:
+        return SIGIL_KNOWLEDGE[name]
+    return _default_for(SIGIL_CARRIES.get(name, {}).get("type"))
+
+
+def _put(st, name, value):
+    st[name] = _coerce(value, SIGIL_CARRIES.get(name, {}).get("type"))
+
+
+def _write(st, nid, writes, result):
+    """Write-back (§2.3 step 4): writes[0] takes the result; with several writes the
+    rest are recovered by field name, then by position; an unrecoverable carry keeps
+    its value."""
+    writes = [w for w in (writes or []) if w]
+    if not writes:
+        return
+    if isinstance(result, BaseModel):
+        result = result.model_dump()
+    if len(writes) == 1:
+        if isinstance(result, dict) and writes[0] in result and len(result) == 1:
+            result = result[writes[0]]
+        _put(st, writes[0], result)
+        _trace(f"    {writes[0]} = {_short(st[writes[0]])}")
+        return
+    for i, w in enumerate(writes):
+        if isinstance(result, dict) and w in result:
+            val = result[w]
+        elif isinstance(result, (list, tuple)) and len(result) == len(writes):
+            val = result[i]
+        elif hasattr(result, w):
+            val = getattr(result, w)
+        elif i == 0:
+            val = result
+        else:
+            continue
+        _put(st, w, val)
+        _trace(f"    {w} = {_short(st[w])}")
+
+
+def sigil_compute(st, nid, expr, writes):
+    """A COMPUTE with an inline single-expression `body` (§4.3.3): evaluated over
+    the carry file, assigned to writes[0]. `self.x = <expr>` and `x = <expr>` forms
+    are accepted; the expression sees carries by name."""
+    e = expr.strip()
+    target = writes[0] if writes else None
+    m = re.match(r"^(?:self\.)?([A-Za-z_]\w*)\s*=(?!=)\s*(.+)$", e, re.S)
+    if m:
+        target, e = m.group(1), m.group(2)
+    e = re.sub(r"\bself\.", "", e)
+    try:
+        val = eval(compile(e, f"<{nid}>", "eval"), {"__builtins__": __builtins__}, _GuardNames(st))
+    except Exception as ex:
+        st[ERR_KEY + nid] = f"{type(ex).__name__}: {str(ex)[:300]}"
+        _trace(f"    !! {nid} failed: {ex}")
+        return
+    if target:
+        _put(st, target, val)
+        _trace(f"    {target} = {_short(st[target])}")
+
+
+def sigil_act_write(st, nid, reads, writes):
+    """An ACT with no tool (§4.3.2, no-silent-drop): write the first text operand
+    to the path the invocation names, program-controlled — never a model value."""
+    src = next((r for r in (reads or []) if isinstance(_get(st, r), str) and r != "task" and not _is_pathish(r)), None)
+    if src is None:
+        st[ERR_KEY + nid] = "ACT has no tool and no text operand to write"
+        _trace(f"    !! {nid}: nothing to write")
+        return
+    path = _outname(st.get("task", ""), fallback=f"{src}.txt")
+    if os.path.isabs(path) or ".." in path.split(os.sep):
+        path = os.path.basename(path)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(_get(st, src))
+    _trace(f"    wrote {src} -> {path}")
+    if writes:
+        _put(st, writes[0], os.path.abspath(path))
+
+
+# --------------------------------------------------------------- budgets -----
+def sigil_visit(st, nid, unit):
+    """Visit (§2.3 step 1) + the run's step budget (§10.4). Returns this node's
+    visit count, which a LOOP's cap is checked against."""
+    steps = int(st.get(STEPS_KEY, 0) or 0) + 1
+    budget = int(os.environ.get("SIGIL_STEP_BUDGET", "256") or 256)
+    if steps > budget:
+        raise SigilFault(
+            f"budget exhausted: {steps} instruction visits (budget {budget}), last instruction "
+            f"'{nid}' — a loop with no converging guard; raise SIGIL_STEP_BUDGET or fix the route")
+    st[STEPS_KEY] = steps
+    key = VISITS_KEY + nid
+    n = int(st.get(key, 0) or 0) + 1
+    st[key] = n
+    _trace(f"[{steps:>3}] {nid}  ({unit}{', pass ' + str(n) if n > 1 else ''})")
+    return n
+
+
+# ------------------------------------------------------------- invocation ----
+def _outname(task, fallback="output.txt"):
+    t = task or ""
+    m = re.search(r'(?<![/\w])(?:save|output|write|export|emit|produce)\b[^.\n]{0,60}?([A-Za-z0-9_.~/-]*[A-Za-z0-9_]\.[A-Za-z0-9]{1,5})\b', t, re.I)
+    if m:
+        return m.group(1)
+    for bm in re.finditer(r'([A-Za-z0-9_.~/-]*[A-Za-z0-9_]\.(?:html?|pdf|docx|xlsx|pptx|csv|json|txt|md|png|svg|py|js))\b', t, re.I):
+        return bm.group(1)
+    return fallback
+
+
+def _inname(task, fallback=""):
+    t = task or ""
+    m = re.search(r'(?:read|open|load|parse|clean|process|convert|analy[sz]e|summari[sz]e|merge|from)\b[^.\n]{0,60}?([A-Za-z0-9_.~/-]*[A-Za-z0-9_]\.[A-Za-z0-9]{1,5})\b', t, re.I)
+    if m:
+        return m.group(1)
+    saved = {sm.group(1) for sm in re.finditer(r'(?:save|output|write|export|emit|produce)\b[^.\n]{0,60}?([A-Za-z0-9_.~/-]*[A-Za-z0-9_]\.[A-Za-z0-9]{1,5})\b', t, re.I)}
+    for bm in re.finditer(r'([A-Za-z0-9_.~/-]*[A-Za-z0-9_]\.(?:html?|pdf|docx|xlsx|pptx|csv|json|txt|md|png|svg|py|js))\b', t, re.I):
+        if bm.group(1) not in saved:
+            return bm.group(1)
+    return fallback
+
+
+def _task_text(node_input):
+    if node_input is None:
+        return ""
+    if isinstance(node_input, str):
+        return node_input
+    parts = getattr(node_input, "parts", None)
+    if parts:
+        return "".join(getattr(p, "text", "") or "" for p in parts)
+    return str(node_input)
+
+
+def sigil_seed(st, node_input=None):
+    """Seed the carry file from the invocation (§7.5). A caller-supplied value
+    (initial session state, e.g. `--carry value` on the CLI) always wins; a
+    single path-shaped input falls back to the filename the task names; a `str`
+    input the entry instruction reads falls back to the task text. Every other
+    carry starts at its type's default so no read ever faults on a missing key."""
+    task = str(st.get("task") or _task_text(node_input))
+    st["task"] = task
+    st[STEPS_KEY] = 0
+    inputs = [k for k, m in SIGIL_CARRIES.items() if m.get("role") == "input" and not m.get("produced_by") and k != "task"]
+    n_path = len([k for k in inputs if _is_pathish(k)])
+    for k, meta in SIGIL_CARRIES.items():
+        if k == "task":
+            continue
+        t = meta.get("type")
+        if k in st and st[k] not in (None, ""):
+            st[k] = _coerce(st[k], t)
+            continue
+        val = _default_for(t)
+        if k in inputs:
+            base = str(t or "").split("[")[0].strip()
+            if _is_pathish(k) and base in ("str", "path") and n_path == 1:
+                val = _inname(task)
+            elif base == "str" and k in SIGIL_ENTRY_READS and not _is_pathish(k):
+                val = task
+        st[k] = val
+    _trace(f"task: {_short(task, 200)}")
+
+
+# ------------------------------------------------------------ tool calls -----
+def _bind(st, fn, reads, surface, task):
+    """The calling convention (§7): by name, then by role (content vs path),
+    then the invocation fallback for a path, then remaining reads in order."""
+    try:
+        params = [p for p in inspect.signature(fn).parameters.values()
+                  if p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
+    except (TypeError, ValueError):
+        return {}
+    reads = [r for r in (reads or []) if r]
+    used, kw = set(), {}
+    for p in params:
+        if p.name in reads or p.name in SIGIL_CARRIES or p.name in SIGIL_KNOWLEDGE:
+            if p.name in reads or p.name in st or p.name in SIGIL_KNOWLEDGE:
+                kw[p.name] = _get(st, p.name)
+                used.add(p.name)
+    for p in params:
+        if p.name in kw:
+            continue
+        low = p.name.lower()
+        if low in _CONTENT_PARAMS:
+            c = next((r for r in reads if r not in used and not _is_pathish(r)), None)
+            if c:
+                kw[p.name] = _get(st, c)
+                used.add(c)
+                continue
+        if low in _PATH_PARAMS or _is_pathish(low):
+            c = next((r for r in reads if r not in used and _is_pathish(r)), None)
+            if c:
+                kw[p.name] = _get(st, c)
+                used.add(c)
+            elif str(surface).upper().startswith("ACT"):
+                kw[p.name] = _outname(task)
+            else:
+                kw[p.name] = _inname(task)
+            continue
+    for p in params:
+        if p.name in kw:
+            continue
+        c = next((r for r in reads if r not in used), None)
+        if c is not None:
+            kw[p.name] = _get(st, c)
+            used.add(c)
+        elif p.default is inspect.Parameter.empty:
+            kw[p.name] = _default_for(SIGIL_CARRIES.get(p.name, {}).get("type"))
+    return kw
+
+
+def sigil_call_tool(st, nid, fn, reads, writes, surface):
+    """Run a DU instruction's tool. A failing tool is a RESULT, not a crash
+    (§10.1): the error is recorded on the carry file (and in the report) and the
+    run continues, so a BRANCH/LOOP downstream can see it — but it is never
+    silent: it is traced and reported."""
+    kw = _bind(st, fn, reads, surface, st.get("task", ""))
+    _trace(f"    {fn.__name__}({', '.join(k + '=' + _short(v, 40) for k, v in kw.items())})")
+    try:
+        result = fn(**kw)
+    except SigilFault:
+        raise          # a specified fault (a hollow tool, §9.3) aborts the run (§10.1)
+    except Exception as e:
+        msg = f"{type(e).__name__}: {str(e)[:300]}"
+        st[ERR_KEY + nid] = msg
+        _trace(f"    !! {nid} failed: {msg}")
+        return
+    _write(st, nid, writes, result)
+
+
+def sigil_run_command(template, **params):
+    """A `command:` tool: placeholders are shell-quoted, the outcome is a value."""
+    cmd = template.format(**{k: shlex.quote(str(v)) for k, v in params.items()})
+    p = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=600)
+    if p.returncode != 0:
+        return f"[command failed rc={p.returncode}] {p.stderr.strip()[:2000]}"
+    return p.stdout
+
+
+# ------------------------------------------------------------ SU slots -------
+def _strip_fences(s):
+    if not isinstance(s, str):
+        return s
+    m = re.match(r"^\s*```[\w+-]*\n(.*?)\n?```\s*$", s, re.S)
+    return m.group(1) if m else s
+
+
+def _render_operand(st, name):
+    v = _get(st, name)
+    t = SIGIL_CARRIES.get(name, {}).get("type", "")
+    s = v if isinstance(v, str) else json.dumps(v, default=str, indent=1)
+    cap = int(os.environ.get("SIGIL_OPERAND_CHARS", "60000") or 60000)
+    if len(s) > cap:
+        s = s[:cap] + "\n... [truncated]"
+    # explicit delimiters: an operand that is itself markdown (a drafted header)
+    # must not read as part of what the slot is asked to write
+    attrs = f' name="{name}"' + (f' type="{t}"' if t else "")
+    doc = SIGIL_CARRIES.get(name, {}).get("doc")
+    if doc:
+        attrs += f' about="{str(doc)[:160]}"'
+    return f"<operand{attrs}>\n{s}\n</operand>"
+
+
+# --------------------------------------------------------------- guards ------
+class _Fields(dict):
+    """A dict whose keys also read as attributes, so a guard can say `fields.severity`
+    (ais-spec guard paths) over an EXTRACTed object that lives in state as a dict."""
+    def __getattr__(self, k):
+        try:
+            v = self[k]
+        except KeyError:
+            raise AttributeError(k)
+        return _Fields(v) if isinstance(v, dict) else v
+
+
+class _GuardNames(dict):
+    def __init__(self, state):
+        super().__init__()
+        self._state = state
+
+    def __missing__(self, key):
+        if key in ("true", "True"):
+            return True
+        if key in ("false", "False"):
+            return False
+        if key in ("null", "None", "none"):
+            return None
+        if key in self._state:
+            v = self._state[key]
+            return _Fields(v) if isinstance(v, dict) else v
+        if key in SIGIL_CARRIES:
+            return _default_for(SIGIL_CARRIES[key].get("type"))
+        return key   # a bare enum member: `op == merge`
+
+
+def _guard_holds(st, guard):
+    g = str(guard or "").strip()
+    if g.lower() in _SENTINELS:
+        return True
+    expr = g.replace("&&", " and ").replace("||", " or ")
+    expr = re.sub(r"!(?!=)", " not ", expr)
+    # `Op.MERGE` / `Op.merge` against a declared enum -> the member literal
+    def _enum_ref(m):
+        td = SIGIL_TYPES.get(m.group(1)) or {}
+        for mem in td.get("members") or []:
+            if str(mem).lower() == m.group(2).lower():
+                return repr(str(mem))
+        return m.group(0)
+    expr = re.sub(r"\b([A-Z]\w*)\.(\w+)\b", _enum_ref, expr)
+    try:
+        return bool(eval(compile(expr, "<guard>", "eval"), {"__builtins__": {
+            "len": len, "str": str, "int": int, "float": float, "bool": bool, "any": any, "all": all}},
+            _GuardNames(st)))
+    except Exception as e:
+        _trace(f"    guard {g!r} did not evaluate ({type(e).__name__}: {e}); treated as false")
+        return False
+
+
+def sigil_decide(st, nid, routes, loop_cap=0, advance=None, visits=0):
+    """Transition (§2.3 step 5, §4.4.1). `routes` is [(label, guard|None), ...] in
+    edge order. Returns the label taken (a list when several default edges fire).
+    First guarded edge that holds; else the default(s); a lone guarded edge with no
+    default is taken unconditionally; several guarded edges, no default and no match
+    is a route dead-end FAULT. A LOOP whose cap is reached advances. Every target
+    calls this: the decision is always code, whatever carries it to the framework
+    (ADK ctx.route, an MAF edge condition, a plain Python `node = ...`)."""
+    if loop_cap and visits >= loop_cap and advance:
+        _trace(f"    LOOP cap {loop_cap} reached -> {advance}")
+        return advance
+    guarded = [(lab, g) for lab, g in routes if g is not None and str(g).strip().lower() not in _SENTINELS]
+    defaults = [lab for lab, g in routes if g is None or str(g).strip().lower() in _SENTINELS]
+    for lab, g in guarded:
+        if _guard_holds(st, g):
+            _trace(f"    route: {g}")
+            return lab
+    if defaults:
+        return defaults if len(defaults) > 1 else defaults[0]
+    if len(guarded) == 1:
+        return guarded[0][0]
+    raise SigilFault(f"route dead-end at '{nid}': no guard held among "
+                     f"{[g for _, g in guarded]} and no default edge")
+
+
+def sigil_targets(label):
+    """'src->dst' route label(s) -> the destination instruction id(s)."""
+    labels = label if isinstance(label, list) else [label]
+    return [str(l).split("->", 1)[1] for l in labels]
+
+
+# --------------------------------------------------------------- report ------
+def sigil_report(st, hint):
+    """RETURN (§4.5): the report is a function of the produced carries."""
+    produced = [k for k, m in SIGIL_CARRIES.items() if m.get("produced_by")]
+    order = [k for k in hint if k in produced] + [k for k in produced if k not in hint]
+    report = {k: st.get(k) for k in order}
+    errs = {n: st.get(ERR_KEY + n) for n in SIGIL_NODE_IDS if st.get(ERR_KEY + n)}
+    if errs:
+        report["_errors"] = errs
+    st["report"] = report
+    return report
+
+
+# ------------------------------------------------------- slots, generically ----
+def sigil_slot_message(st, reads, opcode):
+    """The slot's user message: its operands, each fenced and labelled (§2.2)."""
+    reads = [r for r in (reads or []) if r][:_SLOT_ARITY_CAP] or ["task"]
+    msg = ("Operands for this step (inputs only; they are not your output):\n\n"
+           + "\n\n".join(_render_operand(st, r) for r in reads))
+    if opcode == "MUTATE":
+        msg += "\n\nRevise the existing value(s) above. Change only what must change; keep everything else verbatim."
+    return msg
+
+
+def _err_text(e):
+    """An exception's text including what it wraps: frameworks re-raise a failed
+    agent call inside their own error (ADK: DynamicNodeFailError(.error=...)), and the
+    cause is what tells a rate limit from a bad answer."""
+    parts, seen = [], set()
+    while e is not None and id(e) not in seen and len(parts) < 6:
+        seen.add(id(e))
+        parts.append(f"{type(e).__name__}: {e}")
+        e = getattr(e, "error", None) if isinstance(getattr(e, "error", None), BaseException) else (
+            e.__cause__ or e.__context__)
+    return " <- ".join(parts)
+
+
+def _rate_limit_wait(e, waited):
+    """Seconds to wait before retrying a rate-limited model call, or 0 when `e` is
+    not a rate limit or the run has already waited SIGIL_RATE_LIMIT_WAIT seconds."""
+    text = _err_text(e)
+    if not re.search(r"\b429\b|RESOURCE_EXHAUSTED|RateLimit|rate limit|rate_limit", text, re.I):
+        return 0
+    if re.search(r"no credits|insufficient_quota|billing", text, re.I) and "per minute" not in text.lower():
+        return 0     # out of money, not out of breath: waiting will not help
+    budget = float(os.environ.get("SIGIL_RATE_LIMIT_WAIT", "180") or 180)
+    if waited >= budget:
+        return 0
+    m = re.search(r"retry(?:Delay)?['\"]?\s*(?:in|:)?\s*['\"]?(\d+(?:\.\d+)?)\s*s", text, re.I)
+    return min(float(m.group(1)) + 1.0 if m else 10.0, budget - waited)
+
+
+async def sigil_slot_with(st, nid, invoke, reads, writes, opcode, plain_text):
+    """Fill one SU slot (§2.2) through `invoke(msg) -> awaitable result`, the
+    target's way of running its agent. Validate, retry, write back. The envelope
+    (type, operands, prompt) is code; only the body is the model's."""
+    msg = sigil_slot_message(st, reads, opcode)
+    tries = int(os.environ.get("SIGIL_SLOT_RETRIES", "2") or 2) + 1
+    last, out, attempt, waited = None, None, 0, 0.0
+    while attempt < tries:
+        try:
+            out = await invoke(msg)
+            if isinstance(out, BaseModel):
+                out = out.model_dump()
+            if plain_text:
+                # a plain-text GENERATE: the text IS the value of its one write
+                text = out if isinstance(out, str) else _task_text(out)
+                if not str(text or "").strip():
+                    raise ValueError("slot returned no text")
+                out = {(writes[0] if writes else "result"): text}
+            elif not isinstance(out, dict):
+                if isinstance(out, str):
+                    out = json.loads(_strip_fences(out))
+                else:
+                    raise ValueError(f"slot returned {type(out).__name__}, not an object")
+            break
+        except Exception as e:
+            wait = _rate_limit_wait(e, waited)
+            if wait:
+                # a provider rate limit is not an answer: back off and ask again
+                # without spending one of the slot's validation attempts
+                _trace(f"    slot {nid}: rate-limited, retrying in {wait:.0f}s")
+                waited += wait
+                await asyncio.sleep(wait)
+                continue
+            last = e
+            attempt += 1
+            _trace(f"    slot {nid} attempt {attempt} failed: {_err_text(e)[:240]}")
+            out = None
+    if out is None:
+        raise SigilFault(f"slot '{nid}' produced no schema-valid result after {tries} attempts: "
+                         f"{_err_text(last)[:600]}")
+    if opcode == "GENERATE":
+        out = {k: _strip_fences(v) for k, v in out.items()}
+    _write(st, nid, writes, out)
+
+
+async def sigil_parallel_with(st, nid, invoke_one, items, writes):
+    """Data-parallel PARALLEL (§4.4.4): `invoke_one(i, item)` per element, run
+    concurrently, joined into writes[0] (a list, or text concatenation)."""
+    async def one(i, it):
+        r = await invoke_one(i, it)
+        if isinstance(r, BaseModel):
+            r = r.model_dump()
+        if isinstance(r, dict) and "result" in r:
+            r = r["result"]
+        return r
+    results = list(await asyncio.gather(*[one(i, it) for i, it in enumerate(items)]))
+    if writes:
+        t = str(SIGIL_CARRIES.get(writes[0], {}).get("type", "")).split("[")[0].strip()
+        _put(st, writes[0], "\n\n".join(str(r) for r in results) if t == "str" else results)
+        _trace(f"    {writes[0]} = {_short(st[writes[0]])}")
+
+
+def sigil_model_name(default):
+    return (os.environ.get("SIGIL_MODEL") or default).strip()
+
+
+def sigil_parse_argv(argv):
+    """`"task words" --carry value --other=value` -> (task, params)."""
+    params, words, i = {}, [], 0
+    while i < len(argv):
+        a = argv[i]
+        if a.startswith("--") and len(a) > 2:
+            k, eq, v = a[2:].partition("=")
+            if not eq and i + 1 < len(argv):
+                v = argv[i + 1]
+                i += 1
+            params[k.replace("-", "_")] = v
+        else:
+            words.append(a)
+        i += 1
+    return " ".join(words).strip(), params
+
+
+def sigil_cli(run, label, argv=None):
+    """The shared `python agent.py "<task>" [--<input> <value>]` entry point."""
+    task, params = sigil_parse_argv(list(sys.argv[1:] if argv is None else argv))
+    if not task:
+        print(f"usage: {os.path.basename(sys.argv[0])} \"<task>\" [--<input> <value> ...]", file=sys.stderr)
+        return 2
+    print(label, file=sys.stderr)
+    report, _st = asyncio.run(run(task, params))
+    if report is None:
+        print("sigil: the run ended without reaching RETURN", file=sys.stderr)
+        return 1
+    print(json.dumps(report, indent=2, default=str))
+    if isinstance(report, dict) and report.get("_errors"):
+        # tool failures are results the graph can route on (§10.1), but a caller
+        # reading only the exit code must not mistake them for a clean run
+        print(f"sigil: {len(report['_errors'])} instruction(s) recorded an error: "
+              + ", ".join(report["_errors"]), file=sys.stderr)
+        return 3
+    return 0
+# ===== END SIGIL AG-IR CORE RUNTIME ==========================================

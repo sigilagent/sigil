@@ -1,0 +1,77 @@
+# ===== SIGIL ADK ADAPTER =====================================================
+# The Google ADK half (appended after agir_core_runtime.py.txt):
+#   carry file      -> ctx.state
+#   SU instruction  -> an LlmAgent with an output_schema, run via ctx.run_node
+#   transition      -> sigil_decide() in code, carried by ctx.route onto routed Edges
+#   PARALLEL join   -> JoinNode (waits for every sibling, re-arms per loop pass)
+from google.adk.agents import LlmAgent, Context
+from google.adk.workflow import Workflow, Edge, JoinNode, node, START, DEFAULT_ROUTE
+
+_SIGIL_DEFAULT_MODEL = "gemini-3.5-flash-lite"
+
+
+def sigil_model():
+    """The execution model. SIGIL_MODEL wins (the same knob a Jac artifact reads).
+    A bare `gemini-*` name runs on ADK's native Gemini client; anything else
+    (`gpt-5.4-nano`, `ollama_chat/qwen3:8b`, `anthropic/...`) goes through LiteLLM."""
+    m = sigil_model_name(os.environ.get("SIGIL_ADK_MODEL") or _SIGIL_DEFAULT_MODEL)
+    if m.startswith("gemini") and "/" not in m:
+        return m
+    from google.adk.models.lite_llm import LiteLlm
+    return LiteLlm(model=m)
+
+
+def sigil_static(text):
+    """An InstructionProvider: ADK templates `{name}` in a str instruction from
+    session state, which would corrupt knowledge that contains braces (code, JSON,
+    format strings). A provider's text is passed through verbatim."""
+    def _provider(_ctx, _t=text):
+        return _t
+    return _provider
+
+
+async def sigil_slot(ctx, nid, agent, reads, writes, opcode):
+    await sigil_slot_with(ctx.state, nid, lambda m: ctx.run_node(agent, node_input=m),
+                          reads, writes, opcode, agent.output_schema is None)
+
+
+async def sigil_parallel(ctx, nid, worker, items, writes):
+    await sigil_parallel_with(ctx.state, nid,
+                              lambda i, it: ctx.run_node(worker, node_input=str(it), run_id=f"{nid}-{i}"),
+                              items, writes)
+
+
+def sigil_route(ctx, nid, routes, loop_cap=0, advance=None, visits=0):
+    ctx.route = sigil_decide(ctx.state, nid, routes, loop_cap, advance, visits)
+
+
+async def sigil_run(root, task, params=None):
+    """Run the workflow once in memory. Returns (report, final carry file). A run
+    that never reaches RETURN raises SigilFault with the last error it saw. Errors
+    along the way are NOT failures by themselves: ADK publishes a child node's
+    exception (a slot's schema-invalid answer) even when the parent catches it and
+    retries, so only the outcome decides."""
+    from google.adk.runners import InMemoryRunner
+    from google.genai import types as _gt
+    runner = InMemoryRunner(node=root, app_name=root.name)
+    state = dict(params or {})
+    state["task"] = task
+    s = await runner.session_service.create_session(app_name=root.name, user_id="sigil", state=state)
+    errors = []
+    async for ev in runner.run_async(user_id="sigil", session_id=s.id,
+                                     new_message=_gt.Content(role="user", parts=[_gt.Part(text=task)])):
+        if getattr(ev, "error_message", None):
+            errors.append(ev.error_message)
+    s2 = await runner.session_service.get_session(app_name=root.name, user_id="sigil", session_id=s.id)
+    st = dict(s2.state or {})
+    if st.get("report") is None and errors:
+        faults = [e for e in errors if "dead-end" in e or "budget exhausted" in e or "schema-valid" in e]
+        raise SigilFault((faults or errors)[-1])
+    return st.get("report"), st
+
+
+def sigil_main(root, argv=None):
+    m = sigil_model()
+    return sigil_cli(lambda t, p: sigil_run(root, t, p),
+                     f"sigil/adk · {root.name} · model={getattr(m, 'model', m)}", argv)
+# ===== END SIGIL ADK ADAPTER =================================================

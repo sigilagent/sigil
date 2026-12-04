@@ -1,0 +1,165 @@
+---
+name: ticket_triage
+description: Triage one inbound support ticket — classify it, extract its fields, validate them, and draft either a customer reply or an on-call page. Use when a support ticket needs routing.
+---
+# Hand-authored AG-IR: no SKILL.md and no lift. An expert wrote this graph directly,
+# and `sigil lower ticket-triage.agir --target adk` turns it into a Google ADK
+# Workflow. It is deliberately small, but it uses the parts of the instruction set an
+# enterprise workflow leans on: a SELECT over an enum, an EXTRACT into a declared
+# object, a code gate with a CAPPED repair loop, and a code BRANCH on a value a model
+# produced but code validated.
+agir_version: 0.2
+standalone: true
+shape: pipeline
+
+types:
+  Category:
+    kind: enum
+    members: [billing, bug, account, other]
+  TicketFields:
+    kind: object
+    fields:
+      customer_email: {type: str, doc: "the customer's email address, exactly as written in the ticket"}
+      product: {type: str, doc: "the product or plan the ticket is about"}
+      severity: {type: int, doc: "1 (question) .. 4 (outage / data loss / money taken in error)"}
+      summary: {type: str, doc: "one sentence: what is wrong, in the customer's terms"}
+
+knowledge:
+  severity_rubric:
+    resident_on: [extract_fields, fix_fields]
+    body: |
+      Severity, strictly:
+        4 — production down, data loss, or the customer was charged in error
+        3 — a core feature is broken for this customer, no workaround
+        2 — broken, but a workaround exists
+        1 — a question or a request
+  reply_style:
+    resident_on: [draft_reply]
+    body: |
+      Plain, warm, specific. Restate the problem in one sentence, say what happens
+      next and when. Never promise a refund or a fix date. Sign off as "Support Team".
+
+walker:
+  name: TicketTriage
+  carries:
+    task: {type: str, role: input}
+    ticket_path: {type: str, role: input, doc: "path to the ticket text file"}
+    ticket_text: {type: str, produced_by: read_ticket}
+    category: {type: Category, produced_by: classify}
+    fields: {type: TicketFields, produced_by: extract_fields}
+    fields_ok: {type: bool, produced_by: validate_fields}
+    field_problems: {type: str, produced_by: validate_fields}
+    severity: {type: int, produced_by: validate_fields}
+    reply_md: {type: str, produced_by: draft_reply}
+    page_text: {type: str, produced_by: draft_page}
+    triage_path: {type: str, produced_by: write_triage}
+
+nodes:
+  - id: read_ticket
+    type: OBSERVE
+    tool: read_file
+    reads: [ticket_path]
+    writes: [ticket_text]
+    doc: "Read the ticket."
+  - id: classify
+    type: SELECT
+    reads: [ticket_text]
+    writes: [category]
+    doc: "Which queue does this ticket belong to?"
+  - id: extract_fields
+    type: EXTRACT
+    output: TicketFields
+    reads: [ticket_text]
+    writes: [fields]
+    doc: "Extract the ticket's fields. Use the severity rubric exactly."
+  - id: validate_fields
+    type: LOOP
+    cap: 2
+    tool: validate_fields
+    reads: [fields, ticket_text]
+    writes: [fields_ok, field_problems, severity]
+    doc: "Check the extracted fields in code; repair at most twice, then advance."
+  - id: fix_fields
+    type: MUTATE
+    output: TicketFields
+    reads: [fields, field_problems, ticket_text]
+    writes: [fields]
+    doc: "Correct exactly the fields listed in field_problems, using the ticket text. Leave every other field unchanged."
+  - id: route_severity
+    type: BRANCH
+    reads: [severity]
+  - id: draft_page
+    type: GENERATE
+    reads: [ticket_text, category, fields]
+    writes: [page_text]
+    doc: "Write a terse on-call page (max 4 lines): severity, product, customer email, and the one-sentence summary."
+  - id: draft_reply
+    type: GENERATE
+    reads: [ticket_text, category, fields]
+    writes: [reply_md]
+    doc: "Write the reply to the customer."
+  - id: write_triage
+    type: ACT
+    surface: artifact
+    tool: write_triage
+    reads: [category, fields, severity, reply_md, page_text]
+    writes: [triage_path]
+    doc: "Write the triage record."
+  - id: done
+    type: RETURN
+    reads: [triage_path, category, severity]
+
+edges:
+  - {from: read_ticket, to: classify, modality: mandatory}
+  - {from: classify, to: extract_fields, modality: mandatory}
+  - {from: extract_fields, to: validate_fields, modality: mandatory}
+  - {from: validate_fields, to: route_severity, modality: mandatory, guard: "fields_ok"}
+  - {from: validate_fields, to: fix_fields, modality: mandatory, guard: "not fields_ok"}
+  - {from: fix_fields, to: validate_fields, modality: mandatory}
+  - {from: route_severity, to: draft_page, modality: mandatory, guard: "severity >= 3"}
+  - {from: route_severity, to: draft_reply, modality: mandatory, guard: otherwise}
+  - {from: draft_page, to: write_triage, modality: mandatory}
+  - {from: draft_reply, to: write_triage, modality: mandatory}
+  - {from: write_triage, to: done, modality: mandatory}
+
+tools:
+  read_file:
+    surface: OBSERVE
+    serves: [read_ticket]
+  validate_fields:
+    sig: "(fields, ticket_text) -> (fields_ok, field_problems, severity)"
+    surface: OBSERVE
+    serves: [validate_fields]
+    body: |
+      def validate_fields(fields, ticket_text):
+          import re
+          f = dict(fields or {})
+          problems = []
+          email = str(f.get("customer_email") or "").strip()
+          if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", email):
+              problems.append("customer_email is not a valid address")
+          elif email.lower() not in (ticket_text or "").lower():
+              problems.append("customer_email does not appear in the ticket")
+          try:
+              sev = int(f.get("severity"))
+          except (TypeError, ValueError):
+              sev = 0
+          if sev not in (1, 2, 3, 4):
+              problems.append("severity must be an integer 1..4")
+          if not str(f.get("summary") or "").strip():
+              problems.append("summary is empty")
+          return (not problems), "; ".join(problems), max(1, min(4, sev or 1))
+  write_triage:
+    sig: "(category, fields, severity, reply_md, page_text) -> str"
+    surface: ACT·artifact
+    serves: [write_triage]
+    body: |
+      def write_triage(category, fields, severity, reply_md, page_text):
+          import json, os
+          rec = {"category": category, "severity": severity, "fields": fields,
+                 "action": "page" if page_text else "reply",
+                 "page": page_text or None, "reply": reply_md or None}
+          path = os.path.join(os.getcwd(), "triage.json")
+          with open(path, "w", encoding="utf-8") as f:
+              json.dump(rec, f, indent=2)
+          return path
