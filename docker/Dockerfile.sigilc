@@ -30,7 +30,7 @@ RUN chmod 0755 /usr/local/bin/sigilc \
 LABEL org.opencontainers.image.title="sigilc" \
       org.opencontainers.image.description="The lean Sigil compiler: check an AG-IR and lower it to Google ADK, the OpenAI Agents SDK or Microsoft Agent Framework. No model call." \
       org.opencontainers.image.source="https://github.com/sigilagent/sigil" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="Apache-2.0"
 
 USER 65532:65532
 WORKDIR /work

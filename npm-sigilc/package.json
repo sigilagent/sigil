@@ -10,10 +10,10 @@
     "url": "git+https://github.com/sigilagent/sigil.git",
     "directory": "npm-sigilc"
   },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "Jayanaka Dantanarayana",
   "bin": { "sigilc": "bin/sigilc.js" },
-  "files": ["bin/"],
+  "files": ["bin/", "LICENSE", "NOTICE"],
   "os": ["darwin", "linux"],
   "engines": { "node": ">=18" },
   "scripts": {

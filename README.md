@@ -299,3 +299,8 @@ read as a prompt, at 0.58× the tokens.
   url           = {https://arxiv.org/abs/2607.27309}
 }
 ```
+
+## License
+
+Apache-2.0. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Releases up to and
+including v0.7.18 were published under the MIT License and remain available under it.
