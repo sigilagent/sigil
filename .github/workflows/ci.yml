@@ -174,6 +174,84 @@ jobs:
       - name: Run the target tests
         run: pytest src/compiler/mechanical/targets_test.py -q
 
+  # sigilc, the lean compiler, as the binary a release ships (tools/build-lean.sh).
+  # Three things are checked that the test suite cannot see:
+  #   - the file list: sigilc is built from tools/lean-files.txt and nothing else, so
+  #     an import that pulls the agent or the chat into it fails here, by name
+  #   - the binary runs where there is no jac, no Python and no network, type-check
+  #     included (it carries the jac runtime it was built on)
+  #   - no model backend rides along: the lean jac.toml has no [byllm] table
+  lean:
+    name: lean compiler binary
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: The lean file list is the committed one
+        run: python3 tools/lean_closure.py --check
+
+      - name: Install native jac
+        run: |
+          JAC_VERSION="$(sed -n 's/^jac-version *= *"=*\([0-9][0-9.]*\)".*/\1/p' jac.toml | head -1)"
+          [ -n "$JAC_VERSION" ] || { echo "::error::jac.toml has no jac-version pin"; exit 1; }
+          for i in 1 2 3; do
+            curl -fsSL https://raw.githubusercontent.com/jaseci-labs/jaseci/main/scripts/install.sh \
+              | bash -s -- --version "$JAC_VERSION" && break
+            echo "install attempt $i failed; retrying in $((i*10))s..."
+            sleep $((i*10))
+          done
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build sigilc
+        run: |
+          tools/build-lean.sh -o dist/lean
+          ls -l dist/lean/sigilc
+
+      # No jac, no Python, no network, a home directory it has never seen.
+      - name: Run it on a bare machine with the network off
+        run: |
+          mkdir -p "$RUNNER_TEMP/out" && chmod 777 "$RUNNER_TEMP/out"
+          docker run --rm --network none \
+            -v "$PWD/dist/lean:/b:ro" -v "$PWD/examples:/ex:ro" -v "$RUNNER_TEMP/out:/out" \
+            debian:stable-slim sh -euc '
+              /b/sigilc version
+              /b/sigilc check /ex/ticket-triage/ticket-triage.agir | tee /tmp/check.txt
+              grep -q "^gate: ok" /tmp/check.txt
+              if grep -q "not type-checked" /tmp/check.txt; then
+                echo "::error::the binary could not type-check with its own runtime"; exit 1
+              fi
+              for t in adk openai-agents maf; do
+                /b/sigilc lower /ex/ticket-triage/ticket-triage.agir --target "$t" -o "/out/$t"
+              done
+              sed "s/to: classify, modality/to: nowhere_at_all, modality/" \
+                /ex/ticket-triage/ticket-triage.agir > /tmp/bad.agir
+              if /b/sigilc check /tmp/bad.agir; then
+                echo "::error::a broken AG-IR passed the check"; exit 1
+              fi
+              # what the binary unpacked: no model backend among it (the jac runtime
+              # has a litellm shim module; an installed litellm is a package directory)
+              if find / -xdev \( -type d -name litellm -o -name "litellm-*.dist-info" \) 2>/dev/null | grep -q .; then
+                echo "::error::the lean binary carries a model backend"; exit 1
+              fi
+            '
+
+      - name: What it emitted is Python
+        run: |
+          for t in adk openai-agents maf; do
+            python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$RUNNER_TEMP/out/$t/ticket_triage/agent.py"
+          done
+
+      - name: Keep the binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: sigilc-linux-x86_64
+          path: dist/lean/sigilc
+          retention-days: 7
+
   # What a user actually gets: install.sh, then the `sigil` launcher on PATH. The
   # job above drives src/main.jac directly, so it never touches the installer,
   # the launcher, `sigil serve`, `sigil login` or the daemon — every one of which
