@@ -49,4 +49,4 @@ WSL, or use the container image, which also covers Intel Macs and Alpine:
 docker run --rm -v "$PWD:/work" ghcr.io/sigilagent/sigilc check agent.agir
 ```
 
-Docs: [github.com/sigilagent/sigil](https://github.com/sigilagent/sigil)
+Docs: [github.com/sigilagent/sigil](https://github.com/sigilagent/sigil) · Apache-2.0

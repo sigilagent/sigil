@@ -274,7 +274,7 @@ jobs:
             echo "$name@$v is already on npm — nothing to publish."
             exit 0
           fi
-          cp ../install.sh .
+          cp ../install.sh ../LICENSE ../NOTICE .
           npm version "$v" --no-git-tag-version --allow-same-version
           npm publish --access public --provenance
 
@@ -456,6 +456,7 @@ jobs:
             echo "$name@$v is already on npm — nothing to publish."
             exit 0
           fi
+          cp ../LICENSE ../NOTICE .
           npm version "$v" --no-git-tag-version --allow-same-version
           npm publish --access public --provenance
 

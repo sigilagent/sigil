@@ -39,7 +39,7 @@ ARG JAC_VERSION
 # Links the published package (ghcr.io/sigilagent/sigil) to its repository.
 LABEL org.opencontainers.image.source="https://github.com/sigilagent/sigil" \
       org.opencontainers.image.description="Sigil, the skill compiler, on jac ${JAC_VERSION}" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="Apache-2.0"
 
 USER root
 # ps and lsof: Sigil finds who holds a port with them (sigil_serve, main). python3:
