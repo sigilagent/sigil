@@ -71,8 +71,15 @@ would review code, because that is what it becomes.
 | `<dir>/<name>/` | `agent.py` and `__init__.py` | `lower -o <dir>` |
 | the file named by `skill -o` | the skill file | `skill -o` |
 
-It reads the `.agir` you name and nothing else of yours. The container image unpacks
-the runtime at build time, so it runs with `--read-only` and any `--user`.
+It reads the `.agir` you name and nothing else of yours.
+
+The cache directory has to be writable. If it is not, the runtime does not fail: it
+unpacks a second copy into `$TMPDIR/jac-cache-<uid>`, on every run. So point
+`JAC_CACHE_HOME` at a directory the user can write.
+
+The container image unpacks the runtime at build time into a cache any user can
+write, so it starts immediately as any `--user`. It does not run with `--read-only`,
+for the reason above.
 
 ## What is inside the binary
 
