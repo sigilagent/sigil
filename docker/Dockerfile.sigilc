@@ -1,0 +1,38 @@
+# sigilc, the lean Sigil compiler, as an image: the way to run it where there is no
+# binary for the machine (Windows without WSL, Intel Macs, Alpine).
+#
+#   docker run --rm -v "$PWD:/work" ghcr.io/sigilagent/sigilc check agent.agir
+#   docker run --rm -v "$PWD:/work" ghcr.io/sigilagent/sigilc lower agent.agir --target adk -o out
+#
+# Works the same under Podman. The build context is a directory holding one file,
+# the `sigilc` binary for the image's architecture (tools/build-lean.sh builds it):
+#
+#   docker build -f docker/Dockerfile.sigilc -t sigilc dist/lean
+#
+# The image needs nothing at run time, so run it as locked down as you like:
+#   --network none          sigilc opens no connection
+#   --read-only             the runtime is unpacked at build time, below
+#   --user "$(id -u):$(id -g)"   so files it writes into /work are yours
+FROM debian:stable-slim
+
+COPY sigilc /usr/local/bin/sigilc
+
+# The binary carries the jac runtime and unpacks it on first use (about 490 MB).
+# Do that here, into a fixed place any user can read, so a container starts in a
+# fraction of a second and runs with a read-only root as any uid.
+ENV JAC_CACHE_HOME=/opt/sigilc/cache \
+    HOME=/tmp
+RUN chmod 0755 /usr/local/bin/sigilc \
+ && mkdir -p /opt/sigilc/cache /work \
+ && sigilc version \
+ && chmod -R a+rX,a-w /opt/sigilc/cache
+
+LABEL org.opencontainers.image.title="sigilc" \
+      org.opencontainers.image.description="The lean Sigil compiler: check an AG-IR and lower it to Google ADK, the OpenAI Agents SDK or Microsoft Agent Framework. No model call." \
+      org.opencontainers.image.source="https://github.com/sigilagent/sigil" \
+      org.opencontainers.image.licenses="MIT"
+
+USER 65532:65532
+WORKDIR /work
+ENTRYPOINT ["sigilc"]
+CMD ["help"]

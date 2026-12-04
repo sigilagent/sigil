@@ -145,6 +145,13 @@ jobs:
           grep -q "^\$DefaultRef = '$TAG'\$" install.ps1 \
             || { echo "::error::install.ps1 pin substitution failed"; exit 1; }
           echo "release asset pinned: \$DefaultRef = '$TAG'"
+          # The lean compiler's installer pins to the tag whose binaries it downloads.
+          grep -q '^DEFAULT_TAG="latest"$' install-sigilc.sh \
+            || { echo "::error::install-sigilc.sh lost its DEFAULT_TAG=\"latest\" anchor — cannot pin the release asset"; exit 1; }
+          sed -i "s|^DEFAULT_TAG=\"latest\"\$|DEFAULT_TAG=\"$TAG\"|" install-sigilc.sh
+          grep -q "^DEFAULT_TAG=\"$TAG\"\$" install-sigilc.sh \
+            || { echo "::error::install-sigilc.sh pin substitution failed"; exit 1; }
+          echo "release asset pinned: DEFAULT_TAG=$TAG"
 
       # Never ship a broken pipe-to-bash installer: fail the release if it won't
       # parse. Runs AFTER the pin so the checksum covers the shipped bytes.
@@ -158,6 +165,9 @@ jobs:
           pwsh -NoProfile -Command '$e = $null; [System.Management.Automation.Language.Parser]::ParseFile("$PWD/install.ps1", [ref]$null, [ref]$e) | Out-Null; if ($e) { $e | ForEach-Object { "::error::install.ps1: $_" }; exit 1 }'
           shasum -a 256 install.ps1 | awk '{print $1"  install.ps1"}' > install.ps1.sha256
           echo "checksum: $(cat install.ps1.sha256)"
+          bash -n install-sigilc.sh
+          shasum -a 256 install-sigilc.sh | awk '{print $1"  install-sigilc.sh"}' > install-sigilc.sh.sha256
+          echo "checksum: $(cat install-sigilc.sh.sha256)"
 
       - name: Create or update the release
         env:
@@ -205,15 +215,35 @@ jobs:
           sigil solve "extract the tables from report.pdf as csv"
           \`\`\`
 
+          ## sigilc: the compiler alone
+
+          \`sigilc\` is the lean edition: it checks an AG-IR and lowers it to Google ADK, the
+          OpenAI Agents SDK or Microsoft Agent Framework. One binary, no model call, no
+          network, no server. Your own coding agent writes the AG-IR; \`sigilc skill\` prints
+          the file that teaches it how.
+
+          \`\`\`bash
+          curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/install-sigilc.sh | bash
+          # or
+          npm install -g @sigilagent/sigilc
+          # or, anywhere a container runs (Windows, Intel Macs, Alpine)
+          docker run --rm -v "\$PWD:/work" ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/sigilc:${TAG#v} check agent.agir
+          \`\`\`
+
+          Binaries: \`sigilc-linux-x86_64\`, \`sigilc-linux-aarch64\`, \`sigilc-macos-aarch64\`, each
+          with a \`.sha256\`. They are attached a few minutes after this release appears.
+
           Docs: https://sigilagent.com · https://github.com/$GITHUB_REPOSITORY#readme
           EOF
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG exists — refreshing assets."
-            gh release upload "$TAG" install.sh install.sh.sha256 install.ps1 install.ps1.sha256 --clobber
+            gh release upload "$TAG" install.sh install.sh.sha256 install.ps1 install.ps1.sha256 \
+              install-sigilc.sh install-sigilc.sh.sha256 --clobber
           else
             echo "Creating release $TAG at $TARGET."
             gh release create "$TAG" install.sh install.sh.sha256 install.ps1 install.ps1.sha256 \
+              install-sigilc.sh install-sigilc.sh.sha256 \
               --target "$TARGET" \
               --title "Sigil $TAG" \
               --notes-file "$notes"
@@ -307,6 +337,190 @@ jobs:
         run: |
           set -euo pipefail
           repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          v="${TAG#v}"
+          tags=(-t "$repo:$v")
+          newest="$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName -q '.[0].tagName')"
+          [ "$newest" = "$TAG" ] && tags+=(-t "$repo:latest")
+          docker buildx imagetools create "${tags[@]}" "$repo:$v-amd64" "$repo:$v-arm64"
+          docker buildx imagetools inspect "$repo:$v"
+
+  # sigilc, the lean compiler, as one binary per platform (tools/build-lean.sh). jac
+  # publishes a runtime for exactly these three and does not cross-build, so each
+  # builds on its own runner. The binary is attached to the release as
+  # sigilc-<os>-<arch> with a .sha256; install-sigilc.sh and the npm launcher
+  # download it by that name.
+  sigilc:
+    name: sigilc (${{ matrix.os }}-${{ matrix.arch }})
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, arch: x86_64, runner: ubuntu-latest }
+          - { os: linux, arch: aarch64, runner: ubuntu-24.04-arm }
+          - { os: macos, arch: aarch64, runner: macos-latest }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout the released commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.target }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install native jac
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          JAC_VERSION="$(sed -n 's/^jac-version *= *"=*\([0-9][0-9.]*\)".*/\1/p' jac.toml | head -1)"
+          [ -n "$JAC_VERSION" ] || { echo "::error::jac.toml has no jac-version pin"; exit 1; }
+          for i in 1 2 3; do
+            curl -fsSL https://raw.githubusercontent.com/jaseci-labs/jaseci/main/scripts/install.sh \
+              | bash -s -- --version "$JAC_VERSION" && break
+            echo "install attempt $i failed; retrying in $((i*10))s..."
+            sleep $((i*10))
+          done
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: tools/build-lean.sh -o dist/lean
+
+      # The binary must say the version it is released as, and must work, before
+      # it is attached: a release asset is not something to fix afterwards.
+      - name: Smoke-test
+        env:
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          got="$(dist/lean/sigilc version)"
+          echo "$got"
+          [ "$got" = "sigilc ${TAG#v}" ] || { echo "::error::binary says '$got', released as ${TAG#v}"; exit 1; }
+          dist/lean/sigilc check examples/ticket-triage/ticket-triage.agir | tee check.txt
+          grep -q '^gate: ok' check.txt
+          ! grep -q 'not type-checked' check.txt
+          dist/lean/sigilc lower examples/ticket-triage/ticket-triage.agir --target adk -o "$RUNNER_TEMP/out"
+          test -f "$RUNNER_TEMP/out/ticket_triage/agent.py"
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+          ASSET: sigilc-${{ matrix.os }}-${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          cd dist/lean
+          cp sigilc "$ASSET"
+          shasum -a 256 "$ASSET" > "$ASSET.sha256"
+          cat "$ASSET.sha256"
+          gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber -R "$GITHUB_REPOSITORY"
+
+      - name: Keep for the image job
+        if: matrix.os == 'linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sigilc-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/lean/sigilc
+          retention-days: 1
+
+  # npm: `npm i -g @sigilagent/sigilc`. The package is a launcher with no
+  # dependencies and no install script; on first run it downloads the binary this
+  # job waited for and checks its SHA-256. Trusted publishing, as above: the
+  # package must exist on npm with this workflow set as its trusted publisher.
+  sigilc-npm:
+    name: sigilc npm
+    needs: [release, sigilc]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the released commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.target }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Publish to npm
+        env:
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          v="${TAG#v}"
+          cd npm-sigilc
+          name="$(node -p 'require("./package.json").name')"
+          if npm view "$name@$v" version >/dev/null 2>&1; then
+            echo "$name@$v is already on npm — nothing to publish."
+            exit 0
+          fi
+          npm version "$v" --no-git-tag-version --allow-same-version
+          npm publish --access public --provenance
+
+  # The image (docker/Dockerfile.sigilc): the way to run sigilc where there is no
+  # binary for the machine. ghcr.io/<owner>/sigilc:<version> and :latest.
+  sigilc-image:
+    name: sigilc image (${{ matrix.arch }})
+    needs: [release, sigilc]
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, bin: x86_64, runner: ubuntu-latest }
+          - { arch: arm64, bin: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout the released commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.target }}
+
+      - name: Fetch the binary
+        uses: actions/download-artifact@v4
+        with:
+          name: sigilc-linux-${{ matrix.bin }}
+          path: dist/lean
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build, test and push
+        env:
+          TAG: ${{ needs.release.outputs.tag }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          img="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/sigilc:${TAG#v}-$ARCH"
+          chmod +x dist/lean/sigilc
+          docker build -f docker/Dockerfile.sigilc -t "$img" dist/lean
+          docker run --rm --network none --read-only --user 12345:12345 \
+            -v "$PWD/examples:/work:ro" "$img" check ticket-triage/ticket-triage.agir
+          docker push "$img"
+
+  sigilc-image-manifest:
+    name: sigilc image manifest
+    needs: [release, sigilc-image]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Join the architectures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/sigilc"
           v="${TAG#v}"
           tags=(-t "$repo:$v")
           newest="$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName -q '.[0].tagName')"

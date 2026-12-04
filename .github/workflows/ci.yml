@@ -184,7 +184,7 @@ jobs:
   lean:
     name: lean compiler binary
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -244,6 +244,53 @@ jobs:
           for t in adk openai-agents maf; do
             python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$RUNNER_TEMP/out/$t/ticket_triage/agent.py"
           done
+
+      # The three ways a release hands sigilc to a user, each driven with the binary
+      # just built in place of a download (no release exists for this commit).
+      - name: install-sigilc.sh installs it and refuses a bad checksum
+        run: |
+          bash -n install-sigilc.sh
+          SIGILC_FROM="$PWD/dist/lean/sigilc" SIGILC_BIN_DIR="$RUNNER_TEMP/bin" bash install-sigilc.sh
+          "$RUNNER_TEMP/bin/sigilc" version
+          if SIGILC_FROM="$PWD/dist/lean/sigilc" SIGILC_FROM_SHA256=0000 \
+               SIGILC_BIN_DIR="$RUNNER_TEMP/bin2" bash install-sigilc.sh; then
+            echo "::error::install-sigilc.sh installed a binary whose checksum did not match"; exit 1
+          fi
+          [ ! -e "$RUNNER_TEMP/bin2/sigilc" ]
+
+      - name: The npm launcher downloads, verifies and passes exit codes through
+        run: |
+          node --check npm-sigilc/bin/sigilc.js
+          # a mirror holding the "release": the binary and its checksum
+          mkdir -p "$RUNNER_TEMP/mirror"
+          cp dist/lean/sigilc "$RUNNER_TEMP/mirror/sigilc-linux-x86_64"
+          (cd "$RUNNER_TEMP/mirror" && sha256sum sigilc-linux-x86_64 > sigilc-linux-x86_64.sha256)
+          cp -r npm-sigilc "$RUNNER_TEMP/pkg"
+          (cd "$RUNNER_TEMP/pkg" && npm version 9.9.9 --no-git-tag-version >/dev/null)
+          export SIGILC_CACHE="$RUNNER_TEMP/cache" SIGILC_DOWNLOAD_BASE="file://$RUNNER_TEMP/mirror"
+          node "$RUNNER_TEMP/pkg/bin/sigilc.js" check examples/ticket-triage/ticket-triage.agir --target adk
+          sed "s/to: classify, modality/to: nowhere_at_all, modality/" \
+            examples/ticket-triage/ticket-triage.agir > "$RUNNER_TEMP/bad.agir"
+          rc=0; node "$RUNNER_TEMP/pkg/bin/sigilc.js" check "$RUNNER_TEMP/bad.agir" || rc=$?
+          [ "$rc" = 1 ] || { echo "::error::a failed check exited $rc through the launcher, not 1"; exit 1; }
+          # a download that does not match its checksum is refused and not kept
+          echo tampered >> "$RUNNER_TEMP/mirror/sigilc-linux-x86_64"
+          rm -rf "$SIGILC_CACHE"
+          if node "$RUNNER_TEMP/pkg/bin/sigilc.js" version; then
+            echo "::error::the launcher ran a binary whose checksum did not match"; exit 1
+          fi
+          [ ! -e "$SIGILC_CACHE/9.9.9/sigilc" ]
+
+      - name: The image runs locked down
+        run: |
+          docker build -f docker/Dockerfile.sigilc -t sigilc:ci dist/lean
+          mkdir -p "$RUNNER_TEMP/imgout" && chmod 777 "$RUNNER_TEMP/imgout"
+          cp examples/ticket-triage/ticket-triage.agir "$RUNNER_TEMP/imgout/"
+          docker run --rm --network none --read-only --user 12345:12345 \
+            -v "$RUNNER_TEMP/imgout:/work" sigilc:ci check ticket-triage.agir
+          docker run --rm --network none --read-only --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/imgout:/work" sigilc:ci lower ticket-triage.agir --target maf -o out
+          test -f "$RUNNER_TEMP/imgout/out/ticket_triage/agent.py"
 
       - name: Keep the binary
         uses: actions/upload-artifact@v4
