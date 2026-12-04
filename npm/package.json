@@ -10,10 +10,10 @@
     "url": "git+https://github.com/sigilagent/sigil.git",
     "directory": "npm"
   },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "Jayanaka Dantanarayana",
   "bin": { "sigil": "bin/sigil" },
-  "files": ["bin/", "install.sh"],
+  "files": ["bin/", "install.sh", "LICENSE", "NOTICE"],
   "os": ["darwin", "linux"],
   "scripts": {
     "prepublishOnly": "test -f install.sh && test \"$npm_package_version\" != 0.0.0"

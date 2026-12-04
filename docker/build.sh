@@ -24,6 +24,6 @@ echo "==> building $TAG on jaseci/jaclang:$JAC_VERSION" >&2
 strip=()
 tar --version 2>/dev/null | grep -q bsdtar && strip=(--no-xattrs --no-mac-metadata)
 git ls-files -co --exclude-standard \
-    sigil jac.toml observatory.jac src docs web examples LICENSE README.md docker \
+    sigil jac.toml observatory.jac src docs web examples LICENSE NOTICE README.md docker \
   | COPYFILE_DISABLE=1 tar "${strip[@]}" -cf - -T - \
   | docker build -f docker/Dockerfile --build-arg "JAC_VERSION=$JAC_VERSION" -t "$TAG" -
