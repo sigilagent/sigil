@@ -3,6 +3,7 @@
     sigilc check <file.agir> [--target <t>]... [--name <name>] [--json]
     sigilc lower <file.agir> --target adk|openai-agents|maf [-o <dir>] [--name <name>]
     sigilc targets
+    sigilc skill [-o <file>]
     sigilc version
 
 This is the mechanical half of Sigil on its own. It reads an AG-IR that already
@@ -30,12 +31,16 @@ glob USAGE: str = "\n".join([
     "sigilc - check an AG-IR and lower it to an agent framework (no model call)",
     "",
     "  sigilc check <file.agir> [--target <t>]... [--name <name>] [--json]",
-    "      run the gate (COMPILE, G4, G2_OVERLOAD), then lower to each target and",
-    "      parse what it emits. No --target checks every target.",
+    "      check names (edges, carries, guards), run the gate (COMPILE, G4,",
+    "      G2_OVERLOAD), then lower to each target and parse what it emits.",
+    "      No --target checks every target.",
     "  sigilc lower <file.agir> --target <t> [-o <dir>] [--name <name>]",
     "      write <dir>/<name>/agent.py for one target (default dir: the current one)",
     "  sigilc targets",
     "      list the targets",
+    "  sigilc skill [-o <file>]",
+    "      print the skill file that teaches a coding agent to write an AG-IR and use",
+    "      this compiler; -o writes it to a file instead",
     "  sigilc version",
     "",
     "exit status: 0 ok, 1 the AG-IR failed a check, 2 bad command line"
@@ -116,7 +121,7 @@ def cmd_check(args: list[str]) -> int {
     r = check_report(text, name, targets, jac_available());
     if "--json" in opts {
         print(json.dumps({"ok": r["ok"], "name": name, "typechecked": r["typechecked"],
-                          "report": r["report"], "targets": r["targets"]}, indent=2));
+                          "report": r["report"], "structure": r["structure"], "targets": r["targets"]}, indent=2));
     } else {
         print(r["report"]);
     }
@@ -151,6 +156,35 @@ def cmd_lower(args: list[str]) -> int {
 }
 
 
+# The skill file for this build (src/compiler/skill/SKILL.md): what a coding agent
+# reads to write an AG-IR and drive this compiler. It ships inside the compiler so
+# the instructions always describe the version that is installed.
+def skill_text() -> str {
+    here = os.path.dirname(os.path.abspath(__file__));
+    return _read(os.path.join(here, "compiler", "skill", "SKILL.md"));
+}
+
+
+def cmd_skill(args: list[str]) -> int {
+    (pos, opts) = _parse(args, []);
+    if pos {
+        print("usage: sigilc skill [-o <file>]", file=sys.stderr);
+        return 2;
+    }
+    out = _opt(opts, ["-o", "--out"]);
+    if not out {
+        sys.stdout.write(skill_text());
+        return 0;
+    }
+    out = os.path.abspath(out);
+    d = os.path.dirname(out);
+    if d { os.makedirs(d, exist_ok=True); }
+    with open(out, "w", encoding="utf-8") as f { f.write(skill_text()); }
+    print("wrote " + out);
+    return 0;
+}
+
+
 def main(argv: list[str]) -> int {
     verb = str(argv[0]) if argv else "help";
     rest = list(argv[1:]);
@@ -161,6 +195,7 @@ def main(argv: list[str]) -> int {
             for t in target_names() { print(t); }
             return 0;
         }
+        if verb == "skill" { return cmd_skill(rest); }
         if verb in ["version", "--version", "-V"] { print("sigilc " + version()); return 0; }
         if verb in ["help", "--help", "-h"] { print(USAGE); return 0; }
     } except FileNotFoundError as e {
