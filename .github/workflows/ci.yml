@@ -281,14 +281,20 @@ jobs:
           fi
           [ ! -e "$SIGILC_CACHE/9.9.9/sigilc" ]
 
-      - name: The image runs locked down
+      # As an arbitrary user with the network off; and the cache baked into the
+      # image must be the one used, not a second copy unpacked on every run.
+      - name: The image runs as any user with the network off
         run: |
           docker build -f docker/Dockerfile.sigilc -t sigilc:ci dist/lean
           mkdir -p "$RUNNER_TEMP/imgout" && chmod 777 "$RUNNER_TEMP/imgout"
           cp examples/ticket-triage/ticket-triage.agir "$RUNNER_TEMP/imgout/"
-          docker run --rm --network none --read-only --user 12345:12345 \
-            -v "$RUNNER_TEMP/imgout:/work" sigilc:ci check ticket-triage.agir
-          docker run --rm --network none --read-only --user "$(id -u):$(id -g)" \
+          docker run --rm --network none --user 12345:12345 \
+            -v "$RUNNER_TEMP/imgout:/work" sigilc:ci check ticket-triage.agir 2> "$RUNNER_TEMP/img.err"
+          cat "$RUNNER_TEMP/img.err"
+          if grep -q 'one-time setup' "$RUNNER_TEMP/img.err"; then
+            echo "::error::the image unpacked its runtime again instead of using the baked cache"; exit 1
+          fi
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/imgout:/work" sigilc:ci lower ticket-triage.agir --target maf -o out
           test -f "$RUNNER_TEMP/imgout/out/ticket_triage/agent.py"
 

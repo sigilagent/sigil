@@ -9,23 +9,23 @@
 #
 #   docker build -f docker/Dockerfile.sigilc -t sigilc dist/lean
 #
-# The image needs nothing at run time, so run it as locked down as you like:
-#   --network none          sigilc opens no connection
-#   --read-only             the runtime is unpacked at build time, below
-#   --user "$(id -u):$(id -g)"   so files it writes into /work are yours
+# sigilc opens no connection, so `--network none` is always safe, and it runs as
+# any user (`--user "$(id -u):$(id -g)"` makes the files it writes into /work
+# yours). Do not add `--read-only`: the runtime must be able to write its cache.
 FROM debian:stable-slim
 
 COPY sigilc /usr/local/bin/sigilc
 
 # The binary carries the jac runtime and unpacks it on first use (about 490 MB).
-# Do that here, into a fixed place any user can read, so a container starts in a
-# fraction of a second and runs with a read-only root as any uid.
+# Do that here so a container starts in a fraction of a second. The cache is left
+# writable by any user: the launcher refuses a cache it cannot write and would
+# unpack a second copy into /tmp on every run instead.
 ENV JAC_CACHE_HOME=/opt/sigilc/cache \
     HOME=/tmp
 RUN chmod 0755 /usr/local/bin/sigilc \
  && mkdir -p /opt/sigilc/cache /work \
  && sigilc version \
- && chmod -R a+rX,a-w /opt/sigilc/cache
+ && chmod -R a+rwX /opt/sigilc/cache
 
 LABEL org.opencontainers.image.title="sigilc" \
       org.opencontainers.image.description="The lean Sigil compiler: check an AG-IR and lower it to Google ADK, the OpenAI Agents SDK or Microsoft Agent Framework. No model call." \

@@ -498,7 +498,7 @@ jobs:
           img="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/sigilc:${TAG#v}-$ARCH"
           chmod +x dist/lean/sigilc
           docker build -f docker/Dockerfile.sigilc -t "$img" dist/lean
-          docker run --rm --network none --read-only --user 12345:12345 \
+          docker run --rm --network none --user 12345:12345 \
             -v "$PWD/examples:/work:ro" "$img" check ticket-triage/ticket-triage.agir
           docker push "$img"
 
