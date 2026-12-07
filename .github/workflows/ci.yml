@@ -227,6 +227,8 @@ jobs:
               for t in adk openai-agents maf; do
                 /b/sigilc lower /ex/ticket-triage/ticket-triage.agir --target "$t" -o "/out/$t"
               done
+              /b/sigilc lower /ex/ticket-triage/ticket-triage.agir --target jac -o /out/jac
+              test -x /out/jac/ticket_triage.jac
               sed "s/to: classify, modality/to: nowhere_at_all, modality/" \
                 /ex/ticket-triage/ticket-triage.agir > /tmp/bad.agir
               if /b/sigilc check /tmp/bad.agir; then

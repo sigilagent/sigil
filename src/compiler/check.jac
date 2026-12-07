@@ -4,8 +4,8 @@
     gate_report    COMPILE + G4 + G2_OVERLOAD: the `gate` verb's checks
     structure      names that point at nothing: an edge to a node that is not there, a
                    read or write of a carry nobody declared, a guard over one
-    check_report   structure, then gate_report, then each agent-framework target
-                   lowers the text and the program it emits parses
+    check_report   structure, then gate_report, then each target (Jac and the agent
+                   frameworks) lowers the text and the program it emits parses
 
 Everything that judges an AG-IR calls gate_report here: `sigil gate`, the Studio
 editor and the chat's AG-IR tools (through src/sigil_builder.jac), and `sigilc
@@ -75,6 +75,29 @@ def gate_report(ir_src: str, name: str = "", typecheck: bool = True) -> dict[str
     }
     note = "" if typecheck else ", not type-checked: no jac to check with";
     return {"ok": True, "report": "gate: ok  (" + str(len(gv.module_src.splitlines())) + " lines lowered" + note + ")"};
+}
+
+
+# Every target an AG-IR lowers to: Sigil's own Jac/OSP back-end, then the agent
+# frameworks. "jac" is not in mechanical/targets.jac because it is not a Python
+# package on someone else's framework; it is compiler.jac's output, the module the
+# gate type-checks, with a CLI entry added.
+def all_targets() -> list[str] {
+    return sorted(["jac"] + target_names());
+}
+
+
+def is_target(target: str) -> bool {
+    return (str(target).lower() == "jac") or is_framework_target(str(target));
+}
+
+
+# AG-IR text -> one runnable Jac program (`./<name>.jac "<task>"`). The same two
+# calls `sigil lower --target jac` and `sigil compile -e` make.
+def lower_jac(ir_src: str, name: str) -> str {
+    import from .mechanical.compiler { transpile_ir }
+    import from .ai.eject { eject_program }
+    return str(eject_program(str(transpile_ir(ir_src, name)), name));
 }
 
 
@@ -166,8 +189,8 @@ def structure(ir_src: str) -> list[str] {
 }
 
 
-# structure, then gate_report, then the framework targets. `targets` names the ones
-# to try; empty means all of them. A target passes when it lowers the text and the
+# structure, then gate_report, then the targets. `targets` names the ones to try;
+# empty means all of them (all_targets()). A target passes when it lowers the text and the
 # Python it emits parses. Returns {ok, report, typechecked, structure: [message],
 # targets: [{target, ok, deviations, error}]}. The report is what failed first:
 # the structure problems, or the gate's verdict followed by one line per target.
@@ -184,10 +207,20 @@ def check_report(ir_src: str, name: str = "", targets: list[str] = [], typecheck
     if not g["ok"] { return out; }
     lines: list[str] = [str(g["report"])];
     rows: list[dict[str, any]] = [];
-    for t in (list(targets) if targets else target_names()) {
+    for t in (list(targets) if targets else all_targets()) {
         row: dict[str, any] = {"target": str(t), "ok": False, "deviations": [], "error": ""};
-        if not is_framework_target(str(t)) {
-            row["error"] = "unknown target (one of " + ", ".join(target_names()) + ")";
+        if not is_target(str(t)) {
+            row["error"] = "unknown target (one of " + ", ".join(all_targets()) + ")";
+        } elif str(t).lower() == "jac" {
+            # the gate above already type-checked this lowering; what is left to
+            # prove is that the runnable program can be assembled from it
+            try {
+                lower_jac(ir_src, gname);
+                row["ok"] = True;
+                row["target"] = "jac";
+            } except Exception as e {
+                row["error"] = (type(e).__name__ + ": " + str(e))[:600];
+            }
         } else {
             try {
                 r = transpile_to(str(t), ir_src, gname);

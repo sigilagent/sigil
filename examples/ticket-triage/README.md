@@ -7,8 +7,14 @@ mechanically to Google ADK, the OpenAI Agents SDK and Microsoft Agent Framework.
 
 ```bash
 sigil lower ticket-triage.agir --target adk -o out/            # or openai-agents, maf
-python out/ticket_triage/agent.py "triage ticket.txt"
+python out/ticket_triage/agent.py "triage this ticket" --ticket_path ticket.txt
+sigil lower ticket-triage.agir --target jac -o out/ticket_triage.jac   # the same graph on Jac
+jac run --no-serve out/ticket_triage.jac -- "triage this ticket" --ticket_path=ticket.txt
 ```
+
+Its two tools normalise `fields` and `category` before using them: a declared object
+is a dict on the framework targets and an object on Jac, and an enum is a string
+there and an enum member on Jac. With that, the one file runs on all four.
 
 The graph: `read_ticket` (code) → `classify` (SELECT over `Category`) → `extract_fields`
 (EXTRACT into `TicketFields`) → `validate_fields` (a code gate, a LOOP capped at 2, that
