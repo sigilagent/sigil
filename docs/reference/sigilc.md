@@ -148,20 +148,13 @@ machine with `sigil` installed has both. Inputs take the `--name=value` form her
 `SIGIL_MODEL` takes a LiteLLM name (`gemini/gemini-3.5-flash-lite`); the default is
 `gpt-4o-mini`.
 
-### Values in tool bodies differ between Jac and the frameworks
+### What a tool body receives is the same on every target
 
-A declared object reaches a tool body as a `dict` on the three framework targets and
-as an object with attributes on `jac`. A declared enum is a string there and an enum
-member on `jac`. Scalars are the same everywhere. A tool that reads an object or an
-enum should normalise it first, as `examples/ticket-triage` does:
-
-```python
-fields = fields if isinstance(fields, dict) else (dict(vars(fields)) if fields else {})
-category = getattr(category, "name", category)
-```
-
-`sigilc check` cannot see this difference: both forms type-check. The skill file
-tells an agent to write tools this way.
+A declared object reaches a tool body as a `dict` with every declared field, and a
+declared enum as a `str`, the member's name. A tool returns them the same way. This is
+part of the instruction set ([ais-spec §7.7](ais-spec.md#77-values-at-the-tool-boundary)),
+and every target is tested against the same model-free documents and must produce the
+same bytes.
 
 [Agent-framework targets](agent-framework-targets.md) has the full mapping from each
 AG-IR instruction to each framework, what faults and how, and what is not covered.

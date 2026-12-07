@@ -170,6 +170,137 @@ def _tui_sub(icon, color, text, tail=""):
                      + ((_D + "  " + tail + _R) if tail else "") + "\n")
     sys.stdout.flush()
 
+# ---- the tool boundary (ais-spec §7.7) ---------------------------------------
+# A tool body is plain Python with no knowledge of the backend it runs on, so
+# what it RECEIVES is specified: a declared object is a mapping of field name to
+# value, a declared enum is the member's name as a string. This backend holds
+# those carries as a Jac `obj` and an enum member, so every tool call converts
+# on the way in and back on the way out.
+#
+# Tool bodies compiled before §7.7 saw the obj and the member themselves. Both
+# shapes below keep that working: attribute access and assignment on the mapping
+# (assignment writes through to the carry's own object, as it used to), and
+# `.name` / `.value` / comparison with a member on the string.
+
+class _SigilRecord(dict):
+    __slots__ = ("_sigil_src",)
+
+    def __getattr__(self, k):
+        if k == "_sigil_src":
+            return None
+        try:
+            return self[k]
+        except KeyError:
+            raise AttributeError(k)
+
+    def __setattr__(self, k, v):
+        if k == "_sigil_src":
+            object.__setattr__(self, k, v)
+        else:
+            self[k] = v
+
+    def __setitem__(self, k, v):
+        dict.__setitem__(self, k, v)
+        src = self._sigil_src
+        if src is not None and hasattr(src, k):
+            try:
+                setattr(src, k, _sigil_abi_out(v))
+            except Exception:
+                pass
+
+    def update(self, *a, **kw):
+        for k, v in dict(*a, **kw).items():
+            self[k] = v
+
+
+class _SigilEnumName(str):
+    def __new__(cls, member):
+        s = str.__new__(cls, str(member.name))
+        s._sigil_src = member
+        return s
+
+    @property
+    def name(self):
+        return str.__str__(self)
+
+    @property
+    def value(self):
+        return self._sigil_src.value
+
+    def __eq__(self, other):
+        import enum
+        if isinstance(other, enum.Enum):
+            return other is self._sigil_src
+        return str.__eq__(self, other)
+
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+    __hash__ = str.__hash__
+
+
+def _sigil_abi_fields(v):
+    # The field names of a declared object held in a carry, or None when `v` is
+    # not one. A Jac `obj` is an Archetype (a dataclass on older jac); nodes,
+    # edges and walkers are archetypes too and are never a tool's operand.
+    import dataclasses
+    if isinstance(v, type) or isinstance(v, (str, bytes, int, float, bool, list, tuple, dict, set)) or v is None:
+        return None
+    if dataclasses.is_dataclass(v):
+        return [f.name for f in dataclasses.fields(v)]
+    names = [c.__name__ for c in type(v).__mro__]
+    if "Archetype" not in names:
+        return None
+    if any(n in names for n in ("NodeArchetype", "EdgeArchetype", "WalkerArchetype", "Root", "GenericEdge")):
+        return None
+    try:
+        return [k for k in vars(v) if not str(k).startswith("_")]
+    except TypeError:
+        return None
+
+
+def _sigil_abi_typed(v):
+    import enum
+    return isinstance(v, enum.Enum) or (_sigil_abi_fields(v) is not None)
+
+
+def _sigil_abi_in(v):
+    # a carry's value -> what a tool body receives. Scalars, and containers that
+    # hold only scalars, pass through untouched (the SAME object, so a tool that
+    # appends to a list carry still appends to the carry).
+    import enum
+    if isinstance(v, enum.Enum):
+        return _SigilEnumName(v)
+    fields = _sigil_abi_fields(v)
+    if fields is not None:
+        rec = _SigilRecord()
+        for k in fields:
+            dict.__setitem__(rec, k, _sigil_abi_in(getattr(v, k, None)))
+        rec._sigil_src = v
+        return rec
+    if type(v) in (list, tuple) and any(_sigil_abi_typed(x) for x in v):
+        return type(v)(_sigil_abi_in(x) for x in v)
+    if type(v) is dict and any(_sigil_abi_typed(x) for x in v.values()):
+        return {k: _sigil_abi_in(x) for k, x in v.items()}
+    return v
+
+
+def _sigil_abi_out(v):
+    # what a tool body returned -> a carry's value: a mapping or name this
+    # boundary made goes back as the object or member it came from. Anything the
+    # tool built itself (a plain dict, a str) is returned as it is.
+    if isinstance(v, _SigilRecord):
+        src = v._sigil_src
+        return v if src is None else src
+    if isinstance(v, _SigilEnumName):
+        return v._sigil_src
+    if type(v) in (list, tuple) and any(isinstance(x, (_SigilRecord, _SigilEnumName)) for x in v):
+        return type(v)(_sigil_abi_out(x) for x in v)
+    if type(v) is dict and any(isinstance(x, (_SigilRecord, _SigilEnumName)) for x in v.values()):
+        return {k: _sigil_abi_out(x) for k, x in v.items()}
+    return v
+
+
 def _tui_tool(name, args, fn):
     # Run a tool with the call AND its return visible: what went in, what came
     # back, how long it took. Errors surface as a failed call, then re-raise.

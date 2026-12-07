@@ -12,9 +12,8 @@ sigil lower ticket-triage.agir --target jac -o out/ticket_triage.jac   # the sam
 jac run --no-serve out/ticket_triage.jac -- "triage this ticket" --ticket_path=ticket.txt
 ```
 
-Its two tools normalise `fields` and `category` before using them: a declared object
-is a dict on the framework targets and an object on Jac, and an enum is a string
-there and an enum member on Jac. With that, the one file runs on all four.
+One file, four targets: a tool body receives a declared object as a `dict` and an enum
+as its member's name on every one of them (ais-spec §7.7).
 
 The graph: `read_ticket` (code) → `classify` (SELECT over `Category`) → `extract_fields`
 (EXTRACT into `TicketFields`) → `validate_fields` (a code gate, a LOOP capped at 2, that

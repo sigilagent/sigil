@@ -1910,3 +1910,273 @@ test "send_message renders a JSON report as plain lines" {
     assert send_render("plain {text}") == "plain {text}";
     assert send_render("{not json") == "{not json";
 }
+
+
+# ---------------------------------------------------------------- the tool boundary (ais-spec §7.7)
+# A tool body is plain Python that must run unchanged on every backend, so what it
+# receives is specified: a declared object is a mapping, a declared enum is its
+# member's name. This backend holds those carries as a Jac obj and an enum member and
+# handed them to tool bodies as they were, so `dict(fields)` in a tool written for the
+# agent-framework targets died here with "'TicketFields' object is not iterable"
+# (examples/ticket-triage, run live). The frameworks' half is targets_test.py.
+
+enum AbiKind { alpha, beta }
+
+obj AbiRec {
+    has label: str = "";
+    has count: int = 0;
+}
+
+glob ABI_IR: str = '''
+types:
+  Kind: {kind: enum, members: [alpha, beta]}
+  Rec:
+    kind: object
+    fields:
+      label: {type: str, doc: "a label"}
+      count: {type: int, doc: "a count"}
+walker:
+  name: AbiProbe
+  carries:
+    task: {type: str, role: input}
+    kind: {type: Kind, produced_by: pick}
+    rec: {type: Rec, produced_by: pull}
+    seen: {type: str, produced_by: probe}
+nodes:
+  - {id: pick, type: SELECT, reads: [task], writes: [kind], doc: "Pick the kind."}
+  - {id: pull, type: EXTRACT, output: Rec, reads: [task], writes: [rec], doc: "Pull the record."}
+  - {id: probe, type: COMPUTE, tool: probe, reads: [kind, rec], writes: [seen]}
+  - {id: done, type: RETURN, reads: [seen]}
+edges:
+  - {from: pick, to: pull}
+  - {from: pull, to: probe}
+  - {from: probe, to: done}
+tools:
+  probe:
+    sig: "(kind, rec) -> str"
+    surface: OBSERVE
+    serves: [probe]
+    body: |
+      def probe(kind, rec):
+          return str(kind) + ":" + str(rec["label"])
+''';
+
+test "a tool receives a declared object as a mapping" {
+    import json;
+    ns = _runtime_ns();
+    src = AbiRec(label="x", count=2);
+    rec: any = ns["_sigil_abi_in"](src);
+    assert isinstance(rec, dict);
+    assert dict(rec) == {"label": "x", "count": 2};
+    assert sorted(rec) == ["count", "label"];
+    assert (rec["label"] == "x") and (rec.get("count") == 2) and (rec.get("missing") is None);
+    assert json.loads(json.dumps(rec)) == {"label": "x", "count": 2};
+    # the exact line that failed before
+    assert dict(rec or {}) == {"label": "x", "count": 2};
+}
+
+test "a tool receives a declared enum as its member's name" {
+    import json;
+    ns = _runtime_ns();
+    k: any = ns["_sigil_abi_in"](AbiKind.alpha);
+    assert isinstance(k, str);
+    assert (k == "alpha") and (k != "beta") and (str(k) == "alpha");
+    assert json.dumps({"kind": k}) == "{\"kind\": \"alpha\"}";
+    assert {"alpha": 1}[k] == 1;
+}
+
+test "tool bodies written before the rule still work on this backend" {
+    ns = _runtime_ns();
+    src = AbiRec(label="x", count=2);
+    rec: any = ns["_sigil_abi_in"](src);
+    # attribute access, as when the body was handed the obj itself
+    assert (rec.label == "x") and (rec.count == 2);
+    assert getattr(rec, "missing", "dflt") == "dflt";
+    # assignment reaches the carry's own object, either spelling
+    rec.count = 5;
+    rec["label"] = "y";
+    assert (src.count == 5) and (src.label == "y");
+    # a member still answers .name / .value and compares equal to itself
+    k: any = ns["_sigil_abi_in"](AbiKind.beta);
+    assert (k.name == "beta") and (k.value == AbiKind.beta.value);
+    assert (k == AbiKind.beta) and (k != AbiKind.alpha);
+}
+
+test "what a tool returns goes back as the carry's own value" {
+    ns = _runtime_ns();
+    src = AbiRec(label="x", count=2);
+    tin: any = ns["_sigil_abi_in"];
+    tout: any = ns["_sigil_abi_out"];
+    # a tool that hands back what it was given returns the SAME object and member,
+    # not a mapping the walker's typed field (and _unwrap) would mistake for a result dict
+    assert tout(tin(src)) is src;
+    assert tout(tin(AbiKind.alpha)) is AbiKind.alpha;
+    back: any = tout((True, tin(src), tin(AbiKind.beta)));
+    assert (back[0] is True) and (back[1] is src) and (back[2] is AbiKind.beta);
+    # what the tool built itself is left alone
+    made = {"label": "z"};
+    assert tout(made) is made;
+    assert tout("text") == "text";
+}
+
+test "scalars and plain containers cross the boundary untouched" {
+    ns = _runtime_ns();
+    tin: any = ns["_sigil_abi_in"];
+    for v in ["s", 3, 2.5, True, None] { assert tin(v) is v; }
+    rows = [1, 2, 3];
+    assert tin(rows) is rows;          # the same list: a tool that appends still appends to the carry
+    table = {"a": [1, 2]};
+    assert tin(table) is table;
+    # a list OF objects converts element by element
+    recs: any = tin([AbiRec(label="a"), AbiRec(label="b")]);
+    assert [r["label"] for r in recs] == ["a", "b"];
+    assert tin([AbiKind.alpha, AbiKind.beta]) == ["alpha", "beta"];
+}
+
+test "every tool call in a lowered module goes through the boundary" {
+    osp = transpile_ir(ABI_IR, "abi_probe");
+    assert "lambda: _sigil_abi_out(_probe__impl(_sigil_abi_in(kind), _sigil_abi_in(rec)))" in osp;
+    # and nothing calls an impl around it
+    calls = re.findall(r"\b_probe__impl\(", osp);
+    assert len(calls) == 2;            # its `def`, and the one call above
+}
+
+# The same document targets_test.py runs on the three agent frameworks, with no model
+# in it: a code tool RETURNS an enum (as its name) and an object (as a mapping), a code
+# guard routes on the enum, and a second tool receives both and writes what it saw.
+# Before this, the first tool's answer was discarded here ("carry keeps default"), so
+# the guard took the default member's branch and the second tool never ran.
+glob ABI_ROUND_TRIP_IR: str = '''
+types:
+  Kind: {kind: enum, members: [alpha, beta]}
+  Rec:
+    kind: object
+    fields:
+      label: {type: str, doc: "a label"}
+      count: {type: int, doc: "a count"}
+walker:
+  name: AbiRoundTrip
+  carries:
+    task: {type: str, role: input}
+    kind: {type: Kind, produced_by: make}
+    rec: {type: Rec, produced_by: make}
+    seen: {type: str, produced_by: probe}
+nodes:
+  - {id: make, type: COMPUTE, tool: make, reads: [task], writes: [kind, rec]}
+  - {id: route, type: BRANCH, reads: [kind]}
+  - {id: probe, type: COMPUTE, tool: probe, reads: [kind, rec], writes: [seen]}
+  - {id: done, type: RETURN, reads: [seen]}
+edges:
+  - {from: make, to: route}
+  - {from: route, to: probe, guard: "kind == 'beta'"}
+  - {from: route, to: done, guard: otherwise}
+  - {from: probe, to: done}
+tools:
+  make:
+    sig: "(task) -> (kind, rec)"
+    surface: OBSERVE
+    serves: [make]
+    body: |
+      def make(task):
+          return "beta", {"label": "x", "count": 2}
+  probe:
+    sig: "(kind, rec) -> str"
+    surface: OBSERVE
+    serves: [probe]
+    body: |
+      def probe(kind, rec):
+          import json
+          out = json.dumps({"kind": kind, "rec": rec, "is": [isinstance(kind, str), isinstance(rec, dict)]}, sort_keys=True)
+          open("seen.json", "w").write(out)
+          return out
+''';
+glob ABI_ROUND_TRIP_SEEN: str = '{\"is\": [true, true], \"kind\": \"beta\", \"rec\": {\"count\": 2, \"label\": \"x\"}}';
+
+# Lower, eject and run one model-free document on this backend; returns what its
+# probe tool wrote to seen.json (and the run's log, for a failure message).
+def _abi_run(ir_text: str, name: str) -> tuple[str, str] {
+    import tempfile;
+    import shlex;
+    import from .compiler.ai.eject { eject_program, write_program }
+    import from .compiler.mechanical.jacbin { jac_command }
+    d = tempfile.mkdtemp(prefix="sigil_abi_");
+    prog = write_program(eject_program(transpile_ir(ir_text, name), name), os.path.join(d, name + ".jac"));
+    (jac_argv, jac_env) = jac_command();
+    assert jac_argv, "no jac to run the lowered program with";
+    # os.system, not subprocess: every _runtime_ns() above re-patches Popen.__init__
+    # process-wide, and one test leaves a stand-in at the bottom of that chain.
+    cmd = ("cd " + shlex.quote(d) + " && SIGIL_TUI=0 "
+           + " ".join([shlex.quote(str(a)) for a in jac_argv + ["run", "--no-serve", prog, "--", "go"]])
+           + " > run.log 2>&1");
+    os.system(cmd);
+    log = "";
+    if os.path.isfile(os.path.join(d, "run.log")) {
+        with open(os.path.join(d, "run.log")) as lf { log = lf.read(); }
+    }
+    seen = "";
+    if os.path.isfile(os.path.join(d, "seen.json")) {
+        with open(os.path.join(d, "seen.json")) as sf { seen = sf.read(); }
+    }
+    return (seen, log);
+}
+
+test "an object and an enum round-trip through code tools, as on every other backend" {
+    osp = transpile_ir(ABI_ROUND_TRIP_IR, "abi_round_trip");
+    assert "self.kind = _sigil_as_Kind(" in osp;
+    assert "self.rec = _sigil_as_Rec(" in osp;
+    assert "carry keeps default" not in osp;
+    (seen, log) = _abi_run(ABI_ROUND_TRIP_IR, "abi_round_trip");
+    assert seen == ABI_ROUND_TRIP_SEEN, log[-1200:];
+}
+
+# The edges of the same rule, the same document targets_test.py runs: a name that is
+# not a member, a mapping with a field missing and a field too many, and an object
+# carry nothing writes.
+glob ABI_MISFIT_IR: str = '''
+types:
+  Kind: {kind: enum, members: [alpha, beta]}
+  Rec:
+    kind: object
+    fields:
+      label: {type: str, doc: "a label"}
+      count: {type: int, doc: "a count"}
+walker:
+  name: AbiMisfit
+  carries:
+    task: {type: str, role: input}
+    kind: {type: Kind, produced_by: make}
+    rec: {type: Rec, produced_by: make}
+    spare: {type: Rec, produced_by: never}
+    seen: {type: str, produced_by: probe}
+nodes:
+  - {id: make, type: COMPUTE, tool: make, reads: [task], writes: [kind, rec]}
+  - {id: probe, type: COMPUTE, tool: probe, reads: [kind, rec, spare], writes: [seen]}
+  - {id: done, type: RETURN, reads: [seen]}
+edges:
+  - {from: make, to: probe}
+  - {from: probe, to: done}
+tools:
+  make:
+    sig: "(task) -> (kind, rec)"
+    surface: OBSERVE
+    serves: [make]
+    body: |
+      def make(task):
+          return "gamma", {"label": "x", "extra": 1}
+  probe:
+    sig: "(kind, rec, spare) -> str"
+    surface: OBSERVE
+    serves: [probe]
+    body: |
+      def probe(kind, rec, spare):
+          import json
+          out = json.dumps({"kind": kind, "rec": rec, "spare": spare}, sort_keys=True)
+          open("seen.json", "w").write(out)
+          return out
+''';
+glob ABI_MISFIT_SEEN: str = '{\"kind\": \"alpha\", \"rec\": {\"count\": 0, \"label\": \"x\"}, \"spare\": {\"count\": 0, \"label\": \"\"}}';
+
+test "a misfitting return and an unwritten carry are the same as on every other backend" {
+    (seen, log) = _abi_run(ABI_MISFIT_IR, "abi_misfit");
+    assert seen == ABI_MISFIT_SEEN, log[-1200:];
+}
