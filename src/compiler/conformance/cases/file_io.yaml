@@ -1,6 +1,6 @@
 name: file_io
 covers: [OBSERVE, COMPUTE, ACT, RETURN]
-doc: Read a file with the built-in read_file, transform it in code, write it with a tool, and check the result in code. Paths arrive as declared inputs, not scraped from the task.
+doc: Read a file with the built-in read_file, transform it in code, write it with a tool and again with the built-in write_file, and check the result in code. Paths arrive as declared inputs. The built-ins bind by role - `path` takes the path-shaped read, `content` the other.
 observe: [source_text, shout, out_file, wrote_ok]
 agir: |
   walker:
@@ -9,6 +9,8 @@ agir: |
       task: {type: str, role: input}
       in_path: {type: str, role: input, doc: "the file to read"}
       out_path: {type: str, role: input, doc: "the file to write"}
+      copy_out_path: {type: str, role: input, doc: "a second file, written by the built-in"}
+      copy_file: {type: str, produced_by: save_copy}
       source_text: {type: str, produced_by: load}
       shout: {type: str, produced_by: upper}
       out_file: {type: str, produced_by: save}
@@ -17,17 +19,22 @@ agir: |
     - {id: load, type: OBSERVE, tool: read_file, reads: [in_path], writes: [source_text]}
     - {id: upper, type: COMPUTE, tool: to_upper, reads: [source_text], writes: [shout]}
     - {id: save, type: ACT, surface: artifact, tool: save_text, reads: [shout, out_path], writes: [out_file]}
+    - {id: save_copy, type: ACT, surface: artifact, tool: write_file, reads: [shout, copy_out_path], writes: [copy_file]}
     - {id: verify, type: OBSERVE, tool: verify_saved, reads: [out_path, shout], writes: [wrote_ok]}
     - {id: done, type: RETURN, reads: [out_file]}
   edges:
     - {from: load, to: upper}
     - {from: upper, to: save}
-    - {from: save, to: verify}
+    - {from: save, to: save_copy}
+    - {from: save_copy, to: verify}
     - {from: verify, to: done}
   tools:
     read_file:
       surface: OBSERVE
       serves: [load]
+    write_file:
+      surface: ACT·artifact
+      serves: [save_copy]
     to_upper:
       sig: "(source_text) -> str"
       surface: OBSERVE
@@ -55,9 +62,9 @@ agir: |
 runs:
   - id: read_transform_write
     task: "shout the note"
-    params: {in_path: note.txt, out_path: loud.txt}
+    params: {in_path: note.txt, out_path: loud.txt, copy_out_path: copy.txt}
     files: {note.txt: "hello there\n"}
     expect:
-      visits: {load: 1, upper: 1, save: 1, verify: 1, done: 1}
+      visits: {load: 1, upper: 1, save: 1, save_copy: 1, verify: 1, done: 1}
       snapshot: {source_text: "hello there\n", shout: "HELLO THERE", out_file: loud.txt, wrote_ok: true}
-      files: {loud.txt: "HELLO THERE\n"}
+      files: {loud.txt: "HELLO THERE\n", copy.txt: "HELLO THERE"}

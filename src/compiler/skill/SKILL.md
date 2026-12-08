@@ -55,7 +55,8 @@ Targets (`sigilc targets` lists them):
 `jac run --no-serve <name>.jac -- "<task>" --<input>=<value>` (inputs need the `=`
 form there).
 
-`sigilc check` with no `--target` checks all four. `--json` prints one JSON document
+`sigilc check` with no `--target` checks all four. `--name <name>` overrides the name
+taken from the frontmatter. `--json` prints one JSON document
 (`ok`, `report`, `targets[]`) for scripts. The emitted program reads `SIGIL_MODEL` to
 pick its model and the framework's usual API-key variables; it needs its framework and
 nothing of Sigil.
@@ -104,7 +105,7 @@ nodes:                       # the first node is the entry
 
 edges:                       # required: the control flow
   - {from: <id>, to: <id>, modality: mandatory}
-  - {from: <id>, to: <id>, modality: mandatory, guard: "<python expression over carries>"}
+  - {from: <id>, to: <id>, modality: mandatory, guard: "<carry> <op> <value>"}   # see Guards
 
 tools:                       # the code that executable nodes run
   <tool_name>:
@@ -115,6 +116,19 @@ tools:                       # the code that executable nodes run
       def <tool_name>(a, b):
           ...
 ```
+
+What the fixed keys mean, so you can copy them without guessing:
+
+- `agir_version`, `standalone`, `shape`: write them as shown.
+- `types` and `knowledge` may be left out when empty.
+- `modality: mandatory` is the normal edge. `forbidden` means the edge does not exist.
+- A tool's `surface` is `OBSERVE` for a tool that reads or computes and `ACT·artifact`
+  (with that middle dot) for one that writes. A node's `surface: artifact` marks the
+  `ACT` that writes the deliverable.
+- `serves` lists the nodes a tool runs for. Naming the tool on the node (`tool: <name>`)
+  does the same.
+- `sig` gives a type for one result (`-> str`) and names for several
+  (`-> (ok, problems)`), matched to the node's `writes` by position.
 
 Two keys are easy to forget and nothing works without them:
 
@@ -147,7 +161,14 @@ The node's `type` decides whether code or a model runs it.
 | `COMPUTE` | a pure function of its inputs. Name its `tool`. |
 | `BRANCH` | pick the next node from `guard`s on its out-edges. One edge may use `guard: otherwise`. |
 | `LOOP` | a code check with a repair path. Set `cap: <n>` and a `tool` that returns the verdict; guard its out-edges on that verdict. |
-| `RETURN` | the single exit. Its `reads` are what the run reports. |
+| `RETURN` | the single exit. |
+
+`cap` counts how many times the `LOOP` node itself runs. `cap: 3` is three checks at
+most, so two repairs. When the cap is reached the run stops testing the verdict and
+takes the loop's forward edge, the first out-edge that does not lead back into the loop.
+
+What a run prints at the end differs by target. Anything a caller needs must be written
+to a file by an `ACT`.
 
 Rules that follow from this:
 
@@ -160,13 +181,60 @@ Rules that follow from this:
 - Every `OBSERVE`, `ACT`, `COMPUTE` and `LOOP` needs a tool. A node with none has
   nothing to run.
 - Exactly one `RETURN`. Every node must be reachable from the first.
+- Two branches may meet at one node. It runs when the branch that was taken arrives.
+- A `doc` on a model step is an instruction to the model, not a check. "Exactly three
+  sentences" in a `doc` is a request. If it must hold, check it in code.
+
+## Guards
+
+A guard is one of four forms, with the carry on the left:
+
+| form | example |
+|---|---|
+| a carry | `fields_ok` |
+| a negated carry | `not fields_ok` |
+| a carry compared with one value | `severity >= 3`, `count == 0`, `status == 'open'`, `kind != other`, `total < limit` |
+| a carry in a set | `kind in {billing, bug}` |
+
+The carry may be a field of an object carry (`invoice.total >= 10000`). The value is a
+number, a quoted string, `true`/`false`, an enum member (bare or quoted) or another
+carry. The operators are `==  !=  <  <=  >  >=`. `otherwise` marks the default edge.
+
+There is no `and`, no `or`, no function call, no arithmetic. `sigilc check` refuses a
+guard outside these forms. Compute anything richer in a tool into a `bool` carry and
+guard on that. Guards on a node are tried in edge order and the first that holds wins.
 
 ## Carries and types
 
-Types are `str`, `int`, `float`, `bool`, `list`, `dict`, `list[str]`, or a name
-declared under `types:`. Type every carry. When a model step writes a carry that a
+Types are `str`, `int`, `float`, `bool`, `list`, `dict`, `list[str]`, a name declared
+under `types:`, or `list[<that name>]`. Type every carry. When a model step writes a carry that a
 tool then reads, the carry's type must match what the tool expects: an untyped carry
 across that boundary fails the gate (`G4`), because it would crash at run time.
+
+**A list of records** is an object with a list field. Tools receive it as a `dict`
+whose list holds one `dict` per record:
+
+```yaml
+types:
+  Item:
+    kind: object
+    fields:
+      owner: {type: str, doc: "who does it; empty if nobody"}
+      what: {type: str, doc: "the action"}
+  ItemList:
+    kind: object
+    fields:
+      items: {type: "list[Item]", doc: "one entry per action"}
+```
+
+There are no optional fields. Use an empty string or `0` for "not given" and say so in
+the field's `doc`.
+
+**A carry no step has written holds its type's default**: `""`, `0`, `0.0`, `false`, an
+empty list or dict, an object with every field at its default. An enum holds its
+**first member**. That happens whenever a step sits on a branch that was not taken, so
+a tool after a merge cannot tell "never set" from "set to the first member". Put a
+neutral member first (`none`, `unknown`) when a branch may skip the step.
 
 Do not name a carry `path`, `content`, `text`, `data`, `file`, `out` or `dest`. Tool
 parameters are bound to carries by name, so a carry with one of those names is passed
@@ -180,7 +248,21 @@ several values, declare them in `sig` (`-> (ok, problems)`) and return a tuple; 
 node's `writes` lists the carries in the same order.
 
 Parameters bind to carries by name: a parameter `ticket_text` receives the carry
-`ticket_text`. Name them the same.
+`ticket_text`. Name them the same and nothing else matters.
+
+A parameter with no carry of its name binds by role, which is how the built-ins below
+are used. A path parameter (`path`, `file`, `out`, `dest`, ...) takes the read whose
+name ends in `_path` or `_file`. A content parameter (`content`, `text`, `data`,
+`body`, ...) takes the first read that is not path-shaped. So `read_file` with
+`reads: [ticket_path]` reads that file, and `write_file` with
+`reads: [report_text, out_path]` writes the text to the path, in either order.
+
+Name the input that says where to write `out_path`, or end it in `_out_path`
+(`report_out_path`). An input path with any other name is taken to be a file to read,
+and not every target will write to it.
+
+A tool should not raise for a failure it expects. Return a verdict (a `bool` and a
+message) and route on it.
 
 A typed value has one form at the tool boundary, the same on every target:
 
@@ -294,7 +376,7 @@ nodes:
     tool: validate_fields
     reads: [fields, ticket_text]
     writes: [fields_ok, field_problems, severity]
-    doc: "Check the extracted fields in code; repair at most twice, then advance."
+    doc: "Check the extracted fields in code. Two checks at most, so one repair, then advance."
   - id: fix_fields
     type: MUTATE
     output: TicketFields
@@ -392,8 +474,12 @@ python out/ticket_triage/agent.py "triage this ticket" --ticket_path ticket.txt
 
 `sigilc check` runs three passes and stops at the first that fails.
 
-**`structure: FAILED`** lists names that point at nothing. Each line names the node or
-edge.
+A passing check prints `gate: ok (N lines lowered)` and one line per target. The
+structure pass prints only when it fails. (`Loading sealed application artifacts` on
+stderr is the binary starting, not a diagnostic.)
+
+**`structure: FAILED`** lists names that point at nothing and guards the targets would
+not agree on. Each line names the node or edge.
 
 | the report says | fix |
 |---|---|
@@ -401,6 +487,7 @@ edge.
 | `node 'x' writes 'y', which walker.carries does not declare` | declare `y` with `produced_by: x` |
 | `edge a -> b: 'b' (to) is not a node id` | fix the id, or add the node |
 | `edge a -> b: guard "..." reads 'y', which is not a declared carry` | a guard may only test carries; fix the name |
+| `edge a -> b: guard "..." is not a portable guard` | rewrite it in one of the four forms under Guards, or compute a `bool` carry in a tool |
 | `carry 'y' is produced_by 'x', which is not a node` | fix the node id |
 | `no RETURN node` | add one `RETURN` and an edge into it |
 

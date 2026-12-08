@@ -1,0 +1,163 @@
+name: guard_forms
+covers: [BRANCH, COMPUTE]
+doc: Every form in the guard grammar (ais-spec §5.3), each on its own two-way branch, over values a code tool produced - a carry, a negated carry, a carry or object field compared with a number, a string (quoted or bare), a boolean, an enum member (quoted or bare) or another carry, and membership in a set.
+observe: [hit_int_eq, hit_int_ne, hit_int_lt, hit_float_gt, hit_str_eq, hit_str_bare, hit_str_not_empty, hit_bool_bare, hit_bool_not, hit_bool_eq_true, hit_bool_eq_false, hit_enum_quoted, hit_enum_bare, hit_enum_ne, hit_field, hit_carry_rhs, hit_enum_in, hit_str_in]
+agir: |
+  types:
+    Kind: {kind: enum, members: [alpha, beta, gamma]}
+    Rec:
+      kind: object
+      fields:
+        count: {type: int, doc: "a count"}
+  walker:
+    name: GuardForms
+    carries:
+      task: {type: str, role: input}
+      n: {type: int, produced_by: parse}
+      limit: {type: int, produced_by: parse}
+      word: {type: str, produced_by: parse}
+      flag: {type: bool, produced_by: parse}
+      ratio: {type: float, produced_by: parse}
+      kind: {type: Kind, produced_by: parse}
+      rec: {type: Rec, produced_by: parse}
+      hit_int_eq: {type: bool, produced_by: yes_int_eq}
+      hit_int_ne: {type: bool, produced_by: yes_int_ne}
+      hit_int_lt: {type: bool, produced_by: yes_int_lt}
+      hit_float_gt: {type: bool, produced_by: yes_float_gt}
+      hit_str_eq: {type: bool, produced_by: yes_str_eq}
+      hit_str_bare: {type: bool, produced_by: yes_str_bare}
+      hit_str_not_empty: {type: bool, produced_by: yes_str_not_empty}
+      hit_bool_bare: {type: bool, produced_by: yes_bool_bare}
+      hit_bool_not: {type: bool, produced_by: yes_bool_not}
+      hit_bool_eq_true: {type: bool, produced_by: yes_bool_eq_true}
+      hit_bool_eq_false: {type: bool, produced_by: yes_bool_eq_false}
+      hit_enum_quoted: {type: bool, produced_by: yes_enum_quoted}
+      hit_enum_bare: {type: bool, produced_by: yes_enum_bare}
+      hit_enum_ne: {type: bool, produced_by: yes_enum_ne}
+      hit_field: {type: bool, produced_by: yes_field}
+      hit_carry_rhs: {type: bool, produced_by: yes_carry_rhs}
+      hit_enum_in: {type: bool, produced_by: yes_enum_in}
+      hit_str_in: {type: bool, produced_by: yes_str_in}
+  nodes:
+    - {id: parse, type: COMPUTE, tool: parse, reads: [task], writes: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: b_int_eq, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_int_eq, type: COMPUTE, tool: mark, reads: [n], writes: [hit_int_eq]}
+    - {id: b_int_ne, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_int_ne, type: COMPUTE, tool: mark, reads: [n], writes: [hit_int_ne]}
+    - {id: b_int_lt, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_int_lt, type: COMPUTE, tool: mark, reads: [n], writes: [hit_int_lt]}
+    - {id: b_float_gt, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_float_gt, type: COMPUTE, tool: mark, reads: [n], writes: [hit_float_gt]}
+    - {id: b_str_eq, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_str_eq, type: COMPUTE, tool: mark, reads: [n], writes: [hit_str_eq]}
+    - {id: b_str_bare, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_str_bare, type: COMPUTE, tool: mark, reads: [n], writes: [hit_str_bare]}
+    - {id: b_str_not_empty, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_str_not_empty, type: COMPUTE, tool: mark, reads: [n], writes: [hit_str_not_empty]}
+    - {id: b_bool_bare, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_bool_bare, type: COMPUTE, tool: mark, reads: [n], writes: [hit_bool_bare]}
+    - {id: b_bool_not, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_bool_not, type: COMPUTE, tool: mark, reads: [n], writes: [hit_bool_not]}
+    - {id: b_bool_eq_true, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_bool_eq_true, type: COMPUTE, tool: mark, reads: [n], writes: [hit_bool_eq_true]}
+    - {id: b_bool_eq_false, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_bool_eq_false, type: COMPUTE, tool: mark, reads: [n], writes: [hit_bool_eq_false]}
+    - {id: b_enum_quoted, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_enum_quoted, type: COMPUTE, tool: mark, reads: [n], writes: [hit_enum_quoted]}
+    - {id: b_enum_bare, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_enum_bare, type: COMPUTE, tool: mark, reads: [n], writes: [hit_enum_bare]}
+    - {id: b_enum_ne, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_enum_ne, type: COMPUTE, tool: mark, reads: [n], writes: [hit_enum_ne]}
+    - {id: b_field, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_field, type: COMPUTE, tool: mark, reads: [n], writes: [hit_field]}
+    - {id: b_carry_rhs, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_carry_rhs, type: COMPUTE, tool: mark, reads: [n], writes: [hit_carry_rhs]}
+    - {id: b_enum_in, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_enum_in, type: COMPUTE, tool: mark, reads: [n], writes: [hit_enum_in]}
+    - {id: b_str_in, type: BRANCH, reads: [n, limit, word, flag, ratio, kind, rec]}
+    - {id: yes_str_in, type: COMPUTE, tool: mark, reads: [n], writes: [hit_str_in]}
+    - {id: done, type: RETURN, reads: [n]}
+  edges:
+    - {from: parse, to: b_int_eq}
+    - {from: b_int_eq, to: yes_int_eq, guard: "n == 0"}
+    - {from: b_int_eq, to: b_int_ne, guard: otherwise}
+    - {from: yes_int_eq, to: b_int_ne}
+    - {from: b_int_ne, to: yes_int_ne, guard: "n != 0"}
+    - {from: b_int_ne, to: b_int_lt, guard: otherwise}
+    - {from: yes_int_ne, to: b_int_lt}
+    - {from: b_int_lt, to: yes_int_lt, guard: "n < 5"}
+    - {from: b_int_lt, to: b_float_gt, guard: otherwise}
+    - {from: yes_int_lt, to: b_float_gt}
+    - {from: b_float_gt, to: yes_float_gt, guard: "ratio > 0.5"}
+    - {from: b_float_gt, to: b_str_eq, guard: otherwise}
+    - {from: yes_float_gt, to: b_str_eq}
+    - {from: b_str_eq, to: yes_str_eq, guard: "word == 'blue'"}
+    - {from: b_str_eq, to: b_str_bare, guard: otherwise}
+    - {from: yes_str_eq, to: b_str_bare}
+    - {from: b_str_bare, to: yes_str_bare, guard: "word == blue"}
+    - {from: b_str_bare, to: b_str_not_empty, guard: otherwise}
+    - {from: yes_str_bare, to: b_str_not_empty}
+    - {from: b_str_not_empty, to: yes_str_not_empty, guard: "word != ''"}
+    - {from: b_str_not_empty, to: b_bool_bare, guard: otherwise}
+    - {from: yes_str_not_empty, to: b_bool_bare}
+    - {from: b_bool_bare, to: yes_bool_bare, guard: "flag"}
+    - {from: b_bool_bare, to: b_bool_not, guard: otherwise}
+    - {from: yes_bool_bare, to: b_bool_not}
+    - {from: b_bool_not, to: yes_bool_not, guard: "not flag"}
+    - {from: b_bool_not, to: b_bool_eq_true, guard: otherwise}
+    - {from: yes_bool_not, to: b_bool_eq_true}
+    - {from: b_bool_eq_true, to: yes_bool_eq_true, guard: "flag == true"}
+    - {from: b_bool_eq_true, to: b_bool_eq_false, guard: otherwise}
+    - {from: yes_bool_eq_true, to: b_bool_eq_false}
+    - {from: b_bool_eq_false, to: yes_bool_eq_false, guard: "flag == false"}
+    - {from: b_bool_eq_false, to: b_enum_quoted, guard: otherwise}
+    - {from: yes_bool_eq_false, to: b_enum_quoted}
+    - {from: b_enum_quoted, to: yes_enum_quoted, guard: "kind == 'beta'"}
+    - {from: b_enum_quoted, to: b_enum_bare, guard: otherwise}
+    - {from: yes_enum_quoted, to: b_enum_bare}
+    - {from: b_enum_bare, to: yes_enum_bare, guard: "kind == beta"}
+    - {from: b_enum_bare, to: b_enum_ne, guard: otherwise}
+    - {from: yes_enum_bare, to: b_enum_ne}
+    - {from: b_enum_ne, to: yes_enum_ne, guard: "kind != 'alpha'"}
+    - {from: b_enum_ne, to: b_field, guard: otherwise}
+    - {from: yes_enum_ne, to: b_field}
+    - {from: b_field, to: yes_field, guard: "rec.count >= 2"}
+    - {from: b_field, to: b_carry_rhs, guard: otherwise}
+    - {from: yes_field, to: b_carry_rhs}
+    - {from: b_carry_rhs, to: yes_carry_rhs, guard: "n < limit"}
+    - {from: b_carry_rhs, to: b_enum_in, guard: otherwise}
+    - {from: yes_carry_rhs, to: b_enum_in}
+    - {from: b_enum_in, to: yes_enum_in, guard: "kind in {beta, gamma}"}
+    - {from: b_enum_in, to: b_str_in, guard: otherwise}
+    - {from: yes_enum_in, to: b_str_in}
+    - {from: b_str_in, to: yes_str_in, guard: "word in {blue, green}"}
+    - {from: b_str_in, to: done, guard: otherwise}
+    - {from: yes_str_in, to: done}
+  tools:
+    parse:
+      sig: "(task) -> (n, limit, word, flag, ratio, kind, rec)"
+      surface: OBSERVE
+      serves: [parse]
+      body: |
+        def parse(task):
+            import json
+            v = json.loads(task)
+            return v["n"], v["limit"], v["word"], v["flag"], v["ratio"], v["kind"], v["rec"]
+    mark:
+      sig: "(n) -> bool"
+      surface: OBSERVE
+      serves: [yes_int_eq, yes_int_ne, yes_int_lt, yes_float_gt, yes_str_eq, yes_str_bare, yes_str_not_empty, yes_bool_bare, yes_bool_not, yes_bool_eq_true, yes_bool_eq_false, yes_enum_quoted, yes_enum_bare, yes_enum_ne, yes_field, yes_carry_rhs, yes_enum_in, yes_str_in]
+      body: |
+        def mark(n):
+            return True
+runs:
+  - id: first_values
+    task: "{\"n\": 0, \"limit\": 3, \"word\": \"blue\", \"flag\": true, \"ratio\": 0.9, \"kind\": \"beta\", \"rec\": {\"count\": 3}}"
+    expect:
+      visits: {"parse": 1, "done": 1, "b_int_eq": 1, "yes_int_eq": 1, "b_int_ne": 1, "b_int_lt": 1, "yes_int_lt": 1, "b_float_gt": 1, "yes_float_gt": 1, "b_str_eq": 1, "yes_str_eq": 1, "b_str_bare": 1, "yes_str_bare": 1, "b_str_not_empty": 1, "yes_str_not_empty": 1, "b_bool_bare": 1, "yes_bool_bare": 1, "b_bool_not": 1, "b_bool_eq_true": 1, "yes_bool_eq_true": 1, "b_bool_eq_false": 1, "b_enum_quoted": 1, "yes_enum_quoted": 1, "b_enum_bare": 1, "yes_enum_bare": 1, "b_enum_ne": 1, "yes_enum_ne": 1, "b_field": 1, "yes_field": 1, "b_carry_rhs": 1, "yes_carry_rhs": 1, "b_enum_in": 1, "yes_enum_in": 1, "b_str_in": 1, "yes_str_in": 1}
+      snapshot: {"hit_int_eq": true, "hit_int_ne": false, "hit_int_lt": true, "hit_float_gt": true, "hit_str_eq": true, "hit_str_bare": true, "hit_str_not_empty": true, "hit_bool_bare": true, "hit_bool_not": false, "hit_bool_eq_true": true, "hit_bool_eq_false": false, "hit_enum_quoted": true, "hit_enum_bare": true, "hit_enum_ne": true, "hit_field": true, "hit_carry_rhs": true, "hit_enum_in": true, "hit_str_in": true}
+  - id: opposite_values
+    task: "{\"n\": 7, \"limit\": 3, \"word\": \"\", \"flag\": false, \"ratio\": 0.1, \"kind\": \"alpha\", \"rec\": {\"count\": 1}}"
+    expect:
+      visits: {"parse": 1, "done": 1, "b_int_eq": 1, "b_int_ne": 1, "yes_int_ne": 1, "b_int_lt": 1, "b_float_gt": 1, "b_str_eq": 1, "b_str_bare": 1, "b_str_not_empty": 1, "b_bool_bare": 1, "b_bool_not": 1, "yes_bool_not": 1, "b_bool_eq_true": 1, "b_bool_eq_false": 1, "yes_bool_eq_false": 1, "b_enum_quoted": 1, "b_enum_bare": 1, "b_enum_ne": 1, "b_field": 1, "b_carry_rhs": 1, "b_enum_in": 1, "b_str_in": 1}
+      snapshot: {"hit_int_eq": false, "hit_int_ne": true, "hit_int_lt": false, "hit_float_gt": false, "hit_str_eq": false, "hit_str_bare": false, "hit_str_not_empty": false, "hit_bool_bare": false, "hit_bool_not": true, "hit_bool_eq_true": false, "hit_bool_eq_false": true, "hit_enum_quoted": false, "hit_enum_bare": false, "hit_enum_ne": false, "hit_field": false, "hit_carry_rhs": false, "hit_enum_in": false, "hit_str_in": false}

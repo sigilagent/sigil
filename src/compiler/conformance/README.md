@@ -88,6 +88,9 @@ Writing the first cases found these, all fixed in the change that added the suit
 | Jac | an AG-IR with no `types:` section crashed the lowering |
 | Jac | after a `BRANCH` whose guards overlap, the instruction the arms merge on never ran, and the run ended without reaching `RETURN` |
 | Jac | a code tool that wrote an object or enum carry had its result discarded (found just before, by a live run; pinned here) |
+| Jac | `count == 0` on a `BRANCH` compared an int with the string `"0"` and was never true; `kind != 'alpha'` compared an enum member with a string and was always true (found by a trial agent reading the lowered code) |
+| Jac | a tool returning a one-field object (`{"items": [...]}`) had the mapping mistaken for a `{carry: value}` wrapper, and the value was dropped |
+| all four | a returned list of records was stored without fitting each record to its type |
 | frameworks | an unwritten enum carry started as `""` and an unwritten object as `{}`, not the type's default |
 
 ## What it does not cover yet
@@ -101,6 +104,14 @@ Writing the first cases found these, all fixed in the change that added the suit
 - Which write takes the task's filename when a program has several (§7.3). The Jac
   backend gives intermediate writes a derived name; the frameworks do not distinguish.
   The spec does not say.
+- Whether a write may take its destination from an input carry that is not named as
+  one. The Jac backend refuses unless the carry is named `out`, `output`, `dest` or
+  `target` (optionally `_path`, `_file`, ...) or ends that way (`report_out_path`): it
+  once overwrote the file it had been given to read. The frameworks bind any
+  path-shaped read. The cases name destinations `out_path` / `..._out_path`, which
+  every backend accepts.
+- What a run prints as its report. The backends format it differently, so a caller
+  that needs a value should have an `ACT` write it to a file.
 - Step budgets, rate limits, slot retries.
 - The text of a slot's prompt beyond "contains": the backends word prompts differently
   by design.

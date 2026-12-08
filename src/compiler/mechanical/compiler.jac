@@ -715,6 +715,16 @@ def _emit_record_obj(out: list[any], nid: any, fields: list[str], types: any) ->
     return name;
 }
 
+# `Name` when a declared type string is `list[Name]` and Name is a declared enum or
+# object, else "".
+def _list_inner_declared(tstr: any, types: any) -> str {
+    m: any = re.match(r"^\s*list\[\s*([A-Za-z_]\w*)\s*\]\s*$", str(tstr or ""));
+    if not m { return ""; }
+    nm = str(m.group(1));
+    td: any = (types or {}).get(nm);
+    return nm if (isinstance(td, dict) and (td.get("kind") in ["enum", "object"])) else "";
+}
+
 def _assign_carry(tgt: any, expr: str, carries: any, types: any) -> str {
     if (not tgt) or (tgt not in list(carries)) { return "        " + expr + ";"; }
     tt = str(_jac_type(carries[tgt].get("type"), types)[0]);
@@ -723,7 +733,16 @@ def _assign_carry(tgt: any, expr: str, carries: any, types: any) -> str {
     # _as_list_carry, not list(): list() of a STRING is its characters, so a slot or
     # tool that handed back its list as JSON text became ['[', '{', '"', ...] and
     # the first consumer's .get() died (hackernews_chat_summary, caught live).
-    if tt.startswith("list") { return f"        self.{_safe(str(tgt))} = list(_as_list_carry({expr}));"; }
+    if tt.startswith("list") {
+        # a list OF a declared type: each element goes through that type's coercion
+        # (§7.7), so a tool's list of mappings becomes a list of the objs every other
+        # reader of the carry expects
+        inner_t = _list_inner_declared(carries[tgt].get("type"), types);
+        if inner_t {
+            return f"        self.{_safe(str(tgt))} = [_sigil_as_{inner_t}(_e, {_jac_type(inner_t, types)[1]}) for _e in list(_as_list_carry({expr}))];";
+        }
+        return f"        self.{_safe(str(tgt))} = list(_as_list_carry({expr}));";
+    }
     # A verification gate's verdict is `bool`. Without this the check RUNS and its
     # answer is thrown away — the carry keeps its default, so nothing downstream
     # (a guard edge, the TERMINAL report) can ever see a failed check. `bool()` is
@@ -761,7 +780,8 @@ def _assign_carry(tgt: any, expr: str, carries: any, types: any) -> str {
     # coercion is the type's own (_emit_types): the member or obj itself, a member's
     # name, or a mapping of fields (ais-spec §7.7); anything else keeps the carry.
     if (tt in types) and isinstance(types[tt], dict) and (types[tt].get("kind") in ["enum", "object"]) {
-        return f"        self.{_safe(str(tgt))} = _sigil_as_{tt}({expr}, self.{_safe(str(tgt))});";
+        texpr = ("_unwrap_typed(" + expr[len("_unwrap("):]) if expr.startswith("_unwrap(") else expr;
+        return f"        self.{_safe(str(tgt))} = _sigil_as_{tt}({texpr}, self.{_safe(str(tgt))});";
     }
     return f"        {expr};  # -> {tgt} ({tt}); carry keeps default";
 }
@@ -1707,6 +1727,13 @@ def _emit_types(ir: any) -> str {
                 elif ft3 == "bool" { rhs = f"bool({got})"; }
                 elif (ft3 in types) and (types[ft3].get("kind") in ["enum", "object"]) { rhs = f"_sigil_as_{ft3}({got}, made.{fs})"; }
                 else { rhs = ""; }
+                fin = _list_inner_declared(fdef.get("type") if isinstance(fdef, dict) else fdef, types);
+                if fin {
+                    # a list of a declared type inside the object: fit each element
+                    out.append("    if isinstance(v.get(" + _q(str(fn3)) + "), (list, tuple)) { setattr(made, " + _q(str(fs))
+                               + ", [_sigil_as_" + fin + "(_e, " + str(_jac_type(fin, types)[1]) + ") for _e in list(" + got + ")]); }");
+                    continue;
+                }
                 if rhs {
                     out.append("    if (" + _q(str(fn3)) + " in v) and (" + got + " is not None) { made." + fs + " = " + rhs + "; }");
                 } else {
@@ -2147,7 +2174,11 @@ def _guard_to_cond(guard: any, member_to_enum: any, carries: any = None, types: 
         bt = _bool_guard(fld2, mem2, "==", carries, types);
         if bt { return bt; }
         en2 = member_to_enum.get(mem2, "");
-        return (f"self.{fld2} == {en2}.{mem2}") if en2 else (f"self.{fld2} == {_q(mem2)}");
+        if en2 { return f"self.{fld2} == {en2}.{mem2}"; }
+        # Not a verdict and not an enum member: this shape has nothing to add, and
+        # quoting the right-hand side here turned `count == 0` into
+        # `self.count == "0"`, an int compared with a string, false for every
+        # value. The general lowerer below keeps a number a number.
     }
     # Anything else — `budget < 3`, `errors != ""`, `n >= limit` — goes to the
     # general comparison lowerer rather than degrading to `True`. The two shapes
@@ -2189,6 +2220,20 @@ def _bool_guard(fld: str, rhs: str, op: str, carries: any, types: any) -> str {
     return (f"self.{fld} == True") if want else (f"self.{fld} == False");
 }
 
+# `Enum.member` when `carry` is declared with an enum type that has `member`, else "".
+def _enum_member_of(carry: str, member: str, carries: any, types: any) -> str {
+    cd: any = carries or {};
+    td: any = types or {};
+    base = str(carry).split(".")[0];
+    if base not in list(cd) { return ""; }
+    ct = str((cd[base] or {}).get("type") or "").strip();
+    if (ct in list(td)) and isinstance(td[ct], dict) and (td[ct].get("kind") == "enum")
+       and (member in [str(x) for x in _list(td[ct].get("members"))]) {
+        return ct + "." + member;
+    }
+    return "";
+}
+
 # General guard -> Jac boolean expression. Handles enum-in, comparisons over carry
 # paths (`spec.optimize_for_size == true`, `recalc.status == "errors_found"`,
 # `build_attempts < 2`), and bare/negated carries. Falls back to True (advance) so
@@ -2228,6 +2273,12 @@ def _guard_expr(g: any, m2e: any, carries: any = None, types: any = None) -> str
         rv = "";
         if rl == "true" { rv = "True"; }
         elif rl == "false" { rv = "False"; }
+        elif (rt.startswith("\"") or rt.startswith("'")) and _enum_member_of(str(mc.group(2)), rt.strip("\"'"), carries, types) {
+            # a quoted member name against an ENUM carry is the member, not a string:
+            # `kind != 'alpha'` compared a member with a str and was true for every
+            # value (the `==` form is caught earlier, in _guard_to_cond)
+            rv = _enum_member_of(str(mc.group(2)), rt.strip("\"'"), carries, types);
+        }
         elif rt.startswith("\"") or rt.startswith("'") { rv = rt; }
         elif re.match(r"^-?\d+(\.\d+)?$", rt) { rv = rt; }
         elif rt in m2e { rv = str(m2e[rt]) + "." + str(rt); }
@@ -3301,7 +3352,12 @@ def _emit_run(ir: any, walker_name: any, env: bool = False) -> str {
         # task-named input) so no write target can ever resolve onto one of them.
         # BEFORE the seeds: the registry scrapes the RAW task, and the seed default
         # below (_task_input_file) is defined as "the one registered input the task names".
-        _path_keys = [str(_pk) for _pk in pkeys if is_path_param(str(_pk)) and not str(_pk).startswith("output") and not str(_pk).startswith("dest")];
+        # An input that NAMES a destination is not a file the run was given to read.
+        # The binder already treats `out_path` and `report_out_path` as where a write
+        # goes (_out_path_name); this list only knew `output*` and `dest*`, so the
+        # built-in write_file was handed `out_path`, found it registered as an input,
+        # and wrote `<path>.out` instead of the file the caller asked for.
+        _path_keys = [str(_pk) for _pk in pkeys if is_path_param(str(_pk)) and not str(_pk).startswith("output") and not str(_pk).startswith("dest") and not _out_path_name(str(_pk))];
         if _path_keys {
             out.append(f"    for _ipk in {_path_keys} {{ _note_input_path(params.get(_ipk, '')); }}");
         }

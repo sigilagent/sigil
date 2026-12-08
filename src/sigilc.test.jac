@@ -171,16 +171,23 @@ test "structure names what points at nothing, before the gate" {
     assert (len(r) == 1) and ("writes 'greting'" in r[0]);
     r = structure(LEAN_GOOD + "  - { from: read_name, to: escalate }\n");
     assert (len(r) == 1) and ("'escalate' (to) is not a node id" in r[0]);
-    r = structure(LEAN_GOOD.replace("{ from: write_greeting, to: finish }", "{ from: write_greeting, to: finish, guard: \"len(greting) > 0\" }"));
+    r = structure(LEAN_GOOD.replace("{ from: write_greeting, to: finish }", "{ from: write_greeting, to: finish, guard: \"greting != ''\" }"));
     assert (len(r) == 1) and ("reads 'greting'" in r[0]);
     r = structure(LEAN_GOOD.replace("produced_by: read_name", "produced_by: read_nam"));
     assert (len(r) == 1) and ("produced_by 'read_nam'" in r[0]);
     r = structure(LEAN_GOOD.replace("type: RETURN", "type: GENERATE"));
     assert "no RETURN node" in " ".join(r);
-    # guards the lowerings accept are not flagged
-    for g in ["otherwise", "len(greeting) > 0", "greeting == true", "not greeting", "name != 'x' and greeting"] {
+    # every form in the portable guard grammar (ais-spec §5.3) passes
+    for g in ["otherwise", "greeting", "not greeting", "greeting == true", "greeting != ''", "name == 'x'",
+              "name == x", "greeting in {a, b}", "name != greeting", "task != ''"] {
         ok = structure(LEAN_GOOD.replace("{ from: write_greeting, to: finish }", "{ from: write_greeting, to: finish, guard: \"" + g + "\" }"));
         assert ok == [], g + ": " + str(ok);
+    }
+    # and a guard outside it is refused, not passed on: the Jac backend would lower
+    # these to something else without saying so (drop the `and`, or branch always)
+    for g in ["name != 'x' and greeting", "greeting or name", "len(greeting) > 0", "0 == name", "name == 'a' == greeting", "name + 'x' == greeting"] {
+        bad = structure(LEAN_GOOD.replace("{ from: write_greeting, to: finish }", "{ from: write_greeting, to: finish, guard: \"" + g + "\" }"));
+        assert (len(bad) == 1) and ("is not a portable guard" in bad[0]), g + ": " + str(bad);
     }
     # an unparseable document is COMPILE's to report, not this pass's
     assert structure("nodes: [") == [];
@@ -274,5 +281,18 @@ test "checking and lowering never execute the AG-IR" {
     }
     for suffix in [".top", ".default", ".call"] {
         assert not os.path.exists(marker + suffix), "sigilc executed a tool body (" + suffix + ")";
+    }
+}
+
+# The conformance programs are what the suite says every backend must run the same.
+# The checker has to accept them: a program it refuses is either not portable (fix the
+# case) or the checker is wrong (fix the checker).
+test "every conformance program passes sigilc check" {
+    import from src.compiler.conformance.conformance { load_cases }
+    cases: list[any] = list(load_cases());
+    assert len(cases) >= 10;
+    for cs in cases {
+        r = check_report(str(cs["agir"]), "conf_" + str(cs["name"]));
+        assert r["ok"], str(cs["name"]) + ": " + str(r["report"])[:600];
     }
 }

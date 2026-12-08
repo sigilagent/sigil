@@ -147,7 +147,17 @@ def _fit_declared(v, t):
     name, an object as a mapping with exactly its declared fields (a missing one takes
     the field's default). Returns _NO_FIT for a value that is neither, and the value
     untouched when `t` is not a declared enum or object."""
-    td = SIGIL_TYPES.get(str(t or "").strip())
+    t = str(t or "").strip()
+    inner = re.match(r"list\[\s*([A-Za-z_]\w*)\s*\]$", t)
+    if inner and inner.group(1) in SIGIL_TYPES and isinstance(v, (list, tuple)):
+        # a list of a declared type: each element is fitted; one that does not fit
+        # becomes that type's default, so the list keeps its length
+        out = []
+        for x in v:
+            f = _fit_declared(x, inner.group(1))
+            out.append(_default_for(inner.group(1)) if f is _NO_FIT else f)
+        return out
+    td = SIGIL_TYPES.get(t)
     if not isinstance(td, dict):
         return v
     if isinstance(v, BaseModel):

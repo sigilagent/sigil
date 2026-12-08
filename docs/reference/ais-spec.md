@@ -701,12 +701,32 @@ comment: a path that does not exist cannot be taken, whereas a prohibition writt
 prompt can be. A producer MUST NOT encode a prohibition as an edge with a discouraging
 `doc`.
 
-**Guards.** A guard is a condition over carry values. Producers SHOULD write guards as
-comparisons against literals or enum members (`status == "ok"`, `op == Op.MERGE`,
-`plan_ok`). A guard whose text is one of the sentinels in Appendix A.3 means
-*unconditional* and MUST be treated as a default edge, not lowered as a literal condition.
-A guard MUST be evaluable by the DU; a guard that requires a judgment is a sign the branch
-belongs in a `SELECT` whose result the `BRANCH` tests.
+**Guards.** A guard is a condition over carry values. A guard whose text is one of the
+sentinels in Appendix A.3 means *unconditional* and MUST be treated as a default edge, not
+lowered as a literal condition. A guard MUST be evaluable by the DU; a guard that requires
+a judgment is a sign the branch belongs in a `SELECT` whose result the `BRANCH` tests.
+
+**The guard grammar.** A portable guard is one of these four forms and nothing else:
+
+```
+guard  :=  path                          plan_ok
+        |  "not" path                    not plan_ok
+        |  path op value                 severity >= 3     status == "ok"     kind != alpha
+        |  path "in" "{" value, ... "}"  kind in {merge, split}
+path   :=  carry | carry "." field       a carry, or a field of an object carry
+op     :=  ==  !=  <  <=  >  >=
+value  :=  a number | a quoted string | true | false | a bare word | path
+```
+
+A bare word on the right is an enum member when the carry's type declares it, another
+carry when one has that name, and otherwise a string. A quoted member name against an enum
+carry (`kind == 'merge'`) means the member. `x == true` and `x == false` test a boolean.
+
+There is no `and`, no `or`, no function call, no arithmetic, and the carry is on the left.
+A condition that needs any of those is computed by a DU instruction into a boolean carry,
+and the guard tests that carry. This is not a style rule: a backend may translate a guard
+instead of evaluating it, and a form outside the grammar has no agreed translation. A
+validator MUST reject a guard outside the grammar. A producer MUST NOT emit one.
 
 ### 5.4 The tool plane
 
@@ -1001,9 +1021,14 @@ For a Python tool body the mapping is a `dict`, the sequence a `list` and the st
 |---|---|
 | an **object** | a mapping from field name to value. A field the mapping omits takes the field's default (§5.1); a key that is not a declared field is ignored. |
 | an **enum** | the member's name as a string |
+| a **list of** an object or enum (`list[T]`, as a carry or as an object's field) | a sequence, each element as this table gives for `T`. An element that does not fit `T` becomes `T`'s default, so the list keeps its length. |
 
 A value the body received at this boundary and returns unchanged is also a valid result
 for that type.
+
+A tool with one write may also return `{carry_name: value}`. For a carry of a declared
+type that is the only wrapper a backend may open: any other mapping is the object itself,
+including an object that happens to have a single field.
 
 **Requirements.**
 
