@@ -14,7 +14,9 @@ lower it again.
 Why this instead of writing the framework code directly: in the emitted program a
 model only fills typed slots. Every transition between steps is a guard evaluated in
 code, every check is code, and a slot answer that does not match its type is retried
-and then fails loudly. The same AG-IR behaves the same on every target.
+and then fails loudly. The same AG-IR behaves the same on every target: a suite of
+programs is run on all four and must agree. Two things are outside it, so do not lean
+on them: a tool that raises, and an input the caller leaves out.
 
 `sigilc` makes no model call and opens no network connection. Run it as often as you
 like.
@@ -36,7 +38,8 @@ python out/<name>/agent.py "<task>" [--<input> <value> ...]
    diagnostic. If a diagnostic can only be satisfied by changing what the agent does,
    stop and ask the user.
 4. When it prints `gate: ok`, **lower** it: `sigilc lower <name>.agir --target <t> -o
-   <dir>`. This writes `<dir>/<name>/agent.py` and an `__init__.py`.
+   <dir>`. This writes `<dir>/<name>/agent.py` and an `__init__.py`. The three framework
+   targets all write that same path, so give each target its own `-o` directory.
 5. **Report** to the user: the path written, the target, any `(deviation)` lines
    (places where the target could not do exactly what the AG-IR says), and how to run
    it. Do not claim the agent works: `sigilc` proves the program is well formed, and
@@ -211,8 +214,10 @@ under `types:`, or `list[<that name>]`. Type every carry. When a model step writ
 tool then reads, the carry's type must match what the tool expects: an untyped carry
 across that boundary fails the gate (`G4`), because it would crash at run time.
 
-**A list of records** is an object with a list field. Tools receive it as a `dict`
-whose list holds one `dict` per record:
+**A list of records** that a model fills is an object with a list field, because a
+model step's `output` is a type name. Tools receive it as a `dict` whose list holds one
+`dict` per record. A list that only code produces can be a `list[Item]` carry directly.
+A field's type may be any type a carry can have, including an enum or another object.
 
 ```yaml
 types:
@@ -262,7 +267,9 @@ Name the input that says where to write `out_path`, or end it in `_out_path`
 and not every target will write to it.
 
 A tool should not raise for a failure it expects. Return a verdict (a `bool` and a
-message) and route on it.
+message) and route on it. What happens when a tool does raise is not the same on every
+target. The built-ins do not raise either: `read_file` on a missing file returns a
+string beginning `[read_file: no such file`, so check for it if the file may be absent.
 
 A typed value has one form at the tool boundary, the same on every target:
 

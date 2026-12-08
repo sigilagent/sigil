@@ -57,7 +57,7 @@ python out/<name>/agent.py "<task>" [--<input> <value> ...]
 | Command | What it does |
 |---|---|
 | `sigilc check <file.agir> [--target <t>]... [--name <n>] [--json]` | three passes, stopping at the first that fails: **structure** (an edge to a node that is not there, a read or write of an undeclared carry, a guard over one, a guard outside the [portable grammar](ais-spec.md#53-the-control-plane--edges), no `RETURN`), the **gate** (`COMPILE`, `G4`, `G2_OVERLOAD`: the same checks as `sigil gate`), then each **target** lowers the text and the program it emits must parse. No `--target` checks all four. |
-| `sigilc lower <file.agir> --target <t> [-o <dir>] [--name <n>]` | writes `<dir>/<name>/agent.py` and an `__init__.py` exporting the entry object; for `--target jac`, one executable file, `<dir>/<name>.jac` |
+| `sigilc lower <file.agir> --target <t> [-o <dir>] [--name <n>]` | writes `<dir>/<name>/agent.py` and an `__init__.py` exporting the entry object; for `--target jac`, one executable file, `<dir>/<name>.jac`. The three framework targets write the same path, so use one `-o` directory per target. |
 | `sigilc targets` | lists the targets |
 | `sigilc skill [-o <file>]` | prints the skill file for this version, or writes it |
 | `sigilc version` | |

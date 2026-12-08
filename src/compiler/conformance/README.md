@@ -110,6 +110,10 @@ Writing the first cases found these, all fixed in the change that added the suit
   once overwrote the file it had been given to read. The frameworks bind any
   path-shaped read. The cases name destinations `out_path` / `..._out_path`, which
   every backend accepts.
+- A `bool` carry handed a string. The frameworks read `"false"` as false; the Jac
+  backend's `bool("false")` is true. Tools should return real booleans.
+- An input the caller omits when there are several path inputs. The task-text fallback
+  (§7.3) is applied differently.
 - What a run prints as its report. The backends format it differently, so a caller
   that needs a value should have an `ACT` write it to a file.
 - Step budgets, rate limits, slot retries.
