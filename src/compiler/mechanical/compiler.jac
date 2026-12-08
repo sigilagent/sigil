@@ -25,8 +25,8 @@ import re;
 import from .toolib { builtin, builtin_names, builtin_catalogue }
 import from .envbind { extract_manifest, preflight_src, runpy_src, exec_subprocess_tools }
 import from .pyembed { embed_py_blocks }
-import from ...sigil_agir_yaml { load_agir }
-import from ...sigil_ais { PSEUDO_TOOLS }
+import from src.sigil_agir_yaml { load_agir }
+import from src.sigil_ais { PSEUDO_TOOLS }
 import glob as _glob;
 import textwrap;
 import traceback;
@@ -2104,6 +2104,22 @@ def _join_cond(lab: str, route_conds: dict[str, any], m2e: any, carries: any, ty
         if not alts { return ""; }
         return "not (" + _j(" or ", alts) + ")";
     }
+    if lab.startswith("__nth__:") {
+        # the i-th guarded edge of a BRANCH: its own guard, and none before it
+        rest = lab[len("__nth__:"):];
+        idx = int(rest.split(":", 1)[0]);
+        sibs = _list(route_conds.get(rest.split(":", 1)[1], []));
+        if idx >= len(sibs) { return ""; }
+        mine = str(_guard_to_cond(sibs[idx], m2e, carries, types));
+        if not mine { return ""; }
+        earlier: list = [];
+        for g2 in sibs[:idx] {
+            c2 = _guard_to_cond(g2, m2e, carries, types);
+            if c2 { earlier.append("(" + str(c2) + ")"); }
+        }
+        if not earlier { return mine; }
+        return "(" + mine + ") and not (" + _j(" or ", earlier) + ")";
+    }
     return str(_guard_to_cond(lab, m2e, carries, types));
 }
 
@@ -2228,6 +2244,66 @@ def _guard_expr(g: any, m2e: any, carries: any = None, types: any = None) -> str
         return neg + "self." + str(mb.group(2));
     }
     return "True";
+}
+
+# A LOOP's declared cap, under any of the names the readers accept (the same list
+# the agent-framework lowerings use), or 0 when it declares none.
+def _loop_cap(n: any) -> int {
+    if not isinstance(n, dict) { return 0; }
+    for k in ["cap", "max_iterations", "max_iters", "max_attempts", "bound", "limit"] {
+        v = n.get(k);
+        if (v is None) and isinstance(n.get("loop"), dict) { v = n["loop"].get(k); }
+        try {
+            if (v is not None) and (int(v) > 0) { return int(v); }
+        } except Exception { }
+    }
+    return 0;
+}
+
+# Where a LOOP goes when its cap is reached: its first out-edge that is not a back
+# edge. A back edge closes a cycle, found by DFS from the entry in program order, the
+# same definition the agent-framework lowerings use, so every backend advances to the
+# same instruction. Returns the target's archetype name, or "" when there is none.
+def _loop_advance(nid: any, out_edges: any, edges: any, nodes: any, nidx: any) -> str {
+    ids: list[str] = [str(x.get("id")) for x in _list(nodes) if isinstance(x, dict) and x.get("id")];
+    if not ids { return ""; }
+    outs: dict[str, list[str]] = {};
+    for e in _list(edges) {
+        if not isinstance(e, dict) { continue; }
+        f = str(e.get("from") or "");
+        t = str(e.get("to") or "");
+        if (f in ids) and (t in ids) and (str(e.get("modality") or "").lower() != "forbidden") {
+            outs.setdefault(f, []).append(t);
+        }
+    }
+    back: list[str] = [];
+    color: dict[str, int] = {};
+    stack: list[any] = [[ids[0], 0]];
+    color[ids[0]] = 1;
+    while stack {
+        top: any = stack[-1];
+        u = str(top[0]);
+        succ: list[str] = outs.get(u, []);
+        if int(top[1]) >= len(succ) {
+            color[u] = 2;
+            stack.pop();
+            continue;
+        }
+        v = succ[int(top[1])];
+        top[1] = int(top[1]) + 1;
+        if color.get(v) == 1 { back.append(u + "->" + v); }
+        elif v not in color {
+            color[v] = 1;
+            stack.append([v, 0]);
+        }
+    }
+    for e2 in _list(out_edges) {
+        t2 = str(e2.get("to") or "");
+        if ((str(nid) + "->" + t2) not in back) and nidx.get(e2.get("to")) {
+            return str(nidx.get(e2.get("to"))[0]);
+        }
+    }
+    return "";
 }
 
 # Emit OSP control flow for a node from its out-edges + guards. Guarded edges ->
@@ -2411,7 +2487,16 @@ def _emit_walker(ir: any) -> list[any] {
         _to = str(_je2.get("to"));
         if _gl and (_gl.lower() not in GUARD_SENTINELS) {
             _elabel[(_fr, _to)] = _gl;
-            if _ntype_of.get(_fr, "") == "BRANCH" { _route_conds.setdefault(_fr, []).append(_gl); }
+            if _ntype_of.get(_fr, "") == "BRANCH" {
+                # A BRANCH takes the FIRST guard that holds (§4.4.1), so its i-th edge
+                # is taken only when its guard holds and no earlier one does. Labelling
+                # the edge with the bare guard counted an arrival for EVERY guard that
+                # held: with overlapping guards (`n >= 10`, then `word == 'blue'`) the
+                # merge after the branch waited for arrivals that could not come, never
+                # ran, and the run ended INCOMPLETE.
+                _route_conds.setdefault(_fr, []).append(_gl);
+                _elabel[(_fr, _to)] = "__nth__:" + str(len(_route_conds[_fr]) - 1) + ":" + _fr;
+            }
         } elif _ntype_of.get(_fr, "") == "BRANCH" {
             _elabel[(_fr, _to)] = "__default__:" + _fr;
         } else { _elabel[(_fr, _to)] = ""; }
@@ -2937,7 +3022,22 @@ def _emit_walker(ir: any) -> list[any] {
         # guard-aware OSP flow: guarded edges -> conditional visits, total else, and
         # no unconditional self-loop.
         if not has_flow {
-            for fl in _emit_flow(out_edges, nid, nidx, member_to_enum, carries, types) { body.append(fl); }
+            flow_lines: list[any] = _emit_flow(out_edges, nid, nidx, member_to_enum, carries, types);
+            # A LOOP's cap (ais-spec §4.4.2): "control advances when the verdict passes
+            # or the cap is reached". Without this the back edge was taken for as long
+            # as the verdict failed, so a model that never repaired its answer spun the
+            # walker to the step budget (256 visits, each a model call) and the run
+            # ABORTED where the program said to stop after `cap` tries and go on.
+            lcap = _loop_cap(n) if str(ntype or "").upper() == "LOOP" else 0;
+            ladv = _loop_advance(nid, out_edges, edges, ir.get("nodes"), nidx) if lcap else "";
+            if lcap and ladv and (len(list(out_edges)) > 1) {
+                body.append(f"        if _sigil_loop_tick({_q(str(nid))}) >= {lcap} {{ visit [-->][?:{ladv}]; }}");
+                body.append("        else {");
+                for fl in flow_lines { body.append("    " + str(fl).replace("\n", "\n    ")); }
+                body.append("        }");
+            } else {
+                for fl in flow_lines { body.append(fl); }
+            }
         }
         for b2 in body { out.append(b2); }
         out.append("    }");
@@ -3311,6 +3411,13 @@ def _alias_when_guards(ir: any) -> None {
 
 def _transpile(ir_text: str, name: str, model_name: str = "") -> str {
     ir = _load_ir(ir_text);
+    # `types` and `tools` are optional sections, and most programs declare no types.
+    # Every emitter below indexes them, so an AG-IR that simply left `types:` out died
+    # here with "TypeError: 'NoneType' object is not iterable" and the gate reported a
+    # transpile failure for a well-formed document. Absent means empty.
+    for _sec in ["types", "tools", "knowledge"] {
+        if not isinstance(ir.get(_sec), (dict, list)) { ir[_sec] = {}; }
+    }
     _alias_when_guards(ir);
     _normalize_builtins(ir);            # builtin sig/body onto the shared IR, before node binding
     _widen_repair_reads(ir);

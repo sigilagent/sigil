@@ -130,6 +130,17 @@ jobs:
       # so they are named explicitly.
       - name: Run test suite
         run: jac test src/*.test.jac src/report_fix_tests.jac src/lowering_fix_tests.jac
+      # The mechanical compiler's own tests. They were never in this file, and
+      # compiler.test.jac had stopped importing (a relative import past the package
+      # root) without anyone seeing, so a change to the lowering it pins went through
+      # green. A separate process, like the AI-compiler suite below.
+      - name: Run mechanical-compiler test suite
+        run: jac test src/compiler/mechanical/*.test.jac
+      # The cross-backend conformance suite, this backend's half: every case in
+      # src/compiler/conformance/cases/ lowered to Jac and run with a scripted model.
+      # The `agent-framework targets` job runs the same cases on the other three.
+      - name: Run conformance suite (Jac backend)
+        run: jac test src/conformance_tests.jac
       # SEPARATE process on purpose: loading these annexes in the same jac test
       # invocation as another src module resets the by-llm slot's __globals__
       # (py3.14 lazy-annotation eval then dies with NameError on the slot's own
@@ -173,6 +184,11 @@ jobs:
 
       - name: Run the target tests
         run: pytest src/compiler/mechanical/targets_test.py -q
+
+      # Every case in src/compiler/conformance/cases/ on each of the three frameworks.
+      # The `jac test` job runs the same cases on the Jac backend.
+      - name: Run conformance suite (ADK, OpenAI Agents SDK, Agent Framework)
+        run: pytest src/compiler/mechanical/conformance_test.py -q
 
   # sigilc, the lean compiler, as the binary a release ships (tools/build-lean.sh).
   # Three things are checked that the test suite cannot see:
@@ -247,6 +263,26 @@ jobs:
             python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$RUNNER_TEMP/out/$t/ticket_triage/agent.py"
           done
 
+      # "sigilc opens no connection" is a claim in the security page; hold it to it.
+      # A first run in a home it has never seen may create a socket (its unpacker
+      # probes IPv6 on loopback) but must never connect or send. Every run after
+      # that must make no network system call at all.
+      - name: It makes no outbound connection, traced
+        run: |
+          command -v strace >/dev/null || sudo apt-get install -y -qq strace
+          export HOME="$RUNNER_TEMP/tracehome"; mkdir -p "$HOME"
+          ex=examples/ticket-triage/ticket-triage.agir
+          strace -f -qq -e trace=%network -o "$RUNNER_TEMP/first.trace" dist/lean/sigilc check "$ex" > /dev/null
+          if grep -E 'connect\(|sendto\(|sendmsg\(' "$RUNNER_TEMP/first.trace"; then
+            echo "::error::sigilc connected or sent on its first run"; exit 1
+          fi
+          for verb in "check $ex" "lower $ex --target adk -o $RUNNER_TEMP/traceout" "skill" "version"; do
+            strace -f -qq -e trace=%network -o "$RUNNER_TEMP/next.trace" dist/lean/sigilc $verb > /dev/null
+            if grep -vE '^[0-9]+ +(---|\+\+\+)' "$RUNNER_TEMP/next.trace" | grep -q .; then
+              echo "::error::sigilc $verb made a network system call:"; cat "$RUNNER_TEMP/next.trace"; exit 1
+            fi
+          done
+
       # The three ways a release hands sigilc to a user, each driven with the binary
       # just built in place of a download (no release exists for this commit).
       - name: install-sigilc.sh installs it and refuses a bad checksum
@@ -306,6 +342,71 @@ jobs:
           name: sigilc-linux-x86_64
           path: dist/lean/sigilc
           retention-days: 7
+
+  # sigilc on the other two platforms a release ships it for. jac does not
+  # cross-build, so the only way to know the binary builds and runs on Linux arm64 and
+  # on macOS is to build it there. The release workflow builds these same three, and
+  # before this job its macOS build had never run anywhere.
+  lean-platforms:
+    name: lean compiler binary (${{ matrix.os }}-${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, arch: aarch64, runner: ubuntu-24.04-arm }
+          - { os: macos, arch: aarch64, runner: macos-latest }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install native jac
+        run: |
+          JAC_VERSION="$(sed -n 's/^jac-version *= *"=*\([0-9][0-9.]*\)".*/\1/p' jac.toml | head -1)"
+          [ -n "$JAC_VERSION" ] || { echo "::error::jac.toml has no jac-version pin"; exit 1; }
+          for i in 1 2 3; do
+            curl -fsSL https://raw.githubusercontent.com/jaseci-labs/jaseci/main/scripts/install.sh \
+              | bash -s -- --version "$JAC_VERSION" && break
+            echo "install attempt $i failed; retrying in $((i*10))s..."
+            sleep $((i*10))
+          done
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build sigilc
+        run: |
+          tools/build-lean.sh -o dist/lean
+          ls -l dist/lean/sigilc
+
+      # In a home directory it has never seen, with jac taken off PATH: the binary
+      # must unpack and type-check with its own runtime.
+      - name: Run it without jac
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/freshhome"; mkdir -p "$HOME"
+          export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+          ex=examples/ticket-triage/ticket-triage.agir
+          dist/lean/sigilc version
+          dist/lean/sigilc check "$ex" | tee "$RUNNER_TEMP/check.txt"
+          grep -q '^gate: ok' "$RUNNER_TEMP/check.txt"
+          ! grep -q 'not type-checked' "$RUNNER_TEMP/check.txt"
+          for t in adk openai-agents maf jac; do
+            dist/lean/sigilc lower "$ex" --target "$t" -o "$RUNNER_TEMP/out/$t"
+          done
+          test -f "$RUNNER_TEMP/out/adk/ticket_triage/agent.py"
+          test -x "$RUNNER_TEMP/out/jac/ticket_triage.jac"
+          sed "s/to: classify, modality/to: nowhere_at_all, modality/" "$ex" > "$RUNNER_TEMP/bad.agir"
+          if dist/lean/sigilc check "$RUNNER_TEMP/bad.agir"; then
+            echo "::error::a broken AG-IR passed the check"; exit 1
+          fi
+          SIGILC_FROM="$PWD/dist/lean/sigilc" SIGILC_BIN_DIR="$RUNNER_TEMP/bin" bash install-sigilc.sh
 
   # What a user actually gets: install.sh, then the `sigil` launcher on PATH. The
   # job above drives src/main.jac directly, so it never touches the installer,

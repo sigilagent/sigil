@@ -1,0 +1,47 @@
+name: select_branch
+covers: [SELECT, BRANCH, GENERATE, RETURN]
+doc: A model picks an enum member; code routes on it. Only the chosen arm runs, and the arms merge (one arrives) before RETURN.
+observe: [lane, note]
+agir: |
+  types:
+    Lane: {kind: enum, members: [fast, slow, park]}
+  walker:
+    name: SelectBranch
+    carries:
+      task: {type: str, role: input}
+      lane: {type: Lane, produced_by: pick}
+      note: {type: str, produced_by: write_fast}
+  nodes:
+    - {id: pick, type: SELECT, reads: [task], writes: [lane], doc: "Pick the lane."}
+    - {id: route, type: BRANCH, reads: [lane]}
+    - {id: write_fast, type: GENERATE, reads: [task], writes: [note], doc: "Write the fast note."}
+    - {id: write_slow, type: GENERATE, reads: [task], writes: [note], doc: "Write the slow note."}
+    - {id: done, type: RETURN, reads: [note]}
+  edges:
+    - {from: pick, to: route}
+    - {from: route, to: write_fast, guard: "lane == 'fast'"}
+    - {from: route, to: write_slow, guard: "lane == 'slow'"}
+    - {from: route, to: done, guard: otherwise}
+    - {from: write_fast, to: done}
+    - {from: write_slow, to: done}
+runs:
+  - id: first_arm
+    calls:
+      - [pick, fast]
+      - [write_fast, "FAST NOTE"]
+    expect:
+      visits: {pick: 1, route: 1, write_fast: 1, done: 1}
+      snapshot: {lane: fast, note: "FAST NOTE"}
+  - id: second_arm
+    calls:
+      - [pick, slow]
+      - [write_slow, "SLOW NOTE"]
+    expect:
+      visits: {pick: 1, route: 1, write_slow: 1, done: 1}
+      snapshot: {lane: slow, note: "SLOW NOTE"}
+  - id: default_arm
+    calls:
+      - [pick, park]
+    expect:
+      visits: {pick: 1, route: 1, done: 1}
+      snapshot: {lane: park, note: ""}

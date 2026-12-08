@@ -1,0 +1,49 @@
+name: binding_content_first
+covers: [OBSERVE, COMPUTE, ACT]
+doc: How reads become arguments (ais-spec §7). A parameter binds by name. A content parameter and a path parameter bind by role, whatever their order in the signature (content first here). A path with no carry is read from the task - the input after a read verb, the output after a save verb.
+observe: [raw, tidy]
+agir: |
+  walker:
+    name: BindingContentFirst
+    carries:
+      task: {type: str, role: input}
+      raw: {type: str, produced_by: load}
+      tidy: {type: str, produced_by: clean}
+      saved: {type: str, produced_by: save}
+  nodes:
+    - {id: load, type: OBSERVE, tool: read_file, writes: [raw]}
+    - {id: clean, type: COMPUTE, tool: tidy_up, reads: [raw], writes: [tidy]}
+    - {id: save, type: ACT, surface: artifact, tool: save_it, reads: [tidy], writes: [saved]}
+    - {id: done, type: RETURN, reads: [tidy]}
+  edges:
+    - {from: load, to: clean}
+    - {from: clean, to: save}
+    - {from: save, to: done}
+  tools:
+    read_file:
+      surface: OBSERVE
+      serves: [load]
+    tidy_up:
+      sig: "(raw) -> str"
+      surface: OBSERVE
+      serves: [clean]
+      body: |
+        def tidy_up(raw):
+            return " ".join((raw or "").split())
+    save_it:
+      sig: "(content, path) -> str"
+      surface: ACT·artifact
+      serves: [save]
+      body: |
+        def save_it(content, path):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("saved:" + str(content))
+            return path
+runs:
+  - id: names_roles_and_the_task_fallback
+    task: "clean data.txt and save as out.txt"
+    files: {data.txt: "  some   spaced\n  text  \n"}
+    expect:
+      visits: {load: 1, clean: 1, save: 1, done: 1}
+      snapshot: {raw: "  some   spaced\n  text  \n", tidy: "some spaced text"}
+      files: {out.txt: "saved:some spaced text"}

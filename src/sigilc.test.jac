@@ -248,3 +248,31 @@ test "no command makes a model call" {
     }
     assert calls == [];
 }
+
+# A tool body is parsed and type-checked, never run. This one would leave a file behind
+# if sigilc imported it (the top-level line), evaluated its `def` (the default
+# argument) or called it.
+glob HOSTILE_TOOLS: str = '''tools:
+  boom:
+    sig: "(name) -> str"
+    surface: OBSERVE
+    body: |
+      open("MARKER.top", "w").write("x")
+      def boom(name, _d=open("MARKER.default", "w")):
+          open("MARKER.call", "w").write("x")
+          return name
+''';
+
+test "checking and lowering never execute the AG-IR" {
+    marker = os.path.join(tempfile.mkdtemp(prefix="sigilc_hostile_"), "ran");
+    path = _write(LEAN_GOOD + HOSTILE_TOOLS.replace("MARKER", marker), "hostile.agir");
+    (rc, out, err) = _run(["check", path]);
+    assert "boom" not in err, err;
+    for t in ["adk", "openai-agents", "maf", "jac"] {
+        (rc2, out2, err2) = _run(["lower", path, "--target", t, "-o", tempfile.mkdtemp(prefix="sigilc_out_")]);
+        assert rc2 == 0, out2 + err2;
+    }
+    for suffix in [".top", ".default", ".call"] {
+        assert not os.path.exists(marker + suffix), "sigilc executed a tool body (" + suffix + ")";
+    }
+}

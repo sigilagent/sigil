@@ -619,7 +619,8 @@ walker:
   most damaging naming error in the instruction set.
 
 **Initial value.** A carry that nothing has written yet, and an input carry the invocation
-does not supply, holds the default of its type: the empty string for `str`, `0` for `int`,
+does not supply (but see §7.3 and §7.5 for the two fallbacks to the task text), holds the
+default of its type: the empty string for `str`, `0` for `int`,
 `0.0` for `float`, `false` for `bool`, an empty list, an empty mapping, and null for `any`.
 An **enum** carry starts at its first declared member. An **object** carry starts with
 every field at its own default. A backend MUST use these values, so that a guard or a
