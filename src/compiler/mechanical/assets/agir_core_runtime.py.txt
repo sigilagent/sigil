@@ -225,7 +225,24 @@ def _write(st, nid, writes, result):
         _trace(f"    {w} = {_short(st[w])}")
 
 
-def sigil_compute(st, nid, expr, writes):
+def _outcome(st, nid, outcome, error):
+    """A `recover:` region's instruction (§10.6) reports how its attempt went into its
+    two outcome carries; the region's BRANCH routes on them. Without a region, a
+    failure is recorded as before (§10.1) and the report carries it."""
+    if outcome:
+        ok_c, err_c = outcome[0], (outcome[1] if len(outcome) > 1 else "")
+        st[ok_c] = not error
+        if err_c:
+            st[err_c] = error or ""
+        if error:
+            _trace(f"    !! {nid} failed (recovering): {error}")
+        return
+    if error:
+        st[ERR_KEY + nid] = error
+        _trace(f"    !! {nid} failed: {error}")
+
+
+def sigil_compute(st, nid, expr, writes, outcome=None):
     """A COMPUTE with an inline single-expression `body` (§4.3.3): evaluated over
     the carry file, assigned to writes[0]. `self.x = <expr>` and `x = <expr>` forms
     are accepted; the expression sees carries by name."""
@@ -238,9 +255,9 @@ def sigil_compute(st, nid, expr, writes):
     try:
         val = eval(compile(e, f"<{nid}>", "eval"), {"__builtins__": __builtins__}, _GuardNames(st))
     except Exception as ex:
-        st[ERR_KEY + nid] = f"{type(ex).__name__}: {str(ex)[:300]}"
-        _trace(f"    !! {nid} failed: {ex}")
+        _outcome(st, nid, outcome, f"{type(ex).__name__}: {str(ex)[:300]}")
         return
+    _outcome(st, nid, outcome, "")
     if target:
         _put(st, target, val)
         _trace(f"    {target} = {_short(st[target])}")
@@ -262,6 +279,101 @@ def sigil_act_write(st, nid, reads, writes):
     _trace(f"    wrote {src} -> {path}")
     if writes:
         _put(st, writes[0], os.path.abspath(path))
+
+
+# ------------------------------------------------------------- ESCALATE -----
+# A person, reached through one channel (§4.6). The program never invents an answer:
+# with no channel, or no reply in time, the answer carry keeps its value and the
+# status says why, and the program's own edges decide what happens next.
+#
+#   SIGIL_HUMAN (module attribute)   a callable(question, options, timeout) -> answer
+#                                    or None for no reply; set it to embed the program
+#   SIGIL_HUMAN_ANSWERS (env)        a JSON list consumed in order, null = no reply;
+#                                    scripted runs and tests
+#   SIGIL_HUMAN=stdin (env)          ask on the terminal, when there is one
+SIGIL_HUMAN = None
+ESCALATION_STATUS = ("pending", "answered", "timeout", "unavailable", "invalid")
+
+
+def _human_channel():
+    if callable(SIGIL_HUMAN):
+        return SIGIL_HUMAN
+    scripted = os.environ.get("SIGIL_HUMAN_ANSWERS")
+    if scripted is not None:
+        queue = globals().setdefault("_SIGIL_HUMAN_QUEUE", json.loads(scripted or "[]"))
+
+        def _scripted(question, options, timeout):
+            return queue.pop(0) if queue else None
+        return _scripted
+    if os.environ.get("SIGIL_HUMAN", "").strip().lower() == "stdin" and sys.stdin and sys.stdin.isatty():
+        def _stdin(question, options, timeout):
+            print("\n" + question, file=sys.stderr, flush=True)
+            try:
+                return input("> ").strip() or None
+            except EOFError:
+                return None
+        return _stdin
+    return None
+
+
+def _fit_answer(answer, options, t):
+    """The person's reply as the answer carry's type, or _NO_FIT."""
+    if answer is None:
+        return _NO_FIT
+    if str(t or "").strip().lower() == "bool":
+        a = str(answer).strip().lower()
+        if a in ("yes", "y", "true", "approve", "approved", "ok", "1"):
+            return True
+        if a in ("no", "n", "false", "reject", "rejected", "0"):
+            return False
+        return _NO_FIT
+    if options:
+        a = str(answer).strip()
+        for m in options:
+            if a.lower() == str(m).lower():
+                return str(m)
+        return _NO_FIT
+    a = str(answer)
+    return a if a.strip() else _NO_FIT
+
+
+def sigil_escalate(st, nid, doc, reads, answer, status, options=None, timeout=None):
+    """ESCALATE (§4.6): put the question to a person and record what became of it.
+    `status` is answered, timeout (the channel gave no reply), unavailable (there is
+    no channel) or invalid (the reply is not one of the allowed answers). Only an
+    answered reply is written to the answer carry."""
+    parts = [str(doc or "").strip()]
+    shown = [r for r in (reads or []) if r and r != "task"]
+    if shown:
+        parts.append("\n\n".join(_render_operand(st, r) for r in shown))
+    if options:
+        parts.append("Answer with one of: " + ", ".join(str(o) for o in options))
+    question = "\n\n".join(p for p in parts if p)
+    channel = _human_channel()
+    if channel is None:
+        st[status] = "unavailable"
+        _trace(f"    ? {nid}: no person to ask (set SIGIL_HUMAN) -> unavailable")
+        return
+    try:
+        reply = channel(question, list(options) if options else None, timeout)
+    except Exception as e:
+        st[status] = "unavailable"
+        _trace(f"    ? {nid}: the channel failed ({type(e).__name__}: {e}) -> unavailable")
+        return
+    if reply is None:
+        st[status] = "timeout"
+        _trace(f"    ? {nid}: no reply -> timeout")
+        return
+    t = SIGIL_CARRIES.get(answer, {}).get("type")
+    fitted = _fit_answer(reply, options, t)
+    if fitted is _NO_FIT:
+        st[status] = "invalid"
+        _trace(f"    ? {nid}: reply {_short(reply)} is not an allowed answer -> invalid")
+        return
+    if answer:
+        _put(st, answer, fitted)
+    st[status] = "answered"
+    _trace(f"    ? {nid}: answered {_short(fitted)}")
 
 
 # --------------------------------------------------------------- budgets -----
@@ -393,11 +505,12 @@ def _bind(st, fn, reads, surface, task):
     return kw
 
 
-def sigil_call_tool(st, nid, fn, reads, writes, surface):
+def sigil_call_tool(st, nid, fn, reads, writes, surface, outcome=None):
     """Run a DU instruction's tool. A failing tool is a RESULT, not a crash
     (§10.1): the error is recorded on the carry file (and in the report) and the
     run continues, so a BRANCH/LOOP downstream can see it — but it is never
-    silent: it is traced and reported."""
+    silent: it is traced and reported. Inside a `recover:` region (`outcome` names
+    its ok/error carries) the failure goes to those carries instead (§10.6)."""
     kw = _bind(st, fn, reads, surface, st.get("task", ""))
     _trace(f"    {fn.__name__}({', '.join(k + '=' + _short(v, 40) for k, v in kw.items())})")
     try:
@@ -405,10 +518,9 @@ def sigil_call_tool(st, nid, fn, reads, writes, surface):
     except SigilFault:
         raise          # a specified fault (a hollow tool, §9.3) aborts the run (§10.1)
     except Exception as e:
-        msg = f"{type(e).__name__}: {str(e)[:300]}"
-        st[ERR_KEY + nid] = msg
-        _trace(f"    !! {nid} failed: {msg}")
+        _outcome(st, nid, outcome, f"{type(e).__name__}: {str(e)[:300]}")
         return
+    _outcome(st, nid, outcome, "")
     _write(st, nid, writes, result)
 
 
@@ -500,7 +612,7 @@ def _guard_holds(st, guard):
         return False
 
 
-def sigil_decide(st, nid, routes, loop_cap=0, advance=None, visits=0):
+def sigil_decide(st, nid, routes, loop_cap=0, advance=None, visits=0, recovering=None):
     """Transition (§2.3 step 5, §4.4.1). `routes` is [(label, guard|None), ...] in
     edge order. Returns the label taken (a list when several default edges fire).
     First guarded edge that holds; else the default(s); a lone guarded edge with no
@@ -521,6 +633,12 @@ def sigil_decide(st, nid, routes, loop_cap=0, advance=None, visits=0):
         return defaults if len(defaults) > 1 else defaults[0]
     if len(guarded) == 1:
         return guarded[0][0]
+    if recovering:
+        # the check of a recovery region (§10.6): no success, no attempt left, no
+        # escalation left that could still say retry
+        base, err_c = recovering[0], (recovering[1] if len(recovering) > 1 else "")
+        raise SigilFault(f"unrecovered failure: '{base}' failed and its recovery is exhausted"
+                         + (f": {_short(st.get(err_c), 300)}" if err_c and st.get(err_c) else ""))
     raise SigilFault(f"route dead-end at '{nid}': no guard held among "
                      f"{[g for _, g in guarded]} and no default edge")
 

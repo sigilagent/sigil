@@ -13,6 +13,7 @@ src/compiler/ai/spec_loop.jac
 src/compiler/ai/workflow.jac
 src/compiler/check.jac
 src/compiler/mechanical/adk_lower.py
+src/compiler/mechanical/agir_expand.py
 src/compiler/mechanical/agir_lower.py
 src/compiler/mechanical/assets/adk_runtime.py.txt
 src/compiler/mechanical/assets/agir_core_runtime.py.txt

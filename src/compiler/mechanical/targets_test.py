@@ -768,3 +768,47 @@ def test_rate_limit_backs_off_without_spending_attempts(h, tmp_path, monkeypatch
     models = h.script(mod, {"classify": [limited, {"op": "split"}]})
     report, _ = h.run(mod, "split it")
     assert report["result"] == "split"
+
+
+# ---------------------------------------------------------- ESCALATE / recover ----
+RECOVER_IR = """
+walker:
+  carries:
+    task: {type: str, role: input}
+    path: {type: str, role: input}
+    text: {type: str, produced_by: rd}
+nodes:
+  - id: rd
+    type: OBSERVE
+    tool: rt
+    reads: [path]
+    writes: [text]
+    recover: {attempts: 1, repair: {doc: "fix the path"}, escalate: {doc: "reading failed"}}
+  - {id: done, type: RETURN, reads: [text]}
+edges:
+  - {from: rd, to: done}
+tools:
+  rt: {sig: "(path) -> str", surface: OBSERVE, serves: [rd], body: "def rt(path):\\n    return open(path).read()\\n"}
+"""
+
+
+def test_recover_expansion_leaves_the_document_alone_and_is_idempotent():
+    import copy
+    import agir_expand
+    ir = agir_lower.parse_agir_file(RECOVER_IR)
+    before = copy.deepcopy(ir)
+    for t in agir_lower.TARGETS:
+        agir_lower.lower_to(t, ir, "rec")
+    assert ir == before, "lowering changed the caller's document"
+    once = agir_expand.expanded(ir)
+    twice = agir_expand.expanded(once)
+    assert once == twice
+    ids = [n["id"] for n in once["nodes"]]
+    assert ids[:5] == ["rd", "rd__check", "rd__repair", "rd__count", "rd__escalate"], ids
+    assert "recover" not in once["nodes"][0]
+    assert agir_expand.problems(ir) == []
+
+
+def test_recover_cycles_are_not_reported_as_uncapped(h, tmp_path):
+    _mod, res = lower(h, RECOVER_IR, tmp_path)
+    assert not [d for d in res["deviations"] if "carry no LOOP cap" in d], res["deviations"]

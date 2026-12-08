@@ -1,0 +1,54 @@
+name: recover_escalate
+covers: [ACT, ESCALATE, BRANCH]
+doc: A failed step with no automatic repair goes to a person (ais-spec §4.6, §10.6). Retry runs the same step again; abort, no reply, or no person at all ends the run in a fault, never in a report that looks like success.
+observe: [receipt, submit__ok, submit__decision, submit__escalate__status]
+agir: |
+  walker:
+    name: RecoverEscalate
+    carries:
+      task: {type: str, role: input}
+      receipt: {type: str, produced_by: submit}
+  nodes:
+    - id: submit
+      type: ACT
+      tool: submit_once
+      reads: [task]
+      writes: [receipt]
+      recover:
+        attempts: 0
+        escalate:
+          doc: "Submitting the order failed."
+    - {id: done, type: RETURN, reads: [receipt]}
+  edges:
+    - {from: submit, to: done}
+  tools:
+    submit_once:
+      sig: "(task) -> str"
+      surface: ACT
+      serves: [submit]
+      body: |
+        def submit_once(task):
+            import os
+            n = int(open("tries.txt").read()) + 1 if os.path.exists("tries.txt") else 1
+            open("tries.txt", "w").write(str(n))
+            if n == 1:
+                raise ConnectionError("gateway unreachable")
+            return "receipt-" + str(n)
+runs:
+  - id: person_says_retry
+    human: [retry]
+    expect:
+      visits: {submit: 2, submit__check: 2, submit__escalate: 1, done: 1}
+      snapshot: {receipt: "receipt-2", submit__ok: true, submit__decision: retry, submit__escalate__status: answered}
+      files: {tries.txt: "2"}
+  - id: person_says_abort
+    human: [abort]
+    expect:
+      fault: true
+  - id: no_reply
+    human: [null]
+    expect:
+      fault: true
+  - id: nobody_to_ask
+    expect:
+      fault: true

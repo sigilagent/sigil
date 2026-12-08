@@ -412,6 +412,95 @@ def _ask_user(question=None):
     _tui_sub("✗", "\033[31m", "no answer within HIL_TIMEOUT")
     return "[human did not answer in time]"
 
+# ---- ESCALATE (ais-spec §4.6): a question to a person, with an outcome ----
+# Unlike _ask_user above, this never turns "nobody answered" into text the program
+# could mistake for an answer: it returns {status, answer}, and only an answered,
+# allowed reply is ever written to the answer carry. Channels, first match wins:
+#   SIGIL_HUMAN_ANSWERS   a JSON list consumed in order, null = no reply (scripted runs)
+#   HIL_QA_FILE           the file-based Q&A channel `sigil chat` and approvals attach
+#   SIGIL_HUMAN=stdin     the terminal, when there is one
+_SIGIL_HUMAN_QUEUE = None
+
+def _sigil_fit_answer(answer, options, atype):
+    if answer is None:
+        return None
+    if str(atype or "").strip().lower() == "bool":
+        a = str(answer).strip().lower()
+        if a in ("yes", "y", "true", "approve", "approved", "ok", "1"):
+            return True
+        if a in ("no", "n", "false", "reject", "rejected", "0"):
+            return False
+        return None
+    if options:
+        a = str(answer).strip()
+        for m in options:
+            if a.lower() == str(m).lower():
+                return str(m)
+        return None
+    a = str(answer)
+    return a if a.strip() else None
+
+def _sigil_ask_file(question, timeout):
+    import os, time, json
+    qf = os.environ.get("HIL_QA_FILE", "")
+    af = qf + ".answers"
+    n = 0
+    try:
+        n = sum(1 for _ in open(qf))
+    except Exception:
+        pass
+    with open(qf, "a") as f:
+        f.write(json.dumps({"i": n, "q": str(question)}) + "\n")
+    wait = float(timeout) if timeout is not None else float(os.environ.get("HIL_TIMEOUT", "600") or 600)
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        try:
+            for line in open(af):
+                rec = json.loads(line)
+                if rec.get("i") == n:
+                    return str(rec.get("a", ""))
+        except Exception:
+            pass
+        time.sleep(1)
+    return None
+
+def _sigil_escalate(nid, doc, operands, options, timeout, atype):
+    import os, sys, json
+    global _SIGIL_HUMAN_QUEUE
+    parts = [str(doc or "").strip()]
+    for name, val in (operands or []):
+        if str(name) == "task":
+            continue
+        parts.append("<operand name=\"%s\">\n%s\n</operand>" % (name, val if isinstance(val, str) else json.dumps(_sigil_abi_out(val), default=str)))
+    if options:
+        parts.append("Answer with one of: " + ", ".join(str(o) for o in options))
+    question = "\n\n".join(p for p in parts if p)
+    try:
+        if os.environ.get("SIGIL_HUMAN_ANSWERS") is not None:
+            if _SIGIL_HUMAN_QUEUE is None:
+                _SIGIL_HUMAN_QUEUE = list(json.loads(os.environ.get("SIGIL_HUMAN_ANSWERS") or "[]"))
+            reply = _SIGIL_HUMAN_QUEUE.pop(0) if _SIGIL_HUMAN_QUEUE else None
+        elif os.environ.get("HIL_QA_FILE", ""):
+            _tui_sub("?", _C, _fmt_val(question, 88))
+            reply = _sigil_ask_file(question, timeout)
+        elif os.environ.get("SIGIL_HUMAN", "").strip().lower() == "stdin" and sys.stdin and sys.stdin.isatty():
+            sys.stdout.write("\n  ? " + question + "\n")
+            sys.stdout.flush()
+            try:
+                reply = input("  \u203a ").strip() or None
+            except (EOFError, KeyboardInterrupt):
+                reply = None
+        else:
+            return {"status": "unavailable", "answer": None}
+    except Exception:
+        return {"status": "unavailable", "answer": None}
+    if reply is None:
+        return {"status": "timeout", "answer": None}
+    fitted = _sigil_fit_answer(reply, options, atype)
+    if fitted is None:
+        return {"status": "invalid", "answer": None}
+    return {"status": "answered", "answer": fitted}
+
 # ---- edit-mode revision (MUTATE lowering): apply SEARCH/REPLACE blocks ----
 # A MUTATE step revises a document it already holds. Asking the model for the
 # whole revised document makes its output scale with the FILE, not the change —

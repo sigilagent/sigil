@@ -34,6 +34,12 @@ import re
 import textwrap
 from typing import Any
 
+try:
+    from .agir_expand import expanded as _expanded, recover_back_edges as _recover_back_edges, status_carry as _status_carry
+except ImportError:          # standalone (`python -I agir_lower.py` included): import the sibling
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from agir_expand import expanded as _expanded, recover_back_edges as _recover_back_edges, status_carry as _status_carry
+
 SEM_OPS = ("SELECT", "EXTRACT", "MUTATE", "GENERATE", "DELEGATE")
 DU_TOOL_OPS = ("OBSERVE", "ACT", "COMPUTE", "LOOP", "BRANCH")
 SENTINELS = ("", "otherwise", "default", "else", "always", "true", "_")
@@ -115,7 +121,9 @@ class AgirLowering:
     EXPORTS: list = []
 
     def __init__(self, ir: dict, name: str = ""):
-        self.ir = ir if isinstance(ir, dict) else {}
+        # ESCALATE's status carry and every `recover:` region are rewrites into ordinary
+        # instructions (agir_expand.py); lower the expanded copy, leave the caller's alone
+        self.ir = _expanded(ir) if isinstance(ir, dict) else {}
         fm = _dict(self.ir.get("_frontmatter"))
         self.skill = str(fm.get("name") or self.ir.get("name") or name or "agent")
         self.description = str(fm.get("description") or self.ir.get("description") or "")
@@ -519,7 +527,8 @@ class AgirLowering:
         tool = self._node_tool(n)
         p: dict = {"id": nid, "op": op, "fn": "n_" + _ident(nid), "reads": reads, "writes": writes,
                    "unit": "model" if op in SEM_OPS else "code", "code": [], "routes": None,
-                   "cap": 0, "advance": None, "doc": str(n.get("doc") or "").strip().splitlines()[:1]}
+                   "cap": 0, "advance": None, "doc": str(n.get("doc") or "").strip().splitlines()[:1],
+                   "generated": str(n.get("_generated") or "")}
         if op in SEM_OPS or (op in ("OBSERVE", "COMPUTE") and not tool and not n.get("body")):
             if op not in SEM_OPS:
                 self.deviations.append(f"{op} '{nid}' has no tool or body (hollow, §9.3); re-owned to an EXTRACT slot")
@@ -564,11 +573,15 @@ class AgirLowering:
         else:
             p["kind"] = "code"
             code = p["code"]
+            # a `recover:` region's instruction reports its outcome into two carries
+            # (§10.6) instead of recording an error: the region routes on it
+            outc = (f", outcome={[str(n['outcome']), str(n.get('outcome_error') or '')]!r}"
+                    if n.get("outcome") else "")
             if op == "CALL":
                 proc = str(n.get("procedure") or tool or "").strip()
                 if proc and proc in self.tools:
                     surf = str(self.tools[proc].get("surface") or "")
-                    code.append(f"sigil_call_tool(st, {nid!r}, {_ident(proc)}, {reads!r}, {writes!r}, {surf!r})")
+                    code.append(f"sigil_call_tool(st, {nid!r}, {_ident(proc)}, {reads!r}, {writes!r}, {surf!r}{outc})")
                 else:
                     self.deviations.append(
                         f"CALL '{nid}' names '{proc}', which is not a tool of this module; it yields an error value (§4.4.3)")
@@ -576,11 +589,14 @@ class AgirLowering:
                         code.append(f"_put(st, {writes[0]!r}, {('[CALL ' + nid + ': procedure ' + repr(proc) + ' is not available in this module]')!r})")
             elif op == "PARALLEL":
                 code.append("pass  # structural fan-out: the out-edges run concurrently and rejoin at the join")
+            elif op == "ESCALATE":
+                p["unit"] = "human"
+                code.append(self._escalate_call(n, reads, writes))
             elif tool:
                 surf = str(self.tools[tool].get("surface") or op)
-                code.append(f"sigil_call_tool(st, {nid!r}, {_ident(tool)}, {reads!r}, {writes!r}, {surf!r})")
+                code.append(f"sigil_call_tool(st, {nid!r}, {_ident(tool)}, {reads!r}, {writes!r}, {surf!r}{outc})")
             elif n.get("body") and op in ("COMPUTE", "BRANCH", "LOOP"):
-                code.append(f"sigil_compute(st, {nid!r}, {textwrap.dedent(str(n['body'])).strip()!r}, {writes!r})")
+                code.append(f"sigil_compute(st, {nid!r}, {textwrap.dedent(str(n['body'])).strip()!r}, {writes!r}{outc})")
             elif op == "ACT":
                 self.deviations.append(
                     f"ACT '{nid}' has no tool; it writes its first text operand to the task's output path (§4.3.2)")
@@ -599,10 +615,34 @@ class AgirLowering:
         p["headline"] = p["op"] + " · " + p["unit"] + (" — " + p["doc"][0][:140] if p["doc"] else "")
         return p
 
+    def _escalate_call(self, n: dict, reads: list[str], writes: list[str]) -> str:
+        """ESCALATE (§4.6): ask a person, write the answer and `<id>__status`."""
+        nid = str(n["id"])
+        ans = writes[0] if writes else ""
+        t = str(self.carries.get(ans, {}).get("type") or "str").strip()
+        td = _dict(self.types.get(t))
+        options = [str(m) for m in _list(td.get("members"))] if td.get("kind") == "enum" else (
+            ["yes", "no"] if t.lower() == "bool" else None)
+        try:
+            timeout = float(n["timeout"]) if n.get("timeout") is not None else None
+        except (TypeError, ValueError):
+            timeout = None
+            self.deviations.append(f"ESCALATE '{nid}' has a timeout that is not a number; it waits without one")
+        doc = str(n.get("doc") or "").strip()
+        return (f"sigil_escalate(st, {nid!r}, {doc!r}, {reads!r}, {ans!r}, {_status_carry(nid)!r}, "
+                f"{options!r}, {timeout!r})")
+
     def route_call(self, p: dict, st: str = "st") -> str:
         """The sigil_decide(...) expression for a routing node."""
+        rec = ""
+        if str(p.get("generated") or "").startswith("recover:"):
+            # a recovery region's check: a dead-end there is an unrecovered failure (§10.6)
+            base = str(p["generated"])[len("recover:"):]
+            if p["id"] == base + "__check":
+                n = self.nidx.get(base) or {}
+                rec = f", recovering={[base, str(n.get('outcome_error') or '')]!r}"
         return (f"sigil_decide({st}, {p['id']!r}, {p['routes']!r}, loop_cap={p['cap']}, "
-                f"advance={p['advance']!r}, visits=_v)")
+                f"advance={p['advance']!r}, visits=_v{rec})")
 
     def _label(self, src: str, dst: str) -> str:
         return f"{src}->{dst}"
@@ -624,7 +664,9 @@ class AgirLowering:
                 self.deviations.append(f"instruction '{n['id']}' is unreachable from the entry; not lowered")
                 continue
             self.plans.append(self.plan_node(n, self.back))
-        cyc = [f"{a}->{b}" for a, b in sorted(self.back)]
+        # a recovery region's retry edges are bounded by its attempt counter and its one
+        # escalation (agir_expand.py), not by a LOOP cap
+        cyc = [f"{a}->{b}" for a, b in sorted(self.back - _recover_back_edges(self.ir))]
         if cyc and not any(self._ntype(n) == "LOOP" and self._loop_cap(n) for n in self.nodes):
             self.deviations.append(
                 f"cycle(s) {', '.join(cyc)} carry no LOOP cap; bounded only by the step budget (SIGIL_STEP_BUDGET)")
