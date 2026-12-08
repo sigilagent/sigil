@@ -1389,27 +1389,91 @@ def _cap_in(v, n=60000):
 # (or medium/high) -> reasoning_effort; SIGIL_THINK=false -> think=False.
 # Only reasoning-model families are touched; litellm drops unknown params for
 # the rest (drop_params is on in byLLM's config).
+#
+# OpenAI reasoning models (gpt-5*, o1/o3/o4) differ in two ways the ollama
+# families do not: "think off" is reasoning_effort ("none" on gpt-5.1+, which
+# rejects "minimal"; "minimal" on gpt-5/-mini/-nano; "low" on o-series), never
+# think=False; and their hidden reasoning tokens are charged against max_tokens.
+# The lowering emits tight per-slot caps (96 for an enum pick, 600 for an input
+# extraction) sized for the ANSWER; gpt-5.5 at its default effort spent the whole
+# cap reasoning and every such slot died with OutputTruncatedError (jac arm,
+# weighted-gdp-calc / citation-check). So while reasoning is ON for a reasoning
+# family, a cap below SIGIL_REASONING_MIN_TOKENS (default 8192; 0 disables) is
+# raised to it. With reasoning OFF the compiled cap stands. The floor is a
+# hardening switch (on by default; SIGIL_REASONING_FLOOR=0 turns it off), so the
+# hook is installed even with no SIGIL_THINK in the env.
+_THINK_FAM = ("glm", "deepseek", "qwen3", "qwq", "gpt-oss", "magistral")
+_OPENAI_REASONING = ("gpt-5", "o1", "o3", "o4")
+
+def _think_family(model):
+    # "openai" | "think" | "" — prefix match on the bare model name, so "o3" does
+    # not hit an unrelated name that merely contains it
+    m = str(model or "").lower()
+    base = m.rsplit("/", 1)[-1]
+    if base.startswith(_OPENAI_REASONING) and not base.startswith("gpt-5-chat"):
+        return "openai"
+    if any(f in m for f in _THINK_FAM):
+        return "think"
+    return ""
+
+def _openai_off_effort(model):
+    import re as _re
+    base = str(model or "").lower().rsplit("/", 1)[-1]
+    if _re.match(r"gpt-5\.\d", base):
+        return "none"
+    if base.startswith("gpt-5"):
+        return "minimal"
+    return "low"
+
+def _think_kwargs(kw, mode):
+    # pure: returns kw with the effort knob + token floor applied (tested directly)
+    import os
+    fam = _think_family(kw.get("model", ""))
+    if not fam:
+        return kw
+    off = mode in ("false", "no", "none")
+    if mode and "think" not in kw and "reasoning_effort" not in kw:
+        if fam == "openai":
+            kw["reasoning_effort"] = _openai_off_effort(kw.get("model")) if off else mode
+        elif off:
+            kw["think"] = False
+        else:
+            kw["reasoning_effort"] = mode
+    reasoning_on = not (kw.get("think") is False or str(kw.get("reasoning_effort", "")).lower() == "none")
+    if not _sigil_on("REASONING_FLOOR"):
+        return kw
+    try:
+        floor = int(os.environ.get("SIGIL_REASONING_MIN_TOKENS", "8192") or 0)
+    except Exception:
+        floor = 8192
+    if reasoning_on and floor > 0:
+        for k in ("max_tokens", "max_completion_tokens"):
+            v = kw.get(k)
+            if isinstance(v, int) and 0 < v < floor:
+                kw[k] = floor
+    return kw
+
 def _install_think_hook():
     import os
     mode = os.environ.get("SIGIL_THINK", "").strip().lower()
     if mode in ("", "off", "default"):
+        mode = ""
+    # the effort knob is opt-in (SIGIL_THINK); the token floor is a hardening
+    # switch, on by default, SIGIL_REASONING_FLOOR=0 turns it off. With both off,
+    # litellm is not patched at all.
+    if not mode and not _sigil_on("REASONING_FLOOR"):
         return ""
     try:
         import litellm
     except Exception:
         return ""
-    fam = ("glm", "deepseek", "qwen3", "qwq", "gpt-oss", "magistral")
+    if getattr(litellm, "_sigil_think_hooked", False):
+        return mode
     def _inject(kw):
-        mode = os.environ.get("SIGIL_THINK", "").strip().lower()
-        if not mode:
-            return kw
-        m = str(kw.get("model", "")).lower()
-        if any(f in m for f in fam) and "think" not in kw and "reasoning_effort" not in kw:
-            if mode in ("false", "no", "none"):
-                kw["think"] = False
-            else:
-                kw["reasoning_effort"] = mode
-        return kw
+        m = os.environ.get("SIGIL_THINK", "").strip().lower()
+        if m in ("off", "default"):
+            m = ""
+        return _think_kwargs(kw, m)
     try:
         _oc = litellm.completion
         def _c(*a, **kw):
@@ -1419,6 +1483,7 @@ def _install_think_hook():
         async def _ac(*a, **kw):
             return await _oa(*a, **_inject(kw))
         litellm.acompletion = _ac
+        litellm._sigil_think_hooked = True
     except Exception:
         return ""
     return mode
@@ -1794,6 +1859,33 @@ def _sigil_loop_tick(nid):
     n = int(_LOOP_VISITS.get(nid, 0)) + 1
     _LOOP_VISITS[nid] = n
     return n
+
+def _run_reset():
+    # FIRST statement of run(): under `--mcp` this module stays loaded across
+    # tools/call, so every piece of RUN-scoped state must start over or the Nth
+    # call inherits call N-1's. Caught live (radar-vital-signs, jac arm): the
+    # step budget counted visits across calls, and the agent's 3rd call aborted
+    # "step budget exhausted: 257 node visits" before its first node did work.
+    # Process-scoped caches (_PIP_LOG, _SKILL_TOOL_CACHE) are deliberately kept.
+    import os
+    g = globals()
+    g["_NVISITS"] = 0
+    _TUI.update({"last": None, "t0": None, "start": None})
+    _INPUT_PATHS.clear()
+    _DEST_PATHS.clear()
+    _WRITTEN_PATHS.clear()
+    _TASK_TEXT["t"] = ""
+    _JOIN_ARRIVALS.clear()
+    _LOOP_VISITS.clear()
+    # a run that raised between _nothink_push and _nothink_pop left SIGIL_THINK
+    # forced to "false": restore the value from before the first unmatched push
+    if _NOTHINK_STACK:
+        prev = _NOTHINK_STACK[0]
+        del _NOTHINK_STACK[:]
+        if prev is None:
+            os.environ.pop("SIGIL_THINK", None)
+        else:
+            os.environ["SIGIL_THINK"] = prev
 
 def _join_arrive(nid, indeg):
     # A DAG join (several mandatory in-edges, no route/loop) executes ONCE, on its

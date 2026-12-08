@@ -1223,15 +1223,27 @@ def _looks_shell(body: str) -> bool {
 # nests it and never calls it, so the tool silently returns None. `jac check`
 # still passes (a nested def is valid Python), so COMPILE cannot catch it. Normalize
 # the second shape by appending an explicit delegating call: the wrapper's params
-# are forwarded to the inner def by NAME, anything unmatched passes None (same
-# contract as the wrapper's own `=None` defaults).
+# are forwarded to the inner def by NAME (as keywords). An inner param the wrapper
+# does not have is OMITTED when the def gives it a default, so that default holds;
+# only a required one passes None (same contract as the wrapper's `=None` defaults).
+# Passing None positionally for a DEFAULTED param overrode the default: xlsx's
+# `recalc_workbook(xlsx_file, timeout=30)` was called as (xlsx_file, None), soffice
+# ran as `timeout None soffice ...`, exited 125 in 0.1s, the body reported "macro
+# not configured", and the fix loop around it spun until the harness killed it
+# (weighted-gdp-calc, jac arm: 45 rounds, 15 min, no deliverable).
 def _delegating_call(body: str, params: list[any]) -> str {
     import ast;
     try { tree = ast.parse(textwrap.dedent(body)); } except Exception { return ""; }
     cands: list[any] = [];
     for st in tree.body {
         if isinstance(st, ast.FunctionDef) or isinstance(st, ast.AsyncFunctionDef) {
-            cands.append([str(st.name), [str(a.arg) for a in st.args.args]]);
+            _aa = st.args;
+            _pos = [str(a.arg) for a in _aa.args];
+            # the LAST len(defaults) positional params carry defaults
+            _ndef = len(_aa.defaults);
+            _req = _pos[:len(_pos) - _ndef] if _ndef else _pos;
+            _kwreq = [str(a.arg) for (a, d) in zip(_aa.kwonlyargs, _aa.kw_defaults) if d is None];
+            cands.append([str(st.name), _pos, _req, [str(a.arg) for a in _aa.posonlyargs], [str(a.arg) for a in _aa.kwonlyargs], _kwreq]);
         } elif isinstance(st, ast.Return) {
             return "";                      # body already returns at top level
         } elif isinstance(st, ast.Import) or isinstance(st, ast.ImportFrom) or isinstance(st, ast.Expr) {
@@ -1252,11 +1264,22 @@ def _delegating_call(body: str, params: list[any]) -> str {
     }
     fname = str(pick[0]);
     inner: list[any] = pick[1];
+    req: list[any] = pick[2];
+    posonly: list[any] = pick[3];
+    kwonly: list[any] = pick[4];
+    kwreq: list[any] = pick[5];
     avail: list[any] = [_safe(str(p)) for p in params];
     args_out: list = [];
-    for nm in inner {
+    for nm in posonly {
+        # positional-only: cannot be named, so keep the positional slot
         s = _safe(str(nm));
         args_out.append(s if s in avail else "None");
+    }
+    for nm in list(inner[len(posonly):]) + list(kwonly) {
+        s = _safe(str(nm));
+        if s in avail { args_out.append(str(nm) + "=" + s); }
+        elif (nm in req) or (nm in kwreq) { args_out.append(str(nm) + "=None"); }
+        # else: defaulted and not supplied -> omitted, the def's default holds
     }
     return "    return " + fname + "(" + _j(", ", args_out) + ")";
 }
@@ -3222,7 +3245,11 @@ def _emit_run(ir: any, walker_name: any, env: bool = False) -> str {
     types = ir.get("types");
     edges = _list(ir.get("edges"));
     nodes = _list(ir.get("nodes"));
-    out: list[any] = ["def run(task: str, model: Model, skill: str, params: dict[str, any] = {}) -> str {", "    llm = model;", ""];
+    # _run_reset() FIRST: under `--mcp` the program is one long-lived process and
+    # run() is called once per tools/call; every run-scoped runtime global (step
+    # budget, input/dest/written path registries, task text, join arrivals) must
+    # start over here, BEFORE the input registry below records this call's paths.
+    out: list[any] = ["def run(task: str, model: Model, skill: str, params: dict[str, any] = {}) -> str {", "    _run_reset();", "    llm = model;", ""];
     if env {
         # environment binding (SkillRT AOT pass 2): probe the manifest BEFORE
         # the walker runs — a missing dep fails loud here, not mid-graph
