@@ -17,6 +17,7 @@ backend installed (byLLM's MockLLM lives behind it), as every other suite here d
 
 import os;
 import shlex;
+import shutil;
 import tempfile;
 
 import from .compiler.mechanical.compiler { transpile_ir }
@@ -32,7 +33,13 @@ import from .compiler.conformance.conformance {
 def run_case(cs: dict[str, any]) -> list[any] {
     out: list[any] = [];
     name = "conf_" + str(cs["name"]);
-    home = tempfile.mkdtemp(prefix="sigil_conf_");
+    # INSIDE the project, not the system temp dir: `jac run` gives a file the project's
+    # provisioned dependencies only when it sits in the project tree, and byLLM's
+    # MockLLM lives behind the model backend. From /tmp every run with a model slot
+    # failed on a machine whose only copy of that backend is the project's (CI).
+    base_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "build", "conformance");
+    os.makedirs(base_dir, exist_ok=True);
+    home = tempfile.mkdtemp(prefix="run_", dir=base_dir);
     prog = os.path.join(home, name + ".jac");
     with open(prog, "w") as f { f.write(str(transpile_ir(str(prepare(cs)), name)) + str(JAC_DRIVER)); }
     (jac_argv, jac_env_base) = jac_command();
@@ -53,6 +60,7 @@ def run_case(cs: dict[str, any]) -> list[any] {
         v: any = verdict(cs, "jac", diffs);
         out.append([str(r["id"]), bool(v[0]), str(v[1])]);
     }
+    shutil.rmtree(home, ignore_errors=True);
     return out;
 }
 

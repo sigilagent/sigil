@@ -312,7 +312,9 @@ def jac_collect(case: dict, run: dict, cwd: str) -> dict:
         with open(os.path.join(cwd, "report.json"), encoding="utf-8") as f:
             report = json.loads(f.read())
     if report is None:
-        return {"fault": "the program did not finish: " + log[-600:]}
+        # the error line itself, not just the tail: a traceback's last lines are code
+        errs = [ln.strip() for ln in log.splitlines() if "Error" in ln and not ln.lstrip().startswith(("at ", "|"))]
+        return {"fault": "the program did not finish: " + (" / ".join(errs[:3])[:500] or log[-400:])}
     if str(report).startswith("INCOMPLETE"):
         return {"fault": str(report)}
     counts: dict[str, int] = {}
