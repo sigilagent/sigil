@@ -16,7 +16,8 @@ model only fills typed slots. Every transition between steps is a guard evaluate
 code, every check is code, and a slot answer that does not match its type is retried
 and then fails loudly. The same AG-IR behaves the same on every target: a suite of
 programs is run on all four and must agree. Two things are outside it, so do not lean
-on them: a tool that raises, and an input the caller leaves out.
+on them: a tool that raises outside a `recover:` block, and an input the caller leaves
+out.
 
 `sigilc` makes no model call and opens no network connection. Run it as often as you
 like.
@@ -143,7 +144,7 @@ Two keys are easy to forget and nothing works without them:
 
 ## Opcodes: who executes a step
 
-The node's `type` decides whether code or a model runs it.
+The node's `type` decides whether code, a model or a person runs it.
 
 **A model fills a typed slot.** Use these only where the work needs judgment.
 
@@ -166,6 +167,23 @@ The node's `type` decides whether code or a model runs it.
 | `LOOP` | a code check with a repair path. Set `cap: <n>` and a `tool` that returns the verdict; guard its out-edges on that verdict. |
 | `RETURN` | the single exit. |
 
+**A person answers.** Use this where the workflow needs someone's approval or decision.
+
+| type | use it for |
+|---|---|
+| `ESCALATE` | ask a person. `doc` is the question, `reads` are shown with it, `writes` is one `str`, `bool` or enum carry for the answer. Route its out-edges on `<id>__status`, which you read but do not declare. |
+
+```yaml
+- {id: approve, type: ESCALATE, reads: [amount], writes: [approved], doc: "Approve this refund?"}
+# edges
+- {from: approve, to: decide, guard: "approve__status == answered"}
+- {from: approve, to: hold,   guard: "approve__status in {timeout, unavailable, invalid}"}
+```
+
+The answer is written only when the status is `answered`. With no reply, no person to
+ask, or a reply that is not an allowed answer, the answer keeps its value and the status
+says which. A program that goes on without testing the status fails the check.
+
 `cap` counts how many times the `LOOP` node itself runs. `cap: 3` is three checks at
 most, so two repairs. When the cap is reached the run stops testing the verdict and
 takes the loop's forward edge, the first out-edge that does not lead back into the loop.
@@ -187,6 +205,38 @@ Rules that follow from this:
 - Two branches may meet at one node. It runs when the branch that was taken arrives.
 - A `doc` on a model step is an instruction to the model, not a check. "Exactly three
   sentences" in a `doc` is a request. If it must hold, check it in code.
+
+## When a tool fails: `recover:`
+
+What a target does when a tool raises differs: some record the error and go on, Jac
+stops the run. To make it the same everywhere, and to repair and retry, add `recover:`
+to the `OBSERVE`, `ACT`, `COMPUTE` or `CALL` that can fail:
+
+```yaml
+- id: read_file
+  type: OBSERVE
+  tool: read_text
+  reads: [path]
+  writes: [text]
+  recover:
+    attempts: 2          # repairs before giving up
+    repair:
+      doc: "Work out which file the task meant and correct the path."
+      tools: [list_dir]  # optional
+    escalate:            # optional: ask a person when the repairs run out
+      doc: "Reading the input failed."
+```
+
+On failure a model repairs the node's inputs (`path` here, never `text`) and the same node
+runs again. When the attempts run out it asks a person, if `escalate` is there, whether to
+retry. If nothing works the run stops with `unrecovered failure`, instead of reporting
+success. The node's edges stay as you wrote them.
+
+- The repair may change what the node is given, never what it produces.
+- An `ACT` with `attempts` above 0 must be marked `idempotent: true`, because a retry
+  repeats its effect. For an effect that must not happen twice, use `attempts: 0` and
+  `escalate`.
+- A guard may read `read_file__ok` and `read_file__error`; do not declare them.
 
 ## Guards
 
@@ -268,7 +318,7 @@ and not every target will write to it.
 
 A tool should not raise for a failure it expects. Return a verdict (a `bool` and a
 message) and route on it. What happens when a tool does raise is not the same on every
-target. The built-ins do not raise either: `read_file` on a missing file returns a
+target, unless the node has a `recover:` block (below the opcodes). The built-ins do not raise either: `read_file` on a missing file returns a
 string beginning `[read_file: no such file`, so check for it if the file may be absent.
 
 A typed value has one form at the tool boundary, the same on every target:
@@ -497,6 +547,10 @@ not agree on. Each line names the node or edge.
 | `edge a -> b: guard "..." is not a portable guard` | rewrite it in one of the four forms under Guards, or compute a `bool` carry in a tool |
 | `carry 'y' is produced_by 'x', which is not a node` | fix the node id |
 | `no RETURN node` | add one `RETURN` and an edge into it |
+| `ESCALATE 'x': no out-edge tests x__status` | route on `x__status == answered`, and send the other statuses somewhere |
+| `ACT 'x' has recover with attempts N but is not declared idempotent` | add `idempotent: true` if a retry is harmless; otherwise `attempts: 0` and `escalate` |
+| `node 'x': the repair may not write y, which 'x' itself produces` | let the repair write only the node's inputs |
+| `node 'x': recover.repair.doc is required` | say what the repair may change |
 
 **`gate: FAILED`** is the compiler's own verdict.
 

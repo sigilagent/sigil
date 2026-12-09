@@ -296,3 +296,68 @@ test "every conformance program passes sigilc check" {
         assert r["ok"], str(cs["name"]) + ": " + str(r["report"])[:600];
     }
 }
+
+# ESCALATE and `recover:` (ais-spec §4.6, §10.6) each have rules the lowering cannot
+# enforce by itself: a program that breaks one lowers and runs, and does the wrong
+# thing. The checker names each one before the gate.
+glob RECOVER_BASE: str = '''walker:
+  carries:
+    task: {type: str, role: input}
+    path: {type: str, role: input}
+    text: {type: str, produced_by: rd}
+nodes:
+  - {id: rd, type: OBSERVE, tool: rt, reads: [path], writes: [text], RECOVER}
+  - {id: done, type: RETURN, reads: [text]}
+edges:
+  - {from: rd, to: done}
+tools:
+  rt: {sig: "(path) -> str", surface: OBSERVE, serves: [rd], body: "def rt(path):\\n    return open(path).read()\\n"}
+''';
+
+def _structure_of(text: str) -> str {
+    r = check_report(text, "rec", [], False);
+    return "\n".join([str(m) for m in list(r["structure"])]);
+}
+
+test "check names what is wrong with a recover block" {
+    good = RECOVER_BASE.replace("RECOVER", "recover: {attempts: 2, repair: {doc: \"correct the path\"}}");
+    assert _structure_of(good) == "", _structure_of(good);
+    nodoc = RECOVER_BASE.replace("RECOVER", "recover: {attempts: 2}");
+    assert "recover.repair.doc is required" in _structure_of(nodoc);
+    writes_own = RECOVER_BASE.replace("RECOVER", "recover: {repair: {doc: \"x\", writes: [text]}}");
+    assert "may not write text" in _structure_of(writes_own);
+    idle = RECOVER_BASE.replace("RECOVER", "recover: {attempts: 0}");
+    assert "does nothing" in _structure_of(idle);
+    onret = RECOVER_BASE.replace("RECOVER", "recover: {attempts: 1, repair: {doc: \"x\"}}").replace(
+        "- {id: done, type: RETURN, reads: [text]}", "- {id: done, type: RETURN, reads: [text], recover: {attempts: 1}}");
+    assert "applies to an executable instruction" in _structure_of(onret);
+    act = RECOVER_BASE.replace("type: OBSERVE, tool: rt", "type: ACT, tool: rt").replace(
+        "RECOVER", "recover: {attempts: 2, repair: {doc: \"x\"}}");
+    assert "not declared idempotent" in _structure_of(act);
+    act_ok = act.replace("recover: {attempts: 2,", "idempotent: true, recover: {attempts: 2,");
+    assert _structure_of(act_ok) == "", _structure_of(act_ok);
+    act_ask = RECOVER_BASE.replace("type: OBSERVE, tool: rt", "type: ACT, tool: rt").replace(
+        "RECOVER", "recover: {attempts: 0, escalate: {doc: \"it failed\"}}");
+    assert _structure_of(act_ask) == "", _structure_of(act_ask);
+}
+
+test "check requires an ESCALATE's outcome to be routed" {
+    esc = '''walker:
+  carries:
+    task: {type: str, role: input}
+    go: {type: bool, produced_by: ask}
+nodes:
+  - {id: ask, type: ESCALATE, reads: [task], writes: [go], doc: "Proceed?"}
+  - {id: done, type: RETURN, reads: [go]}
+edges:
+  - EDGES
+''';
+    unrouted = esc.replace("EDGES", "{from: ask, to: done}");
+    assert "no out-edge tests ask__status" in _structure_of(unrouted);
+    routed = esc.replace("  - EDGES", "  - {from: ask, to: done, guard: \"ask__status == answered\"}\n  - {from: ask, to: done, guard: \"ask__status in {timeout, unavailable, invalid}\"}");
+    assert _structure_of(routed) == "", _structure_of(routed);
+    nodoc = routed.replace(", doc: \"Proceed?\"", "");
+    assert "has no doc" in _structure_of(nodoc);
+    num = routed.replace("go: {type: bool", "go: {type: int");
+    assert "an answer is a str, a bool or an enum" in _structure_of(num);
+}

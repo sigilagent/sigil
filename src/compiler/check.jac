@@ -24,6 +24,7 @@ import re;
 import from ..sigil_agir_yaml { load_agir }
 import from .mechanical.jacbin { jac_command }
 import from .mechanical.targets { transpile_to, target_names, is_framework_target }
+import from .mechanical.agir_expand { expanded as agir_expanded, problems as agir_expand_problems }
 
 
 # The name sigil files an AG-IR under: its frontmatter `name`, slugged.
@@ -141,8 +142,14 @@ def guard_subject(guard: str) -> str {
 # wrong thing, which is why an author (a person, or a coding agent with no lift
 # behind it) needs them named before the gate. Returns one message per problem.
 def structure(ir_src: str) -> list[str] {
-    ir = load_agir(ir_src);
-    out: list[str] = [];
+    written = load_agir(ir_src);
+    # ESCALATE and `recover:` are written briefly and mean a small graph (ais-spec §4.6,
+    # §10.6): their own rules are checked on the document as written, and every name
+    # below against the program the backends lower, where `approve__status` and
+    # `fetch__ok` are declared carries a guard may read.
+    out: list[str] = [str(m) for m in agir_expand_problems(written)];
+    if out { return out; }
+    ir = agir_expanded(written);
     nodes: list[any] = [n for n in _as_list(ir.get("nodes")) if isinstance(n, dict) and n.get("id")];
     if not nodes { return out; }       # empty or unparseable: COMPILE says so
     ids: list[str] = [str(n["id"]) for n in nodes];

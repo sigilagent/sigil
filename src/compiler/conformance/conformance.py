@@ -11,6 +11,14 @@ scripted answers, and is compared against the same expectations:
     prompts    text that must appear in what a model slot was sent
     fault      the run must abort (ais-spec §10.1) instead of reaching RETURN
 
+A run may also script a person (`human:`, for ESCALATE): the replies in order, null
+for no reply. A run without it has no person to ask. Both reach every backend the
+same way, as SIGIL_HUMAN_ANSWERS in the environment.
+
+Cases are read through the expansion every backend applies (agir_expand.py), so a
+`recover:` region's generated instructions can be scripted and counted like any
+other: `fetch__repair` answers like a slot, `fetch__check` has a visit count.
+
 So a case is not "the ADK lowering does X". It is "this program means X", and a
 backend that disagrees is wrong, whichever one it is.
 
@@ -42,6 +50,13 @@ import os
 
 import yaml
 
+import sys as _sys
+
+_MECH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mechanical")
+if _MECH not in _sys.path:
+    _sys.path.insert(0, _MECH)
+from agir_expand import expanded  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES_DIR = os.path.join(HERE, "cases")
 SNAPSHOT_NODE = "zz_snapshot"
@@ -66,6 +81,7 @@ def load_cases() -> list[dict]:
             r.setdefault("files", {})
             r.setdefault("calls", [])
             r.setdefault("expect", {})
+            r.setdefault("human", None)
         out.append(c)
     return out
 
@@ -84,10 +100,19 @@ def find(case_name: str, run_id: str) -> tuple[dict, dict]:
 
 
 def _ir(case: dict) -> dict:
+    """The case's program as every backend lowers it: expanded."""
     ir = yaml.safe_load(case["agir"])
     if not isinstance(ir, dict):
         raise ValueError(f"{case['name']}: agir is not a mapping")
-    return ir
+    return expanded(ir)
+
+
+def human_env(run: dict) -> dict[str, str]:
+    """The scripted person, as the environment every backend reads it from. Empty when
+    the run has no person: the variable must then be absent, not empty."""
+    if run.get("human") is None:
+        return {}
+    return {"SIGIL_HUMAN_ANSWERS": json.dumps(list(run["human"]))}
 
 
 def _nodes(ir: dict) -> list[dict]:
@@ -99,8 +124,9 @@ def _ntype(n: dict) -> str:
 
 
 def prepare(case: dict) -> str:
-    """The case's AG-IR as text, with the snapshot instruction added before RETURN."""
-    ir = copy.deepcopy(_ir(case))
+    """The case's AG-IR as text, with the snapshot instruction added before RETURN.
+    The text is the document as written (unexpanded): expanding it is the backend's job."""
+    ir = yaml.safe_load(case["agir"])
     observe = [str(c) for c in case.get("observe") or []]
     nodes = _nodes(ir)
     returns = [n for n in nodes if _ntype(n) == "RETURN"]
@@ -171,11 +197,21 @@ def jac_outputs(case: dict, run: dict) -> list:
     decodes an enum answer by member VALUE (1-based declaration order), not by name."""
     ir = _ir(case)
     mnodes = model_nodes(case)
+    carries = (ir.get("walker") or {}).get("carries") or {}
     out = []
     for slot, answer in run["calls"]:
-        members = _enum_members(ir, mnodes[str(slot)])
+        node = mnodes[str(slot)]
+        members = _enum_members(ir, node)
+        writes = [str(w) for w in node.get("writes") or []]
         if members is not None and isinstance(answer, str):
             out.append(members.index(answer) + 1 if answer in members else answer)
+        elif (isinstance(answer, dict) and len(writes) == 1 and list(answer) == writes
+              and not node.get("output")
+              and str((carries.get(writes[0]) or {}).get("type") or "str").strip().lower()
+              in ("str", "int", "float", "bool")):
+            # one scalar write: the Jac slot returns the bare value, where the framework
+            # slots return a one-field object
+            out.append(answer[writes[0]])
         else:
             out.append(answer)
     return out
@@ -290,7 +326,7 @@ with entry:__main__ {
 
 
 def jac_env(case: dict, run: dict, cwd: str) -> dict[str, str]:
-    return {
+    return {**human_env(run),
         "CONF_TASK": str(run["task"]),
         "CONF_PARAMS": json.dumps(run["params"] or {}),
         "CONF_OUTPUTS": json.dumps(jac_outputs(case, run)),

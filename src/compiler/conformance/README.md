@@ -92,15 +92,29 @@ Writing the first cases found these, all fixed in the change that added the suit
 | Jac | a tool returning a one-field object (`{"items": [...]}`) had the mapping mistaken for a `{carry: value}` wrapper, and the value was dropped |
 | all four | a returned list of records was stored without fitting each record to its type |
 | frameworks | an unwritten enum carry started as `""` and an unwritten object as `{}`, not the type's default |
+| Jac | an instruction reached along two routes (an `ESCALATE` whose timeout and refusal both lead to `hold`) counted as always arriving at the merge after it, so the other arm waited at the merge forever and the run ended without reaching `RETURN` (found by `escalate_route`) |
+
+## People and failures
+
+`escalate_route`, `recover_repair` and `recover_escalate` pin `ESCALATE` (ais-spec §4.6)
+and `recover:` (§10.6). A run scripts the person with `human:`, the replies in order and
+`null` for no reply; a run without `human:` has nobody to ask. Both reach every backend
+as `SIGIL_HUMAN_ANSWERS`. The cases are read through the same expansion the backends
+apply (`src/compiler/mechanical/agir_expand.py`), so a region's generated instructions
+are scripted and counted by name: `read_file__repair` answers like any slot, and
+`read_file__check` has a visit count.
 
 ## What it does not cover yet
 
 - `DELEGATE` (a tool-using model loop), data-`PARALLEL` (one worker per element) and
   `CALL`. Each needs a scripted tool-calling model, and the four backends script that
   differently.
-- Human-in-the-loop gates.
-- Tool failure as a value (§10.1): the spec says a failed tool is a result a `BRANCH`
-  can test, but not what that value looks like, so there is nothing to assert yet.
+- A repair `DELEGATE` that calls tools: the cases' repairs answer directly, for the
+  reason above.
+- Durable suspension while an `ESCALATE` waits (§4.6 makes it a MAY): every backend here
+  waits in-process.
+- A failed tool outside a `recover:` region (§10.1). The frameworks record the error and
+  go on; the Jac backend still aborts the run. The spec says the first.
 - Which write takes the task's filename when a program has several (§7.3). The Jac
   backend gives intermediate writes a derived name; the frameworks do not distinguish.
   The spec does not say.

@@ -44,6 +44,9 @@ def test_conformance(h, case_name, run_id, tmp_path, monkeypatch):
     work.mkdir()
     monkeypatch.chdir(work)
     conformance.write_inputs(run, str(work))
+    monkeypatch.delenv("SIGIL_HUMAN_ANSWERS", raising=False)
+    for k, v in conformance.human_env(run).items():
+        monkeypatch.setenv(k, v)
     mod, _res = lower(h, conformance.prepare(case), tmp_path / "pkg", case["name"])
     models = h.script(mod, conformance.framework_script(case, run))
     got: dict = {}

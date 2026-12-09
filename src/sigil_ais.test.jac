@@ -64,6 +64,8 @@ test "the opcode decides the unit" {
     for op in ["COMPUTE", "OBSERVE", "ACT", "BRANCH", "LOOP", "PARALLEL", "CALL", "RETURN"] { assert unit_of(op) == "code"; }
     assert opcode_class("DELEGATE") == "delegated";
     assert opcode_class("ROUTE") == "control";
+    assert unit_of("ESCALATE") == "human";
+    assert opcode_class("ESCALATE") == "human";
 }
 
 test "a model-chosen ROUTE becomes a SELECT over its successors feeding a BRANCH" {

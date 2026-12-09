@@ -1,12 +1,14 @@
 """The Agent Instruction Set vocabulary, and the canonicalization every AG-IR passes.
 
 The AIS is defined by the SIGIL paper (arXiv 2607.27309, §2.2 and §3.1, Table 1):
-thirteen opcodes in five classes, where the OPCODE determines execution semantics.
+thirteen opcodes in five classes, where the OPCODE determines execution semantics,
+and a sixth class the specification adds (ais-spec §4.6): a step a person executes.
 
     Semantic      SELECT  EXTRACT  MUTATE  GENERATE       the model produces the result
     Delegated     DELEGATE                                a bounded subtask, orchestration left open
     Executable    COMPUTE  OBSERVE  ACT                   a supplied implementation runs
     Control       BRANCH  LOOP  PARALLEL  CALL            explicit control flow
+    Human         ESCALATE                                a person answers; the outcome is a value
     Termination   RETURN
 
 Sigil's earlier encoding spelled these differently (GEN-ENUM, SENSE, ROUTE, …) and
@@ -29,9 +31,10 @@ glob AIS_DELEGATED: list[str] = ["DELEGATE"];
 glob AIS_EXECUTABLE: list[str] = ["COMPUTE", "OBSERVE", "ACT"];
 glob AIS_CONTROL: list[str] = ["BRANCH", "LOOP", "PARALLEL", "CALL"];
 glob AIS_TERMINATION: list[str] = ["RETURN"];
+glob AIS_HUMAN: list[str] = ["ESCALATE"];
 glob AIS_OPCODES: list[str] = [
     "SELECT", "EXTRACT", "MUTATE", "GENERATE", "DELEGATE",
-    "COMPUTE", "OBSERVE", "ACT", "BRANCH", "LOOP", "PARALLEL", "CALL", "RETURN"
+    "COMPUTE", "OBSERVE", "ACT", "BRANCH", "LOOP", "PARALLEL", "CALL", "ESCALATE", "RETURN"
 ];
 # Instructions the model executes: their result (semantic) or their internal
 # orchestration (delegated) is left to it. Everything else runs as code.
@@ -66,11 +69,14 @@ def opcode_class(op: any) -> str {
     if o in AIS_EXECUTABLE { return "executable"; }
     if o in AIS_CONTROL { return "control"; }
     if o in AIS_TERMINATION { return "termination"; }
+    if o in AIS_HUMAN { return "human"; }
     return "";
 }
 
 def unit_of(op: any) -> str {
-    return "model" if canonical_opcode(op) in AIS_MODEL_OPS else "code";
+    o = canonical_opcode(op);
+    if o in AIS_HUMAN { return "human"; }
+    return "model" if o in AIS_MODEL_OPS else "code";
 }
 
 def canonical_surface(surface: any) -> str {
@@ -387,6 +393,7 @@ def canonicalize_ais(ir: any) -> list[str] {
         op = str(n.get("type"));
         declared = str(n.get("owner") or "").strip().lower();
         if op in AIS_MODEL_OPS { n["owner"] = "model"; continue; }
+        if op in AIS_HUMAN { n["owner"] = "human"; continue; }
         if (op not in ["OBSERVE", "ACT", "BRANCH", "LOOP"]) or (declared != "model") {
             n["owner"] = "code";
             continue;

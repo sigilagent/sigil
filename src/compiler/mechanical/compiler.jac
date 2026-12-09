@@ -25,6 +25,7 @@ import re;
 import from .toolib { builtin, builtin_names, builtin_catalogue }
 import from .envbind { extract_manifest, preflight_src, runpy_src, exec_subprocess_tools }
 import from .pyembed { embed_py_blocks }
+import from .agir_expand { expand as agir_expand, status_carry as escalate_status_carry }
 import from src.sigil_agir_yaml { load_agir }
 import from src.sigil_ais { PSEUDO_TOOLS }
 import glob as _glob;
@@ -2585,9 +2586,12 @@ def _emit_walker(ir: any) -> list[any] {
             if (_mod != "mandatory") and (not _lab2) { _ok = False; break; }   # optional and unconditioned: unknowable
             _sets = _ctx.get(_fr2);
             if not _sets { continue; }   # unreachable from the entry: never arrives
-            _common: any = set(_sets[0]);
-            for _st in _sets[1:] { _common = _common & set(_st); }
-            _terms.append([sorted(_common), _lab2]);   # [context labels, the in-edge's own guard]
+            # every distinct route to the predecessor, not only the labels they share:
+            # a predecessor two routes reach (an OR-merge itself) arrives when EITHER
+            # holds. Their intersection is often empty, and an empty context read as
+            # "always arrives" made a later merge wait for an arrival that never came
+            # (an ESCALATE whose timeout and refusal both lead to `hold`, ais-spec §4.6).
+            _terms.append([[sorted(set(_st)) for _st in _sets], _lab2]);   # [routes, the in-edge's own guard]
         }
         if (not _ok) or (len(_terms) < 2) { continue; }
         # no cycle through the join: it must not be reachable from itself
@@ -2606,11 +2610,31 @@ def _emit_walker(ir: any) -> list[any] {
         _dyn = False;
         for _t2 in _terms {
             _conds: list = [];
-            for _lab3 in _list(_t2[0]) {
-                # an upstream guard that does not translate is treated as unconditional
-                # (the pre-context behaviour: the static count never looked upstream)
-                _c = _join_cond(str(_lab3), _route_conds, member_to_enum, carries, types);
-                if _c { _conds.append("(" + _c + ")"); }
+            _alts: list = [];
+            _always = False;
+            _routes: list[any] = _list(_t2[0]);
+            if len(_routes) > 8 {
+                # past a handful of routes the disjunction grows with every branch on
+                # the way (2^n through a chain of two-way branches): keep the labels all
+                # routes share, as before
+                _shared: any = set(_list(_routes[0]));
+                for _r9 in _routes[1:] { _shared = _shared & set(_list(_r9)); }
+                _routes = [sorted(_shared)];
+            }
+            for _route in _routes {
+                _rc: list = [];
+                for _lab3 in _list(_route) {
+                    # an upstream guard that does not translate is treated as unconditional
+                    # (the pre-context behaviour: the static count never looked upstream)
+                    _c = _join_cond(str(_lab3), _route_conds, member_to_enum, carries, types);
+                    if _c { _rc.append("(" + _c + ")"); }
+                }
+                if not _rc { _always = True; break; }
+                _alts.append("(" + _j(" and ", _rc) + ")");
+            }
+            _alts = list(dict.fromkeys(_alts));
+            if (not _always) and _alts {
+                _conds.append(_alts[0] if len(_alts) == 1 else "(" + _j(" or ", _alts) + ")");
             }
             _own = str(_t2[1]);
             if _own {
@@ -2821,6 +2845,28 @@ def _emit_walker(ir: any) -> list[any] {
             } else {
                 body.append(f"        {call};");
             }
+        } elif ntype == "ESCALATE" {
+            # ESCALATE (ais-spec §4.6): ask a person through the runtime's channel. The
+            # status is always written; the answer only when the reply is an allowed one.
+            ansE = str(writes[0]) if writes else "";
+            stE = str(escalate_status_carry(nid));
+            atE = str(carries[ansE].get("type") or "str") if (ansE and (ansE in ckeys)) else "str";
+            optE = "None";
+            if (atE in types) and isinstance(types[atE], dict) and (types[atE].get("kind") == "enum") {
+                optE = "[" + _j(", ", [_q(str(m)) for m in _list(types[atE].get("members"))]) + "]";
+            } elif atE.strip().lower() == "bool" { optE = "[\"yes\", \"no\"]"; }
+            opsE = _j(", ", [("[" + _q(str(r)) + ", self." + _safe(str(r)) + "]") for r in reads if (r in ckeys) and (str(r) != "task")]);
+            toE = "None";
+            if n.get("timeout") is not None {
+                try { toE = str(float(str(n.get("timeout")))); } except Exception { toE = "None"; }
+            }
+            body.append(f"        _esc = _sigil_escalate({_q(str(nid))}, {_q(str(n.get('doc') or ''))}, [{opsE}], {optE}, {toE}, {_q(atE)});");
+            if stE in ckeys { body.append(_assign_carry(stE, "_field(_esc, \"status\")", carries, types)); }
+            if ansE and (ansE in ckeys) {
+                body.append("        if str(_field(_esc, \"status\")) == \"answered\" {");
+                body.append("    " + _assign_carry(ansE, "_field(_esc, \"answer\")", carries, types));
+                body.append("        }");
+            }
         } elif ntype == "BRANCH" {
             # A code ROUTE usually DECIDES before it branches: its tool folds the
             # carries it reads into the verdict its guards test (six check_*_ok
@@ -2856,7 +2902,20 @@ def _emit_walker(ir: any) -> list[any] {
                 # guards is a real dead-end -> the walk used to END SILENTLY with
                 # ok=True (caught live: xlsx's tool_choice slot answered outside
                 # the guard set, 8/9 cells no-opped). Abort loudly, naming the node.
-                body.append(f"        else {{ raise RuntimeError(\"route dead-end at {nid}: no guard matched — discriminator value outside the route's guard set\"); }}");
+                genR = str(n.get("_generated") or "");
+                baseR = genR[len("recover:"):] if genR.startswith("recover:") else "";
+                if baseR and (str(nid) == baseR + "__check") {
+                    # a recovery region's check (ais-spec §10.6): no success, no attempt
+                    # left, no escalation left that could say retry
+                    errR = "";
+                    for nR in _list(ir.get("nodes")) {
+                        if isinstance(nR, dict) and (str(nR.get("id")) == baseR) { errR = str(nR.get("outcome_error") or ""); }
+                    }
+                    detR = (" + \": \" + str(self." + _safe(errR) + ")[:300]") if (errR and (errR in ckeys)) else "";
+                    body.append(f"        else {{ raise RuntimeError(\"unrecovered failure: '{baseR}' failed and its recovery is exhausted\"{detR}); }}");
+                } else {
+                    body.append(f"        else {{ raise RuntimeError(\"route dead-end at {nid}: no guard matched — discriminator value outside the route's guard set\"); }}");
+                }
             } elif branches {
                 # a SINGLE guarded edge that is MANDATORY: the guard is a
                 # precondition on a transition that must happen anyway (caught
@@ -3053,6 +3112,23 @@ def _emit_walker(ir: any) -> list[any] {
             }
         }
 
+        # a `recover:` region's instruction (ais-spec §10.6): its attempt reports its
+        # outcome into two carries instead of raising, and the region's check routes on it
+        okO = str(n.get("outcome") or "");
+        errO = str(n.get("outcome_error") or "");
+        if okO and (okO in ckeys) and body {
+            wrapO: list[any] = ["        try {"];
+            for blO in body { wrapO.append("    " + str(blO).replace("\n", "\n    ")); }
+            wrapO.append(f"            self.{_safe(okO)} = True;");
+            if errO and (errO in ckeys) { wrapO.append(f"            self.{_safe(errO)} = \"\";"); }
+            wrapO.append("        } except Exception as _rec_e {");
+            wrapO.append(f"            self.{_safe(okO)} = False;");
+            if errO and (errO in ckeys) {
+                wrapO.append(f"            self.{_safe(errO)} = type(_rec_e).__name__ + \": \" + str(_rec_e)[:300];");
+            }
+            wrapO.append("        }");
+            body = wrapO;
+        }
         has_flow = False;
         for b in body {
             if ("visit" in b) or ("disengage" in b) { has_flow = True; }
@@ -3467,6 +3543,10 @@ def _alias_when_guards(ir: any) -> None {
 
 def _transpile(ir_text: str, name: str, model_name: str = "") -> str {
     ir = _load_ir(ir_text);
+    # ESCALATE's status carry and every `recover:` region are defined by rewriting into
+    # ordinary instructions (agir_expand.py, ais-spec §4.6, §10.6); every backend lowers
+    # the same expanded document
+    agir_expand(ir);
     # `types` and `tools` are optional sections, and most programs declare no types.
     # Every emitter below indexes them, so an AG-IR that simply left `types:` out died
     # here with "TypeError: 'NoneType' object is not iterable" and the gate reported a

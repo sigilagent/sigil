@@ -1,7 +1,7 @@
 # The Agent Instruction Set (AIS)
 
-The instruction set an agent program is written in — thirteen opcodes over a typed carry
-file, where the opcode decides whether code or a model executes each step — and the rules
+The instruction set an agent program is written in — fourteen opcodes over a typed carry
+file, where the opcode decides whether code, a model or a person executes each step — and the rules
 a program, a validator, and a backend must obey. This is the normative specification of
 what goes into an AG-IR.
 
@@ -41,13 +41,13 @@ encoding onto this one; a conforming reader accepts it and canonicalizes it.
 | **1** | [Overview and layering](#1-overview-and-layering) — where the AIS sits, and the five design axioms |
 | **2** | [The abstract machine](#2-the-abstract-machine) — state, the two execution units, the execution cycle, guarantee classes |
 | **3** | [Instruction encoding](#3-instruction-encoding) — the fields common to every instruction |
-| **4** | [The instruction set](#4-the-instruction-set) — thirteen opcodes: Semantic, Delegated, Executable, Control, Termination |
+| **4** | [The instruction set](#4-the-instruction-set) — fourteen opcodes: Semantic, Delegated, Executable, Control, Termination, Human |
 | **5** | [The operand planes](#5-the-operand-planes) — data (carries), knowledge, control (edges), tools, constraints |
 | **6** | [The type system](#6-the-type-system) |
 | **7** | [The calling convention](#7-the-calling-convention) — how reads become arguments |
 | **8** | [Module format](#8-module-format) — the AG-IR encoding and its sections |
 | **9** | [Static semantics](#9-static-semantics) — well-formedness, executability, the paper's validation checks G1–G6, faithfulness |
-| **10** | [Dynamic semantics](#10-dynamic-semantics) — faults, error routing, deviations, budgets |
+| **10** | [Dynamic semantics](#10-dynamic-semantics) — faults, error routing, deviations, budgets, recovery |
 | **11** | [Conformance levels](#11-conformance-levels) — program, implementation, producer |
 | **12** | [Versioning and extension](#12-versioning-and-extension) |
 | **A–F** | [Appendices](#appendix-a--reserved-names-and-limits) — reserved names and limits, quick reference, a conforming program, the reference lowering, related documents, the version 0.1 encoding |
@@ -199,6 +199,15 @@ result.
 |---|---|
 | `SELECT`, `EXTRACT`, `MUTATE`, `GENERATE`, `DELEGATE` | SU |
 | `COMPUTE`, `OBSERVE`, `ACT`, `BRANCH`, `LOOP`, `PARALLEL`, `CALL`, `RETURN` | DU |
+| `ESCALATE` | HU |
+
+**The Human Unit (HU)** executes `ESCALATE` (§4.6): it puts a question to a person through
+a channel the implementation provides and reports what became of it. It is a unit of its
+own because its result carries an authority the other two cannot supply — an approval, a
+decision to retry — and because it may never answer. The DU cannot produce that result,
+and the SU MUST NOT: a model that answers in a person's place has turned a gate into a
+guess. What the HU yields is therefore always two values, the answer and a status, and only
+the status is guaranteed to be written.
 
 Choosing the opcode is therefore the highest-leverage decision a producer makes. The test
 is the paper's: *does the source or its resources supply an implementation, or is the
@@ -291,7 +300,9 @@ Appendix A.1 MUST be sanitized even when otherwise well-formed.
 
 ## 4. The instruction set
 
-Thirteen opcodes in the paper's five classes (Table 1). The class fixes the unit.
+Fourteen opcodes: the paper's thirteen in its five classes (Table 1), and `ESCALATE`, the
+one instruction of a sixth class, Human, which this specification adds (§4.6). The class
+fixes the unit.
 
 | Mnemonic | Class | Unit | Meaning (paper, Table 1) | Produces | Control |
 |---|---|---|---|---|---|
@@ -307,6 +318,7 @@ Thirteen opcodes in the paper's five classes (Table 1). The class fixes the unit
 | `LOOP` | Control | DU | repeat an explicitly represented procedure region | — | branch, with a back edge |
 | `PARALLEL` | Control | DU | execute explicitly represented regions independently or concurrently | a joined result | fan out, barrier, fall through |
 | `CALL` | Control | DU | invoke another named procedure | the procedure's result | fall through |
+| `ESCALATE` | Human | HU | ask a person, and record what became of the question | the answer, and a status | branch, on the status |
 | `RETURN` | Termination | DU | complete the current procedure and return its result | the report | halt |
 
 ### 4.1 Semantic class — `SELECT`, `EXTRACT`, `MUTATE`, `GENERATE`
@@ -492,8 +504,8 @@ first case is specified precisely so that a run cannot end silently and successf
 done nothing.
 
 **The human-in-the-loop constraint.** A `BRANCH` whose decision consumes human feedback — an
-approval, a confirmation, a rejection — MUST guard on a carry produced by a DU instruction
-that parses the human's answer, with explicit guards. A `SELECT` that reads "no" and
+approval, a confirmation, a rejection — MUST guard on a carry produced by an `ESCALATE`
+(§4.6), or by a DU instruction that parses the human's answer, with explicit guards. A `SELECT` that reads "no" and
 decides for itself what to do about it has converted a gate into a suggestion — an
 execution-type change the paper's G3 forbids. Validators MUST report this as an error
 (§9.4, G3_HIL).
@@ -574,6 +586,55 @@ that inspects it.
 
 `RETURN` takes no `writes`. Its `reads`, when present, are a hint about which carries
 matter most in the report.
+
+### 4.6 Human class — `ESCALATE`
+
+**Unit:** HU.
+
+```yaml
+- id: approve
+  type: ESCALATE
+  reads: [amount, reason]          # shown to the person, after the doc
+  writes: [approved]               # the answer: a str, a bool or an enum
+  doc: "Approve this refund?"      # the question
+  timeout: 3600                    # optional, seconds
+edges:
+  - {from: approve, to: decide, guard: "approve__status == answered"}
+  - {from: approve, to: hold,   guard: "approve__status in {timeout, unavailable, invalid}"}
+```
+
+**Semantics.** Puts the question — `doc`, then the values of `reads` — to a person through
+the implementation's channel, waits for a reply, and writes two carries:
+
+- `<id>__status`, of the enum `EscalationStatus` (`pending`, `answered`, `timeout`,
+  `unavailable`, `invalid`). `pending` is its initial value (§5.1); after the instruction
+  runs it is `answered` when an allowed reply came back, `timeout` when the channel gave no
+  reply, `unavailable` when there is no channel, and `invalid` when the reply is not an
+  allowed answer.
+- `writes[0]`, the answer, **only** when the status is `answered`. An enum answer must be
+  one of its members (by name, case ignored); a `bool` answer one of yes/no, true/false,
+  approve/reject; a `str` answer any non-empty text. Otherwise the answer keeps its value.
+
+An implementation declares `<id>__status` and `EscalationStatus` itself; a program reads the
+carry and does not declare it.
+
+**Constraints.**
+
+- An `ESCALATE` MUST declare `doc` and exactly one `writes`, of type `str`, `bool` or a
+  declared enum.
+- Its out-edges MUST test `<id>__status`. An `ESCALATE` whose program goes on regardless of
+  the status treats "nobody answered" as an answer; validators MUST report it as an error.
+- An implementation MUST NOT produce the answer any other way: not from the task text
+  (§7.5), not from a model, not from a default. With no channel the status is
+  `unavailable` and the answer is untouched.
+- The channel is the implementation's (a terminal, a chat, an approvals queue). An
+  implementation MAY suspend the run durably while it waits and resume it at the same
+  instruction; the machine state to keep is the carry file and the cursor (§2.1). One that
+  waits in-process MUST still honour `timeout`.
+- For conformance testing an implementation MUST accept a scripted channel: the replies in
+  order, with no reply standing for a timeout.
+
+`ESCALATE` is also what a `recover:` region asks when its repairs run out (§10.6).
 
 ---
 
@@ -1271,6 +1332,7 @@ instruction. The specified faults:
 | **route dead-end** | a multi-way `BRANCH` matched no guard and declared no default (§4.4.1) |
 | **unresolvable operand** | a required path operand resolved empty and no program-controlled destination could be derived |
 | **budget exhausted** | the step budget was consumed before a `RETURN` executed (§10.4) |
+| **unrecovered failure** | an instruction in a `recover:` region failed, and neither its repairs nor its escalation made it succeed (§10.6) |
 
 Everything else is a *result*, not a fault. In particular, the failure of an executed
 program — a non-zero exit, a traceback from a generated script — MUST be delivered to the
@@ -1308,6 +1370,61 @@ unit that executed it, and the value written. For SU instructions this trace is 
 evidence that a slotted obligation was discharged, which is precisely what "observable but
 not guaranteed" (§2.4) means in practice. A trace that omits SU input and output reduces a
 slotted realization to a monolithic one from the reader's point of view.
+
+### 10.6 Recovery — `recover:`
+
+§10.1 makes a failed tool a value and §10.2 makes routing it the program's job. Most
+programs want the same routing: try to fix what the step was given, run it again, ask a
+person if that does not work, and stop if nothing does. `recover:` writes that once, on an
+executable instruction (`OBSERVE`, `ACT`, `COMPUTE`, `CALL`):
+
+```yaml
+- id: read_file
+  type: OBSERVE
+  tool: read_text
+  reads: [path]
+  writes: [text]
+  recover:
+    attempts: 2                    # repairs before giving up; default 2
+    repair:
+      doc: "Work out which file the task meant and correct the path."
+      tools: [list_dir]            # optional: what the repair may use
+      writes: [path]               # optional: default, the instruction's reads
+    escalate:                      # optional: ask a person when the repairs run out
+      doc: "Reading the input failed."
+      timeout: 3600
+```
+
+**Meaning.** `recover:` is defined by its expansion: an implementation MUST behave exactly
+as if the program contained these instructions instead, and the reference implementation
+lowers precisely that program (`src/compiler/mechanical/agir_expand.py`). For an
+instruction `A`:
+
+| Instruction | Opcode | What it does |
+|---|---|---|
+| `A` | as written | runs; instead of recording an error, writes `A__ok` (bool) and `A__error` (str) |
+| `A__check` | `BRANCH` | first match: `A__ok` → where `A` went before; `A__tries < attempts` → `A__repair`; `A__escalate__status == pending` → `A__escalate`. None holds: **unrecovered failure** (§10.1) |
+| `A__repair` | `DELEGATE` | reads `A`'s operands and `A__error`; writes only `A`'s operands |
+| `A__count` | `COMPUTE` | `A__tries + 1`, then back to `A` |
+| `A__escalate` | `ESCALATE` | answers `retry` or `abort` (`RecoveryDecision`); `retry` → `A`, `abort` → `A__check` |
+| `A__pass` | `BRANCH` | only when `A` had guarded or several out-edges: carries them unchanged |
+
+Every edge in the region uses the portable guard grammar (§5.3), so it means the same thing
+on every backend. A person's `retry` runs `A` once more; if it fails again the region ends.
+
+**The rule that keeps the guarantee.** A repair changes what `A` is given — its operands,
+or the environment through its tools — and never what `A` produces. The only way out of
+the region on the success path is `A` itself succeeding. A repair that wrote `A`'s result
+would turn an executed check into a model's assertion, the re-modalization axiom A5
+forbids; validators MUST reject a `repair.writes` that names one of `A`'s writes.
+
+**Effects.** Retrying an `ACT` can repeat its effect. An `ACT` with `attempts` above zero
+MUST be declared `idempotent: true` (on the instruction or its tool); otherwise validators
+MUST reject it. A non-idempotent `ACT` may still have `attempts: 0` with `escalate`, where
+the person who answers `retry` is told the step has an external effect.
+
+**What fails.** An instruction fails when its code raises. A tool that reports a problem in
+its return value has succeeded; route on that value as usual.
 
 ---
 
@@ -1396,6 +1513,12 @@ global nonlocal lambda del try except async await yield pass enum sem
 here self visitor
 ```
 
+Names the expansion of §10.6 and §4.6 introduces are reserved too. For an instruction `A`
+they are the instruction ids `A__check`, `A__pass`, `A__repair`, `A__count` and
+`A__escalate`; the carries `A__ok`, `A__error`, `A__tries`, `A__decision` and, for an
+`ESCALATE`, `A__status`; and the types `EscalationStatus` and `RecoveryDecision`. A program
+that declares one of them as something else is rejected.
+
 ### A.2 Limits
 
 | Limit | Value in the reference implementation | Requirement |
@@ -1442,7 +1565,11 @@ and MUST be treated as a default edge rather than lowered as a condition:
 | `LOOP` | Control | DU | operands | 0–1 | a verdict carry, a cap, a back edge | branch |
 | `PARALLEL` | Control | DU | a list, or `concurrency.spawn` | 1 | `concurrency.isolation` | fan out, join |
 | `CALL` | Control | DU | operands | 1 | `procedure` | fall through |
+| `ESCALATE` | Human | HU | shown to the person | 1 (+ `<id>__status`) | `doc`; out-edges that test the status | branch |
 | `RETURN` | Termination | DU | hint | 0 | exactly one per module | halt |
+
+`recover:` (§10.6) may be added to `OBSERVE`, `ACT`, `COMPUTE` and `CALL`; on an `ACT` with
+`attempts` above zero it requires `idempotent: true`.
 
 ---
 
@@ -1573,6 +1700,8 @@ sign the program was underspecified: fix the program, not the generated code.
 | `LOOP` | a guarded back edge taken by `visit` while the verdict fails and the cap holds |
 | `PARALLEL` | `flow` / `wait` over `root spawn <Sibling>`, one sibling per sub-task, joined into the write carry |
 | `CALL` | a direct call to the named tool function, or a run of the named compiled program |
+| `ESCALATE` | a call to the runtime's human channel; the status carry always written, the answer only when answered |
+| `recover:` | the expanded program of §10.6; the wrapped instruction's body inside a `try`, writing its two outcome carries |
 | `RETURN` | an assignment to `self.report` composed from the produced carries, then `disengage` |
 | `knowledge` (*K*) | resident text folded into the `sem` of the instructions it is resident on |
 | a `mandatory` edge | an unconditional `visit` inside the entry ability — it fires by construction |
