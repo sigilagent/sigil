@@ -20,6 +20,9 @@ python out/ticket_triage/agent.py "triage ticket.txt"
 SIGIL_MODEL=gemini-3.5-flash-lite python out/ticket_triage/agent.py "..."   # any target, any model
 ```
 
+[`sigilc`](sigilc.md) is these two verbs as one binary, for a machine that should have
+the compiler and nothing else: `sigilc check` and `sigilc lower`.
+
 The package is `out/<name>/agent.py` plus an `__init__.py` exporting the entry object
 (`root_agent` for ADK, `run_workflow` for the Agents SDK, `workflow` for MAF). It needs
 its framework and nothing of Sigil. Without Sigil, `python src/compiler/mechanical/agir_lower.py

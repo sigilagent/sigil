@@ -11,6 +11,10 @@ schedule a job?") and it answers from these pages. Or read them directly:
 |---|---|
 | [overview](overview.md) | What Sigil is and how a request flows through it |
 | [skill-compilation](skill-compilation.md) | The compiler: SKILL.md → AG-IR → runnable agent, the gates, eject |
+| [writing-ag-ir](writing-ag-ir.md) | Hand-authoring an AG-IR: the document, the opcodes, carries, tools, the gates |
+| [agent-framework-targets](agent-framework-targets.md) | Lowering an AG-IR to Google ADK, the OpenAI Agents SDK and Microsoft Agent Framework |
+| [sigilc](sigilc.md) | The compiler alone: one binary that checks and lowers an AG-IR, with no model call |
+| [sigilc-security](sigilc-security.md) | What sigilc does on your machine: network, model calls, files, and how to verify each |
 | [ais-spec](ais-spec.md) | The Agent Instruction Set: the opcodes, operands, calling convention, and conformance rules an AG-IR obeys |
 | [configuration](configuration.md) | Every `configure` key and what it does |
 | [chat-and-tools](chat-and-tools.md) | Chat mode and the full tool-belt |
