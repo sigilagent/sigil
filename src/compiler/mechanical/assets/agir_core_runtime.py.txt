@@ -72,9 +72,18 @@ def _default_for(t):
     if base == "dict":
         return {}
     if t in SIGIL_TYPES:
+        # §5.1 initial values: an enum starts at its first declared member, an object
+        # with every field at its own default. Both are what a tool body would be
+        # handed for a carry nothing has written yet (§7.7).
         td = SIGIL_TYPES[t]
         if td.get("kind") == "enum":
-            return ""
+            members = [str(m) for m in (td.get("members") or [])]
+            return members[0] if members else ""
+        if td.get("kind") == "object":
+            fields = td.get("fields") or {}
+            if isinstance(fields, dict):
+                return {str(k): _default_for(f.get("type") if isinstance(f, dict) else f)
+                        for k, f in fields.items()}
         return {}
     return None
 
@@ -130,8 +139,50 @@ def _get(st, name):
     return _default_for(SIGIL_CARRIES.get(name, {}).get("type"))
 
 
+_NO_FIT = object()
+
+
+def _fit_declared(v, t):
+    """A value for a carry of a declared type (§7.7): an enum is stored as its member's
+    name, an object as a mapping with exactly its declared fields (a missing one takes
+    the field's default). Returns _NO_FIT for a value that is neither, and the value
+    untouched when `t` is not a declared enum or object."""
+    td = SIGIL_TYPES.get(str(t or "").strip())
+    if not isinstance(td, dict):
+        return v
+    if isinstance(v, BaseModel):
+        v = v.model_dump()
+    if td.get("kind") == "enum":
+        name = str(getattr(v, "name", v)).strip()
+        return name if name in [str(m) for m in (td.get("members") or [])] else _NO_FIT
+    if td.get("kind") == "object":
+        if not isinstance(v, dict):
+            return _NO_FIT
+        out = {}
+        fields = td.get("fields") or {}
+        if isinstance(fields, list):
+            fields = {str((f.get("name") if isinstance(f, dict) and "name" in f else next(iter(f)))): f for f in fields if f}
+        for fname, fdef in fields.items():
+            ft = fdef.get("type") if isinstance(fdef, dict) else fdef
+            if fname in v and v[fname] is not None:
+                fitted = _fit_declared(v[fname], ft)
+                out[fname] = _default_for(ft) if fitted is _NO_FIT else _coerce(fitted, ft)
+            else:
+                out[fname] = _default_for(ft)
+        return out
+    return v
+
+
 def _put(st, name, value):
-    st[name] = _coerce(value, SIGIL_CARRIES.get(name, {}).get("type"))
+    t = SIGIL_CARRIES.get(name, {}).get("type")
+    fitted = _fit_declared(value, t)
+    if fitted is _NO_FIT:
+        # §7.7: a result that does not fit the carry's declared type is not stored
+        _trace(f"    {name} keeps its value: {_short(value)} is not a {t}")
+        if name not in st:
+            st[name] = _default_for(t)
+        return
+    st[name] = _coerce(fitted, t)
 
 
 def _write(st, nid, writes, result):

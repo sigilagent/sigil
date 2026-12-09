@@ -545,6 +545,185 @@ def test_triage_loop_cap_advances_with_the_problem_on_record(h, tmp_path, monkey
     assert report is not None
 
 
+# =================================================== the tool boundary (§7.7) ====
+# What a tool body receives is specified, so one tool body runs on every backend: a
+# declared object is a mapping, a declared enum is its member's name. The Jac
+# backend's half of this is src/lowering_fix_tests.jac.
+ABI_IR = """
+types:
+  Kind: {kind: enum, members: [alpha, beta]}
+  Rec:
+    kind: object
+    fields:
+      label: {type: str, doc: "a label"}
+      count: {type: int, doc: "a count"}
+walker:
+  carries:
+    task: {type: str, role: input}
+    kind: {type: Kind, produced_by: pick}
+    rec: {type: Rec, produced_by: pull}
+    seen: {type: str, produced_by: probe}
+nodes:
+  - {id: pick, type: SELECT, reads: [task], writes: [kind], doc: "Pick the kind."}
+  - {id: pull, type: EXTRACT, output: Rec, reads: [task], writes: [rec], doc: "Pull the record."}
+  - {id: probe, type: COMPUTE, tool: probe, reads: [kind, rec], writes: [seen]}
+  - {id: done, type: RETURN, reads: [seen]}
+edges:
+  - {from: pick, to: pull}
+  - {from: pull, to: probe}
+  - {from: probe, to: done}
+tools:
+  probe:
+    sig: "(kind, rec) -> str"
+    surface: OBSERVE
+    serves: [probe]
+    body: |
+      def probe(kind, rec):
+          import json
+          return json.dumps({
+              "rec_is_mapping": isinstance(rec, dict),
+              "kind_is_str": isinstance(kind, str),
+              "kind": kind,
+              "kind_equals_name": kind == "alpha",
+              "label": rec["label"],
+              "count": rec.get("count"),
+              "keys": sorted(rec),
+              "json": json.loads(json.dumps({"rec": rec, "kind": kind})),
+          })
+"""
+
+
+def test_a_tool_receives_an_object_as_a_mapping_and_an_enum_as_its_name(h, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    mod, res = lower(h, ABI_IR, tmp_path / "pkg", "abi")
+    h.script(mod, {"pick": [{"kind": "alpha"}], "pull": [{"label": "x", "count": 2}]})
+    report, st = h.run(mod, "probe the boundary")
+    seen = json.loads(st["seen"])
+    assert seen == {
+        "rec_is_mapping": True, "kind_is_str": True, "kind": "alpha", "kind_equals_name": True,
+        "label": "x", "count": 2, "keys": ["count", "label"],
+        "json": {"rec": {"label": "x", "count": 2}, "kind": "alpha"},
+    }
+
+
+# No model in this one: a code tool RETURNS an enum (as its name) and an object (as a
+# mapping), a code guard routes on the enum, and a second tool receives both. What it
+# writes must be these exact bytes on every backend; src/lowering_fix_tests.jac runs
+# the same document on the Jac backend against the same string.
+ABI_ROUND_TRIP_IR = """
+types:
+  Kind: {kind: enum, members: [alpha, beta]}
+  Rec:
+    kind: object
+    fields:
+      label: {type: str, doc: "a label"}
+      count: {type: int, doc: "a count"}
+walker:
+  name: AbiRoundTrip
+  carries:
+    task: {type: str, role: input}
+    kind: {type: Kind, produced_by: make}
+    rec: {type: Rec, produced_by: make}
+    seen: {type: str, produced_by: probe}
+nodes:
+  - {id: make, type: COMPUTE, tool: make, reads: [task], writes: [kind, rec]}
+  - {id: route, type: BRANCH, reads: [kind]}
+  - {id: probe, type: COMPUTE, tool: probe, reads: [kind, rec], writes: [seen]}
+  - {id: done, type: RETURN, reads: [seen]}
+edges:
+  - {from: make, to: route}
+  - {from: route, to: probe, guard: "kind == 'beta'"}
+  - {from: route, to: done, guard: otherwise}
+  - {from: probe, to: done}
+tools:
+  make:
+    sig: "(task) -> (kind, rec)"
+    surface: OBSERVE
+    serves: [make]
+    body: |
+      def make(task):
+          return "beta", {"label": "x", "count": 2}
+  probe:
+    sig: "(kind, rec) -> str"
+    surface: OBSERVE
+    serves: [probe]
+    body: |
+      def probe(kind, rec):
+          import json
+          out = json.dumps({"kind": kind, "rec": rec, "is": [isinstance(kind, str), isinstance(rec, dict)]}, sort_keys=True)
+          open("seen.json", "w").write(out)
+          return out
+"""
+ABI_ROUND_TRIP_SEEN = '{"is": [true, true], "kind": "beta", "rec": {"count": 2, "label": "x"}}'
+
+
+def test_an_object_and_an_enum_round_trip_through_code_tools(h, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    mod, res = lower(h, ABI_ROUND_TRIP_IR, tmp_path / "pkg", "abi-round-trip")
+    report, st = h.run(mod, "go")
+    assert visits(st, "probe") == 1                      # the guard saw the returned member
+    assert st["seen"] == ABI_ROUND_TRIP_SEEN
+    assert (tmp_path / "seen.json").read_text() == ABI_ROUND_TRIP_SEEN
+
+
+# The edges of the same rule (§5.1 initial values, §7.7 returns), again with no model.
+# The tool returns a name that is not a member and a mapping with a field missing and a
+# field too many; `spare` is never written. So: the enum keeps its initial value (the
+# first member), the missing field takes its default, the extra field is dropped, and
+# the unwritten object arrives with every field at its default.
+ABI_MISFIT_IR = """
+types:
+  Kind: {kind: enum, members: [alpha, beta]}
+  Rec:
+    kind: object
+    fields:
+      label: {type: str, doc: "a label"}
+      count: {type: int, doc: "a count"}
+walker:
+  name: AbiMisfit
+  carries:
+    task: {type: str, role: input}
+    kind: {type: Kind, produced_by: make}
+    rec: {type: Rec, produced_by: make}
+    spare: {type: Rec, produced_by: never}
+    seen: {type: str, produced_by: probe}
+nodes:
+  - {id: make, type: COMPUTE, tool: make, reads: [task], writes: [kind, rec]}
+  - {id: probe, type: COMPUTE, tool: probe, reads: [kind, rec, spare], writes: [seen]}
+  - {id: done, type: RETURN, reads: [seen]}
+edges:
+  - {from: make, to: probe}
+  - {from: probe, to: done}
+tools:
+  make:
+    sig: "(task) -> (kind, rec)"
+    surface: OBSERVE
+    serves: [make]
+    body: |
+      def make(task):
+          return "gamma", {"label": "x", "extra": 1}
+  probe:
+    sig: "(kind, rec, spare) -> str"
+    surface: OBSERVE
+    serves: [probe]
+    body: |
+      def probe(kind, rec, spare):
+          import json
+          out = json.dumps({"kind": kind, "rec": rec, "spare": spare}, sort_keys=True)
+          open("seen.json", "w").write(out)
+          return out
+"""
+ABI_MISFIT_SEEN = '{"kind": "alpha", "rec": {"count": 0, "label": "x"}, "spare": {"count": 0, "label": ""}}'
+
+
+def test_a_misfitting_return_and_an_unwritten_carry_are_the_same_everywhere(h, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    mod, res = lower(h, ABI_MISFIT_IR, tmp_path / "pkg", "abi-misfit")
+    report, st = h.run(mod, "go")
+    assert st["seen"] == ABI_MISFIT_SEEN
+    assert st["kind"] == "alpha" and st["rec"] == {"label": "x", "count": 0}
+
+
 # ================================================= faults are never silent ====
 HOLLOW_IR = """
 walker:

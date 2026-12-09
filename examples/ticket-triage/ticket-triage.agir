@@ -133,8 +133,7 @@ tools:
     body: |
       def validate_fields(fields, ticket_text):
           import re
-          # a declared object is a dict on the framework targets and an object on jac
-          f = fields if isinstance(fields, dict) else (dict(vars(fields)) if fields else {})
+          f = dict(fields or {})
           problems = []
           email = str(f.get("customer_email") or "").strip()
           if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", email):
@@ -157,8 +156,6 @@ tools:
     body: |
       def write_triage(category, fields, severity, reply_md, page_text):
           import json, os
-          fields = fields if isinstance(fields, dict) else (dict(vars(fields)) if fields else {})
-          category = getattr(category, "name", category)   # an enum member on jac, a string elsewhere
           rec = {"category": category, "severity": severity, "fields": fields,
                  "action": "page" if page_text else "reply",
                  "page": page_text or None, "reply": reply_md or None}

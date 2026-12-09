@@ -755,6 +755,14 @@ def _assign_carry(tgt: any, expr: str, carries: any, types: any) -> str {
     # Latent since the arm was written: mesh-analysis was the first skill with a
     # float carry, and it failed COMPILE on this line alone.
     if tt == "float" { return f"        self.{_safe(str(tgt))} = float(str(_as_num({expr}, self.{_safe(str(tgt))}, False)));"; }
+    # A declared enum or object: the last arm of the same family. A code tool that
+    # classified or built a record had its answer thrown away here, so the carry
+    # kept its default and a guard on it took the default member's branch. The
+    # coercion is the type's own (_emit_types): the member or obj itself, a member's
+    # name, or a mapping of fields (ais-spec §7.7); anything else keeps the carry.
+    if (tt in types) and isinstance(types[tt], dict) and (types[tt].get("kind") in ["enum", "object"]) {
+        return f"        self.{_safe(str(tgt))} = _sigil_as_{tt}({expr}, self.{_safe(str(tgt))});";
+    }
     return f"        {expr};  # -> {tgt} ({tt}); carry keeps default";
 }
 
@@ -1538,11 +1546,15 @@ def _emit_tools(ir: any) -> str {
         out.append("def " + fnm + "__impl(" + sig_params + "):");
         for fl in _body_lines(_rewrite_exec_subprocess(body), params) { out.append(fl); }
         pairs = _j(", ", [("(" + _q(str(p)) + ", " + _safe(str(p)) + ")") for p in params]);
-        fwd = _j(", ", [_safe(str(p)) for p in params]);
+        # The tool boundary (ais-spec §7.7): a declared object reaches the body as a
+        # mapping and a declared enum as its member's name, whatever this backend
+        # holds in the carry; the result converts back. The wrapper is the one
+        # place every call passes through, so it is the one place that converts.
+        fwd = _j(", ", [("_sigil_abi_in(" + _safe(str(p)) + ")") for p in params]);
         out.append("");
         out.append("def " + fnm + "(" + sig_params + "):");
         out.append("    return _tui_tool(" + _q(str(name)) + ", [" + pairs + "], "
-                   + "lambda: " + fnm + "__impl(" + fwd + "))");
+                   + "lambda: _sigil_abi_out(" + fnm + "__impl(" + fwd + ")))");
         serves = _list(t.get("serves"));
         if surf == "OBSERVE" { sense_tools.append([name, params, serves]); }
         elif surf.startswith("ACT") { act_tools.append([name, params, serves]); }
@@ -1658,6 +1670,51 @@ def _emit_types(ir: any) -> str {
                     out.append(f"sem {name}.{_safe(fname2)} = {_q(f2['doc'])};");
                 }
             }
+        }
+    }
+    # The return half of the tool boundary (ais-spec §7.7). A tool body hands back
+    # a declared enum as its member's name and a declared object as a mapping; the
+    # walker holds the member and the obj. One typed coercion per declared type,
+    # called by _assign_carry. Total like every other carry coercion here: a value
+    # that does not fit leaves the carry as it was.
+    for kv3 in _items(types) {
+        cname = kv3[0];
+        ct = kv3[1];
+        if not isinstance(ct, dict) { continue; }
+        if ct.get("kind") == "enum" {
+            out.append(f"def _sigil_as_{cname}(v: any, cur: {cname}) -> {cname} {{");
+            out.append(f"    if isinstance(v, {cname}) {{ return v; }}");
+            out.append("    nm = str(getattr(v, \"name\", v)).strip();");
+            for m in _list(ct.get("members")) {
+                out.append(f"    if nm == {_q(str(m))} {{ return {cname}.{m}; }}");
+            }
+            out.append("    return cur;");
+            out.append("}");
+        } elif ct.get("kind") == "object" {
+            out.append(f"def _sigil_as_{cname}(v: any, cur: {cname}) -> {cname} {{");
+            out.append(f"    if isinstance(v, {cname}) {{ return v; }}");
+            out.append("    if not isinstance(v, dict) { return cur; }");
+            out.append(f"    made = {cname}();");
+            for fkv3 in _items(ct.get("fields")) {
+                fn3 = fkv3[0];
+                fdef = fkv3[1];
+                ft3 = str(_jac_type(fdef.get("type") if isinstance(fdef, dict) else fdef, types)[0]);
+                fs = _safe(fn3);
+                got = "v[" + _q(str(fn3)) + "]";
+                if ft3 == "str" { rhs = f"str({got})"; }
+                elif ft3 == "int" { rhs = f"int(_as_num({got}, made.{fs}, True))"; }
+                elif ft3 == "float" { rhs = f"float(str(_as_num({got}, made.{fs}, False)))"; }
+                elif ft3 == "bool" { rhs = f"bool({got})"; }
+                elif (ft3 in types) and (types[ft3].get("kind") in ["enum", "object"]) { rhs = f"_sigil_as_{ft3}({got}, made.{fs})"; }
+                else { rhs = ""; }
+                if rhs {
+                    out.append("    if (" + _q(str(fn3)) + " in v) and (" + got + " is not None) { made." + fs + " = " + rhs + "; }");
+                } else {
+                    out.append("    if (" + _q(str(fn3)) + " in v) and (" + got + " is not None) { setattr(made, " + _q(str(fs)) + ", " + got + "); }");
+                }
+            }
+            out.append("    return made;");
+            out.append("}");
         }
     }
     return _j("\n", out);

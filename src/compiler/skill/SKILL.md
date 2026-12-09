@@ -182,21 +182,16 @@ node's `writes` lists the carries in the same order.
 Parameters bind to carries by name: a parameter `ticket_text` receives the carry
 `ticket_text`. Name them the same.
 
-**Do not assume how a typed value arrives in a tool body.** The targets differ:
+A typed value has one form at the tool boundary, the same on every target:
 
-| the carry's type | on `adk`, `openai-agents`, `maf` | on `jac` |
+| the carry's type | a tool body receives | a tool body returns |
 |---|---|---|
-| a declared object | a `dict` | an object with attributes |
-| a declared enum | a string, the member's name | an enum member |
-| `str`, `int`, `float`, `bool` | the same everywhere | the same everywhere |
+| a declared object | a `dict` with every declared field | a `dict`; a missing field takes its default |
+| a declared enum | a `str`, the member's name | the member's name |
+| `str`, `int`, `float`, `bool`, `list`, `dict` | that value | that value |
 
-So a tool that reads an object or an enum normalises it first. Then one AG-IR runs
-on every target:
-
-```python
-fields = fields if isinstance(fields, dict) else (dict(vars(fields)) if fields else {})
-category = getattr(category, "name", category)
-```
+So read `fields["severity"]` and compare `category == "billing"`. Do not use attribute
+access (`fields.severity`) or `.name`/`.value`: they are not portable.
 
 These common tools are built in. Declare the name with no `body` and the compiler
 supplies it:
@@ -354,8 +349,7 @@ tools:
     body: |
       def validate_fields(fields, ticket_text):
           import re
-          # a declared object is a dict on the framework targets and an object on jac
-          f = fields if isinstance(fields, dict) else (dict(vars(fields)) if fields else {})
+          f = dict(fields or {})
           problems = []
           email = str(f.get("customer_email") or "").strip()
           if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", email):
@@ -378,8 +372,6 @@ tools:
     body: |
       def write_triage(category, fields, severity, reply_md, page_text):
           import json, os
-          fields = fields if isinstance(fields, dict) else (dict(vars(fields)) if fields else {})
-          category = getattr(category, "name", category)   # an enum member on jac, a string elsewhere
           rec = {"category": category, "severity": severity, "fields": fields,
                  "action": "page" if page_text else "reply",
                  "page": page_text or None, "reply": reply_md or None}

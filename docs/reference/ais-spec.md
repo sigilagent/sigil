@@ -618,6 +618,13 @@ walker:
 - A carry MUST NOT be named with a bare tool-parameter name (§7.4). This is the single
   most damaging naming error in the instruction set.
 
+**Initial value.** A carry that nothing has written yet, and an input carry the invocation
+does not supply, holds the default of its type: the empty string for `str`, `0` for `int`,
+`0.0` for `float`, `false` for `bool`, an empty list, an empty mapping, and null for `any`.
+An **enum** carry starts at its first declared member. An **object** carry starts with
+every field at its own default. A backend MUST use these values, so that a guard or a
+tool reading an unwritten carry sees the same thing on every backend.
+
 **Directionality.** A data edge exists between two instructions wherever one's `writes`
 intersects the other's `reads`. The data plane is therefore derivable, not declared: the
 graph of who-produces-what-for-whom falls out of the instruction list, and a validator
@@ -832,7 +839,9 @@ types:
       width: { type: int, doc: "page width in points" }
 ```
 
-- An **enum** declares `members`, and is the result type of a `SELECT`.
+- An **enum** declares `members`, and is the result type of a `SELECT`. A tool body sees
+  an enum value as the member's name, and an object value as a mapping of its fields
+  (§7.7), whatever the backend holds internally.
 - An **object** declares `fields`, each with a `type` and optionally a `doc`. Object fields
   MUST have defaults (or a default MUST be synthesizable) and SHOULD NOT be declared
   optional-or-null: a nullable field in a structured-generation schema is an invitation to
@@ -865,7 +874,8 @@ expects a `dict` is a crash, and it is avoidable at compile time.
 ## 7. The calling convention
 
 This section is the ABI. It specifies how an instruction's `reads` become the arguments of
-the tool or slot it dispatches to. It exists because the most common way a well-formed
+the tool or slot it dispatches to, and (§7.7) what value a tool body receives for each and
+what it may return. It exists because the most common way a well-formed
 program produces garbage is not a bad instruction — it is a *correctly executed* tool call
 with the right values in the wrong parameters.
 
@@ -960,6 +970,58 @@ the same cap in the slot's declaration and at every call site — a slot declare
 parameters than its call site supplies is a broken program. When an instruction's `reads`
 exceed the cap, the excess SHOULD be folded into one composed context operand rather than
 dropped, since a dropped read is an operand the slot needed and cannot ask for.
+
+### 7.7 Values at the tool boundary
+
+§7.1–§7.4 decide *which* carry a parameter binds to. This subsection decides *what value*
+the tool body then receives, and what it may hand back. A tool body is plain code that
+knows nothing of the backend running it, and the same body MUST behave the same on every
+backend. So the representation of a typed value at this boundary is part of the ABI, not a
+backend's choice.
+
+**In: what a tool body receives**, by the declared type of the bound carry (§6):
+
+| Declared type | The tool body receives |
+|---|---|
+| `str`, `int`, `float`, `bool` | that scalar |
+| `list`, `list[T]` | a sequence, each element as this table gives for `T` |
+| `dict` | a mapping |
+| an **object** (§6.2) | a **mapping** from field name to value, with one key for every declared field; each value as this table gives for the field's type |
+| an **enum** (§6.2) | a **string**: the member's name, spelled as in `members` |
+| unbound (§7.1 rule 6) | a null value |
+
+For a Python tool body the mapping is a `dict`, the sequence a `list` and the string a
+`str` (a subclass is conforming), so that `isinstance(v, dict)`, `v["field"]`, `v.get(...)`,
+`dict(v)`, iteration over keys, `member == "name"` and JSON serialization all work.
+
+**Out: what a tool body may return** into a carry of a declared type:
+
+| The write carry's type | The tool body returns |
+|---|---|
+| an **object** | a mapping from field name to value. A field the mapping omits takes the field's default (§5.1); a key that is not a declared field is ignored. |
+| an **enum** | the member's name as a string |
+
+A value the body received at this boundary and returns unchanged is also a valid result
+for that type.
+
+**Requirements.**
+
+- A backend MAY hold a carry in any internal representation (a class instance, a native
+  enum member). It MUST convert to the forms above on every tool call and from them on
+  every tool return. A backend that hands a tool body its internal representation is
+  non-conforming.
+- A backend MUST store a conforming return in the write carry. It MUST NOT discard it.
+- A returned value that does not fit the carry's type (a string that names no member, a
+  non-mapping for an object) is not stored: the carry keeps its prior value. A backend
+  SHOULD record this.
+- A guard over an enum carry compares against the member's name (`kind == 'beta'`), and
+  MUST take the same branch whether a `SELECT` or a tool produced the value.
+- A tool body MUST NOT rely on anything beyond the tables: not attribute access on an
+  object (`rec.label`), not an enum member's `.name` or `.value`. A backend MAY tolerate
+  such forms for bodies written before this subsection; they are not portable.
+
+This subsection does not apply to SU slots. What a model sees for an operand, and the
+schema its result must satisfy, are §5.2 and §6.2.
 
 ---
 
