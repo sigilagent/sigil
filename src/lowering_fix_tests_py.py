@@ -46,3 +46,23 @@ def _send_render(body, text):
     ns = {}
     exec(src, ns)
     return ns["_f"](text)
+
+
+def _budget_probe(ns, runs, per_run, reset):
+    """Simulate `runs` consecutive tools/call runs in ONE warm runtime, each visiting
+    `per_run` nodes; return the 1-based index of the first run whose step budget
+    tripped (0 = none did). `reset` calls the runtime's per-run reset first, as the
+    emitted run() does."""
+    _os.environ["AGIR_TUI"] = "0"
+    _os.environ.pop("AGIR_PROGRESS", None)
+    _os.environ.pop("AGIR_STEP_BUDGET", None)
+    ns["_NVISITS"] = 0
+    for r in range(1, runs + 1):
+        if reset:
+            ns["_run_reset"]()
+        try:
+            for _ in range(per_run):
+                ns["_progress"]("n")
+        except RuntimeError:
+            return r
+    return 0

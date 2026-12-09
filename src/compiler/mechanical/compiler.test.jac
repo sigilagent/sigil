@@ -58,7 +58,7 @@ test "a complete-def tool body is delegated to, not just nested" {
     src = transpile_ir(DEF_BODY_IR, "shout_def");
     assert "def _upcase(text=None):" in src;
     assert "def upcase(text):" in src;               # the body rode along verbatim
-    assert "    return upcase(text)" in src;         # …and is actually CALLED
+    assert "    return upcase(text=text)" in src;    # …and is actually CALLED
 }
 
 test "a bare-statement tool body is left alone" {
@@ -710,7 +710,9 @@ test "SIGIL_SLOT_BUDGET=0 emits no cap at all" {
     os.environ["SIGIL_SLOT_BUDGET"] = "0";
     src = transpile_ir(BUDGET_IR, "researcher");
     del os.environ["SIGIL_SLOT_BUDGET"];
-    assert "max_tokens" not in src;
+    # no SLOT declares a cap (the runtime's reasoning-token floor names max_tokens
+    # in its own code, so the whole module is the wrong haystack)
+    assert not [ln for ln in src.split("\n") if "by llm(" in ln and "max_tokens" in ln];
     assert "by llm(tools=[lookup, *_skill_tools()]);" in src;
 }
 
@@ -1082,7 +1084,7 @@ test "an inlined tool body's __main__ stdin harness is stripped, not run" {
     assert 'if __name__ == "__main__":' not in src;   # the harness never rides in
     assert "json.load(sys.stdin)" not in src;          # …so it can't fire on empty stdin
     assert "def tool(content: str, path: str) -> str:" in src;   # the real def stays
-    assert "return tool(content, path)" in src;        # …and is delegated to
+    assert "return tool(content=content, path=path)" in src;   # …and is delegated to
 }
 
 test "every tool is emitted as a traced wrapper around its impl" {
@@ -1135,14 +1137,27 @@ test "a bool verdict is assigned to its carry, not discarded" {
     assert "carry keeps default" not in src;
 }
 
-test "the delegating call forwards params by name and Nones the rest" {
+test "the delegating call forwards params by name and leaves a defaulted extra to its default" {
     ir = DEF_BODY_IR.replace(
         "      def upcase(text):\n          return (text or \"\").upper()",
         "      def upcase(text, style=None):\n          return (text or \"\").upper()"
     );
     src = transpile_ir(ir, "shout_extra");
     # `text` is a wrapper param, `style` is not — it must not be invented.
-    assert "    return upcase(text, None)" in src;
+    assert "    return upcase(text=text)" in src;
+}
+
+test "a defaulted inner param the sig omits keeps its default, a required one gets None" {
+    # weighted-gdp-calc (jac arm): sig `(xlsx_file)`, body `def recalc_workbook(xlsx_file,
+    # timeout=30)` was called as (xlsx_file, None) -> `timeout None soffice` exit 125 in
+    # 0.1s, reported as "macro not configured", and the fix loop spun for 15 minutes
+    ir = DEF_BODY_IR.replace(
+        "      def upcase(text):\n          return (text or \"\").upper()",
+        "      def upcase(text, timeout=30, *, mode=\"x\", need):\n          return (text or \"\").upper() * int(timeout)"
+    );
+    src = transpile_ir(ir, "shout_default");
+    assert "    return upcase(text=text, need=None)" in src, [l for l in src.split("\n") if "return upcase(" in l];
+    assert "timeout=None" not in src and "mode=None" not in src;
 }
 
 test "a body with helper defs delegates to `run`, not to nothing" {
@@ -1153,7 +1168,7 @@ test "a body with helper defs delegates to `run`, not to nothing" {
         "      def clean(s):\n          return (s or \"\").strip()\n\n      def run(text):\n          return clean(text).upper()"
     );
     src = transpile_ir(ir, "shout_helpers");
-    assert "    return run(text)" in src;             # the entry def is CALLED
+    assert "    return run(text=text)" in src;        # the entry def is CALLED
     assert "\n    return clean(" not in src;          # …not the helper (line-anchored:
                                                       # the body's own `return clean(...)`
                                                       # sits deeper inside `def run`)

@@ -27,7 +27,7 @@ import ast;
 import from .compiler.mechanical.compiler { transpile_ir }
 import from .compiler.mechanical.pyembed { embedded_py }
 
-import from .lowering_fix_tests_py { _runtime_ns, _asset_text }
+import from .lowering_fix_tests_py { _runtime_ns, _asset_text, _budget_probe }
 
 
 # ---------------------------------------------------------------- the injected runtime
@@ -1739,9 +1739,17 @@ test "the dependency preflight captures every pip call it makes" {
 
 test "the tuning hooks are default-on with an opt-out, and SIGIL_THINK stays opt-in" {
     rt = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "compiler", "mechanical", "assets", "osp_runtime.py.txt")).read();
-    # the Popen patch is global, so it has a switch; the litellm hook only installs when asked
+    # the Popen patch is global, so it has a switch; so does the litellm hook (its
+    # reasoning-token floor), and with SIGIL_THINK unset AND the floor off it is not
+    # installed at all
     assert "if _sigil_on(\"SUBPROCESS_FIX\"):" in rt;
-    assert "if mode in (\"\", \"off\", \"default\"):" in rt;
+    assert "if not mode and not _sigil_on(\"REASONING_FLOOR\"):" in rt;
+    # SIGIL_THINK stays opt-in: unset, no effort/think kwarg is ever injected
+    tk = _runtime_ns()["_think_kwargs"];
+    for m in ["openai/gpt-5.5", "ollama_chat/glm-5.2", "gpt-4o"] {
+        kw = tk({"model": m, "max_tokens": 96}, "");
+        assert "reasoning_effort" not in kw and "think" not in kw, m;
+    }
     pf = preflight_src({"py": {"pandas": {"pip": "pandas"}}, "bin": {}});
     assert "SIGIL_VERSION_PARITY" in pf, "version parity has no opt-out";
 }
@@ -2179,4 +2187,151 @@ glob ABI_MISFIT_SEEN: str = '{\"kind\": \"alpha\", \"rec\": {\"count\": 0, \"lab
 test "a misfitting return and an unwritten carry are the same as on every other backend" {
     (seen, log) = _abi_run(ABI_MISFIT_IR, "abi_misfit");
     assert seen == ABI_MISFIT_SEEN, log[-1200:];
+}
+
+
+# ------------------------------------------------- warm-process (MCP) run isolation
+
+test "run() resets run-scoped runtime state first, so a warm MCP server's Nth call starts clean" {
+    # radar-vital-signs, jac arm: `--mcp` keeps the module loaded across tools/call and
+    # the step budget counted visits ACROSS calls; the 3rd call aborted at 257 visits
+    src = transpile_ir(DIAMOND_IR, "diamond");
+    body = src[src.index("def run(task: str"):];
+    assert "_run_reset();" in body, "run() must reset run-scoped state";
+    # first statement, ahead of everything that RECORDS this call's state
+    assert body.index("_run_reset();") < body.index("llm = model;");
+    assert body.index("_run_reset();") < body.index("_note_input_path(");
+    assert body.index("_run_reset();") < body.index("_note_task_text(");
+    assert body.index("_run_reset();") < body.index("_join_reset();");
+    ns = _runtime_ns();
+    # 20 consecutive 200-visit runs in one process: without the reset the budget
+    # (256) trips on run 2; with it, never
+    assert _budget_probe(ns, 20, 200, False) == 2;
+    assert _budget_probe(ns, 20, 200, True) == 0;
+    # one run that really loops still aborts loudly
+    assert _budget_probe(ns, 1, 300, True) == 1;
+    # the path registries, task text and join arrivals start over
+    ns["_INPUT_PATHS"].add("/root/in.xlsx");
+    ns["_DEST_PATHS"].add("/root/out.xlsx");
+    ns["_WRITTEN_PATHS"].add("/root/tmp.py");
+    ns["_TASK_TEXT"]["t"] = "an old task";
+    ns["_JOIN_ARRIVALS"]["d"] = 1;
+    ns["_LOOP_VISITS"]["loop"] = 3;
+    ns["_run_reset"]();
+    assert not ns["_INPUT_PATHS"] and not ns["_DEST_PATHS"] and not ns["_WRITTEN_PATHS"];
+    assert ns["_TASK_TEXT"]["t"] == "" and not ns["_JOIN_ARRIVALS"];
+    assert not ns["_LOOP_VISITS"];
+    # ESCALATE's scripted replies start from the first one on every call
+    os.environ["SIGIL_HUMAN_ANSWERS"] = '["yes"]';
+    for _ in range(2) {
+        ns["_run_reset"]();
+        _esc = ns["_sigil_escalate"]("ask", "Proceed?", [], ["yes", "no"], None, None);
+        assert _esc["status"] == "answered" and _esc["answer"] == "yes", _esc;
+    }
+    del os.environ["SIGIL_HUMAN_ANSWERS"];
+    # a run that raised inside a no-think retry left SIGIL_THINK forced off: restored
+    os.environ["SIGIL_THINK"] = "low";
+    ns["_nothink_push"]();
+    assert os.environ["SIGIL_THINK"] == "false";
+    ns["_run_reset"]();
+    assert os.environ["SIGIL_THINK"] == "low" and not ns["_NOTHINK_STACK"];
+    # ...and a knob that was UNSET before the push is unset again
+    del os.environ["SIGIL_THINK"];
+    ns["_nothink_push"]();
+    assert os.environ["SIGIL_THINK"] == "false";
+    ns["_run_reset"]();
+    assert "SIGIL_THINK" not in os.environ;
+}
+
+test "a reasoning model's tight slot cap is floored while it reasons, and 'think off' maps per provider" {
+    # gpt-5.5 at its default effort spent a 96-token enum cap on hidden reasoning ->
+    # OutputTruncatedError (jac arm: weighted-gdp-calc, citation-check)
+    ns = _runtime_ns();
+    tk = ns["_think_kwargs"];
+    os.environ.pop("SIGIL_REASONING_MIN_TOKENS", None);
+    # no SIGIL_THINK at all: effort untouched, cap floored
+    kw = tk({"model": "openai/gpt-5.5", "max_tokens": 96}, "");
+    assert kw["max_tokens"] == 8192 and "reasoning_effort" not in kw;
+    # think off on OpenAI = reasoning_effort, never think=False; cap then stands
+    kw = tk({"model": "gpt-5.5", "max_tokens": 96}, "false");
+    assert kw["reasoning_effort"] == "none" and "think" not in kw and kw["max_tokens"] == 96;
+    assert tk({"model": "gpt-5-mini", "max_tokens": 96}, "none")["reasoning_effort"] == "minimal";
+    assert tk({"model": "o3", "max_tokens": 96}, "false")["reasoning_effort"] == "low";
+    # an explicit effort passes through and the floor holds
+    kw = tk({"model": "openai/gpt-5.5", "max_completion_tokens": 600}, "low");
+    assert kw["reasoning_effort"] == "low" and kw["max_completion_tokens"] == 8192;
+    # a cap already above the floor is never LOWERED
+    assert tk({"model": "gpt-5.5", "max_tokens": 32000}, "low")["max_tokens"] == 32000;
+    # ollama thinkers keep think=False
+    kw = tk({"model": "ollama_chat/glm-5.2", "max_tokens": 96}, "false");
+    assert kw["think"] == False and kw["max_tokens"] == 96;
+    # non-reasoning models and look-alike names are untouched
+    assert tk({"model": "gpt-4o", "max_tokens": 96}, "low") == {"model": "gpt-4o", "max_tokens": 96};
+    assert tk({"model": "openai/gpt-4o-2024", "max_tokens": 96}, "") == {"model": "openai/gpt-4o-2024", "max_tokens": 96};
+    # the floor is env-tunable and 0 disables it
+    os.environ["SIGIL_REASONING_MIN_TOKENS"] = "0";
+    assert tk({"model": "gpt-5.5", "max_tokens": 96}, "")["max_tokens"] == 96;
+    del os.environ["SIGIL_REASONING_MIN_TOKENS"];
+    os.environ["SIGIL_REASONING_FLOOR"] = "0";
+    assert tk({"model": "gpt-5.5", "max_tokens": 96}, "")["max_tokens"] == 96;
+    del os.environ["SIGIL_REASONING_FLOOR"];
+    os.environ["SIGIL_REASONING_MIN_TOKENS"] = "2048";
+    assert tk({"model": "gpt-5.5", "max_tokens": 96}, "")["max_tokens"] == 2048;
+    del os.environ["SIGIL_REASONING_MIN_TOKENS"];
+}
+
+# ------------------------------------------------- tool ABI: a def body's defaults hold
+glob DEFAULTED_TOOL_IR: str = """---
+name: recalc
+description: Recalculate a workbook.
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+types: {}
+tools:
+  recalc_probe:
+    sig: "(xlsx_file) -> str"
+    surface: SENSE
+    doc: "Recalculate the workbook."
+    body: |
+      def recalc_probe(xlsx_file: str, timeout: int = 30, *, mode="full", need):
+          return "%s|%s|%s|%s" % (xlsx_file, timeout, mode, need)
+walker:
+  name: RecalcAgent
+  carries:
+    task:
+      type: str
+      role: input
+    out:
+      type: str
+      produced_by: rc
+nodes:
+  - id: rc
+    type: SENSE
+    owner: code
+    op: recalc_probe
+    reads: [task]
+    writes: [out]
+  - id: done
+    type: TERMINAL
+edges:
+  - {from: rc, to: done, modality: mandatory}
+""";
+
+test "a tool def's defaulted params the sig omits keep their defaults; a required one gets None" {
+    # weighted-gdp-calc (jac arm): sig `(xlsx_file)`, body `def recalc_workbook(xlsx_file,
+    # timeout=30)` was called as (xlsx_file, None) -> `timeout None soffice` exit 125 in
+    # 0.1s, reported as "macro not configured", and the fix loop spun for 15 minutes
+    src = transpile_ir(DEFAULTED_TOOL_IR, "recalc");
+    calls = [l for l in src.split("\n") if l.strip().startswith("return recalc_probe(")];
+    assert calls == ["    return recalc_probe(xlsx_file=xlsx_file, need=None)"], calls;
+    # and the emitted impl, executed, really runs with the def's own defaults
+    L = src.split("\n");
+    i = next((k for (k, ln) in enumerate(L) if ln.startswith("def _recalc_probe__impl(")), -1);
+    assert i >= 0, "impl not emitted";
+    j = next((k for (k, ln) in enumerate(L) if k > i and ln.startswith("def ")), len(L));
+    ns: dict[str, any] = {};
+    exec("\n".join(L[i:j]), ns);
+    assert ns["_recalc_probe__impl"]("book.xlsx") == "book.xlsx|30|full|None";
 }
