@@ -27,49 +27,12 @@ import shutil;
 import subprocess;
 import from .sigil_runtime { sigil_home, _jac_bin, entry_script, project_root, repo_root }
 import from .sigil_api { child_env, JSON_MARKER }
+import from .compiler.check { agir_name, gate_report }
 
 glob EDIT_TURNS: int = 60;
 
-# The name sigil files an AG-IR under: its frontmatter `name`, slugged.
-def agir_name(agir: str) -> str {
-    for line in str(agir).splitlines() {
-        s = line.strip();
-        if s.startswith("name:") {
-            raw = s.split(":", 1)[1].strip().strip("\"").strip("'");
-            return re.sub(r"[^a-z0-9_]+", "_", raw.lower()).strip("_") or "untitled_agent";
-        }
-    }
-    return "untitled_agent";
-}
-
-# The compile oracle on one text: {ok, report}. The `gate` verb prints this
-# report, so the editor, the chat's tools and an authoring agent running
-# `sigil gate` all judge an AG-IR the same way.
-def gate_report(ir_src: str, name: str = "") -> dict[str, any] {
-    import from .compiler.ai.gates { compile_gate, gate_type_unification, det_overloaded }
-    import from .compiler.ai.author_direct { _views_from_ir }
-    gname = name or agir_name(ir_src);
-    try {
-        gv = compile_gate(ir_src, gname);
-    } except Exception as e {
-        return {"ok": False, "report": "gate: FAILED\n" + str(e)[:2000]};
-    }
-    if not gv.ok {
-        return {"ok": False, "report": "gate: FAILED\n" + str(gv.errors)};
-    }
-    g9 = gate_type_unification(ir_src);
-    if g9 {
-        return {"ok": False, "report": "gate: FAILED  (COMPILE ok, G4 found " + str(len(g9)) + " issue(s))\n"
-                                       + "\n".join(["  - " + str(i) for i in g9])};
-    }
-    (wf, vb) = _views_from_ir(ir_src);
-    det = det_overloaded(wf);
-    if det {
-        return {"ok": False, "report": "gate: FAILED  (G2_OVERLOAD: mega-slot lumping, " + str(len(det)) + " node(s))\n"
-                                       + "\n".join(["  - " + str(d) for d in det])};
-    }
-    return {"ok": True, "report": "gate: ok  (" + str(len(gv.module_src.splitlines())) + " lines lowered)"};
-}
+# agir_name and gate_report live in src/compiler/check.jac, which the lean compiler
+# (src/sigilc.jac) shares; they are imported above so callers here keep their import.
 
 # Gate, then register as the next version of `name`. A failing gate saves nothing.
 def save(agir: str) -> dict[str, any] {

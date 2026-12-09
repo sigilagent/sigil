@@ -5,11 +5,15 @@ classic compiler:
 
 ```
 src/compiler/
+  check.jac          gate_report / check_report: the compile oracle on one AG-IR text,
+                     shared by `sigil gate`, the Studio editor and `sigilc check`
   mechanical/        the LOWER back-end — deterministic, judgment-free
     compiler.jac       transpile_ir(ir_text, name) -> .jac source
     assets/            runtime helpers injected verbatim into generated modules
     targets.jac        agent-framework targets: AG-IR -> Google ADK / OpenAI Agents SDK /
     agir_lower.py        Microsoft Agent Framework (see docs/reference/agent-framework-targets.md)
+    jacbin.jac         where `jac check` comes from: an installed jac, or the runtime
+                       the lean binary is built on
   ai/                the LIFT front-end — authors the AG-IR under a faithfulness constraint
     lift_types.jac     Rule / RuleSet / verdicts — the typed vocabulary
     ir_views.jac       the four AG-IR views (nodes/edges, carries, residency, tools, HIL)
@@ -23,6 +27,10 @@ src/compiler/
     report.jac         severity classification · status (failed|degraded|fixed|clean) · explain
     lift.jac           the public entrypoint: lift(skill, name, skill_dir) -> LiftResult
 ```
+
+`src/sigilc.jac` is the lean compiler: `check` and `lower` over an AG-IR that
+already exists, importing only `check.jac`, the mechanical half and the gate's own
+dependencies. It makes no model call (`src/sigilc.test.jac` proves it).
 
 Wiring: there is ONE compile pathway. `sigil compile` and `sigil register-skill
 <SKILL.md>` both run `compile_skill` (raise2 by default; `SIGIL_FRONTEND=legacy|staged`
