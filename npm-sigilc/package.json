@@ -1,0 +1,22 @@
+{
+  "name": "@sigilagent/sigilc",
+  "version": "0.0.0",
+  "description": "The lean Sigil compiler: check an AG-IR and lower it to Google ADK, the OpenAI Agents SDK or Microsoft Agent Framework. No model call.",
+  "keywords": ["agent", "compiler", "ag-ir", "google-adk", "openai-agents", "agent-framework", "workflow"],
+  "homepage": "https://sigilagent.com",
+  "bugs": "https://github.com/sigilagent/sigil/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sigilagent/sigil.git",
+    "directory": "npm-sigilc"
+  },
+  "license": "MIT",
+  "author": "Jayanaka Dantanarayana",
+  "bin": { "sigilc": "bin/sigilc.js" },
+  "files": ["bin/"],
+  "os": ["darwin", "linux"],
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "prepublishOnly": "test \"$npm_package_version\" != 0.0.0"
+  }
+}
