@@ -1877,6 +1877,10 @@ def _run_reset():
     _TASK_TEXT["t"] = ""
     _JOIN_ARRIVALS.clear()
     _LOOP_VISITS.clear()
+    # ESCALATE's scripted replies (SIGIL_HUMAN_ANSWERS) are read once into a queue
+    # and consumed in order: each call starts from the first reply again, or call 2
+    # finds the queue drained and reads every question as "no reply"
+    g["_SIGIL_HUMAN_QUEUE"] = None
     # a run that raised between _nothink_push and _nothink_pop left SIGIL_THINK
     # forced to "false": restore the value from before the first unmatched push
     if _NOTHINK_STACK:

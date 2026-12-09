@@ -2221,6 +2221,14 @@ test "run() resets run-scoped runtime state first, so a warm MCP server's Nth ca
     assert not ns["_INPUT_PATHS"] and not ns["_DEST_PATHS"] and not ns["_WRITTEN_PATHS"];
     assert ns["_TASK_TEXT"]["t"] == "" and not ns["_JOIN_ARRIVALS"];
     assert not ns["_LOOP_VISITS"];
+    # ESCALATE's scripted replies start from the first one on every call
+    os.environ["SIGIL_HUMAN_ANSWERS"] = '["yes"]';
+    for _ in range(2) {
+        ns["_run_reset"]();
+        _esc = ns["_sigil_escalate"]("ask", "Proceed?", [], ["yes", "no"], None, None);
+        assert _esc["status"] == "answered" and _esc["answer"] == "yes", _esc;
+    }
+    del os.environ["SIGIL_HUMAN_ANSWERS"];
     # a run that raised inside a no-think retry left SIGIL_THINK forced off: restored
     os.environ["SIGIL_THINK"] = "low";
     ns["_nothink_push"]();
