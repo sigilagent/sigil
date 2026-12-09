@@ -16,8 +16,8 @@ once. It sends no telemetry.
 
 | When | What was observed | How |
 |---|---|---|
-| every run after the first | no network system call at all | `strace -f -e trace=%network sigilc check ...` and `lower`, `version`: empty |
-| the first run (the one-time unpack) | one IPv6 socket created and bound to `::1` on an ephemeral port. No `connect`, no send. | `strace -f -e trace=socket,connect,sendto,bind` |
+| every run after the first | no network system call at all | `strace -f -e trace=%network` on `check`, `lower`, `skill`, `version`: empty. CI runs this on every pull request and fails on any call. |
+| the first run (the one-time unpack) | one IPv6 socket created and bound to `::1` on an ephemeral port. No `connect`, no send. | the same trace on a first run. CI fails on any `connect`, `sendto` or `sendmsg`. |
 | the first run with networking removed | works | CI runs it in a container with `--network none` on every pull request |
 
 So: `sigilc` never makes an outbound connection. To hold it to that, run it with the
@@ -52,8 +52,9 @@ Agent Framework), under the keys and approvals you already have for it.
 ## Code execution
 
 `sigilc` does not execute the AG-IR. A tool `body` is parsed and type-checked, never
-run: an AG-IR whose tool body writes a file at import time, checked and lowered to all
-three targets, wrote nothing.
+run. `src/sigilc.test.jac` checks and lowers, for every target, an AG-IR whose tool
+body writes a file when imported, when its `def` is evaluated and when it is called;
+none of the three files may appear.
 
 `check` starts one child process, the Python interpreter the binary carries, to
 type-check the lowered program. `lower` starts none.

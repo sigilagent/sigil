@@ -1,0 +1,60 @@
+name: parallel_join
+covers: [COMPUTE, RETURN]
+doc: An unconditional fan-out runs every branch, and the instruction the branches converge on runs once, after all of them, with every branch's result available.
+observe: [left, right, both]
+agir: |
+  walker:
+    name: ParallelJoin
+    carries:
+      task: {type: str, role: input}
+      seed: {type: int, produced_by: start}
+      left: {type: int, produced_by: left_arm}
+      right: {type: int, produced_by: right_arm}
+      both: {type: int, produced_by: join}
+  nodes:
+    - {id: start, type: COMPUTE, tool: seed_value, reads: [task], writes: [seed]}
+    - {id: left_arm, type: COMPUTE, tool: double, reads: [seed], writes: [left]}
+    - {id: right_arm, type: COMPUTE, tool: triple, reads: [seed], writes: [right]}
+    - {id: join, type: COMPUTE, tool: add, reads: [left, right], writes: [both]}
+    - {id: done, type: RETURN, reads: [both]}
+  edges:
+    - {from: start, to: left_arm}
+    - {from: start, to: right_arm}
+    - {from: left_arm, to: join}
+    - {from: right_arm, to: join}
+    - {from: join, to: done}
+  tools:
+    seed_value:
+      sig: "(task) -> int"
+      surface: OBSERVE
+      serves: [start]
+      body: |
+        def seed_value(task):
+            return len(task)
+    double:
+      sig: "(seed) -> int"
+      surface: OBSERVE
+      serves: [left_arm]
+      body: |
+        def double(seed):
+            return seed * 2
+    triple:
+      sig: "(seed) -> int"
+      surface: OBSERVE
+      serves: [right_arm]
+      body: |
+        def triple(seed):
+            return seed * 3
+    add:
+      sig: "(left, right) -> int"
+      surface: OBSERVE
+      serves: [join]
+      body: |
+        def add(left, right):
+            return left + right
+runs:
+  - id: both_branches_then_join_once
+    task: "abcd"
+    expect:
+      visits: {start: 1, left_arm: 1, right_arm: 1, join: 1, done: 1}
+      snapshot: {left: 8, right: 12, both: 20}

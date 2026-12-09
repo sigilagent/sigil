@@ -1,0 +1,97 @@
+name: extract_validate_loop
+covers: [EXTRACT, LOOP, MUTATE, BRANCH, COMPUTE]
+doc: A model extracts a record; code validates it; a capped loop sends it back for repair. Code, not the model, decides when to stop and where to go next.
+observe: [rec, ok, problems, level, verdict]
+agir: |
+  types:
+    Rec:
+      kind: object
+      fields:
+        email: {type: str, doc: "an email address"}
+        level: {type: int, doc: "1 to 4"}
+  walker:
+    name: ExtractValidateLoop
+    carries:
+      task: {type: str, role: input}
+      rec: {type: Rec, produced_by: pull}
+      ok: {type: bool, produced_by: validate}
+      problems: {type: str, produced_by: validate}
+      level: {type: int, produced_by: validate}
+      verdict: {type: str, produced_by: high}
+  nodes:
+    - {id: pull, type: EXTRACT, output: Rec, reads: [task], writes: [rec], doc: "Extract the record."}
+    - {id: validate, type: LOOP, cap: 2, tool: validate, reads: [rec, task], writes: [ok, problems, level]}
+    - {id: fix, type: MUTATE, output: Rec, reads: [rec, problems, task], writes: [rec], doc: "Correct the fields listed in problems."}
+    - {id: route, type: BRANCH, reads: [level]}
+    - {id: high, type: COMPUTE, tool: say_high, reads: [level], writes: [verdict]}
+    - {id: low, type: COMPUTE, tool: say_low, reads: [level], writes: [verdict]}
+    - {id: done, type: RETURN, reads: [verdict]}
+  edges:
+    - {from: pull, to: validate}
+    - {from: validate, to: route, guard: "ok"}
+    - {from: validate, to: fix, guard: "not ok"}
+    - {from: fix, to: validate}
+    - {from: route, to: high, guard: "level >= 3"}
+    - {from: route, to: low, guard: otherwise}
+    - {from: high, to: done}
+    - {from: low, to: done}
+  tools:
+    validate:
+      sig: "(rec, task) -> (ok, problems, level)"
+      surface: OBSERVE
+      serves: [validate]
+      body: |
+        def validate(rec, task):
+            problems = []
+            email = str(rec.get("email") or "")
+            if "@" not in email:
+                problems.append("email is not an address")
+            elif email not in (task or ""):
+                problems.append("email is not in the task")
+            try:
+                level = int(rec.get("level"))
+            except (TypeError, ValueError):
+                level = 0
+            if level not in (1, 2, 3, 4):
+                problems.append("level must be 1..4")
+            return (not problems), "; ".join(problems), max(1, min(4, level or 1))
+    say_high:
+      sig: "(level) -> str"
+      surface: OBSERVE
+      serves: [high]
+      body: |
+        def say_high(level):
+            return "high:" + str(level)
+    say_low:
+      sig: "(level) -> str"
+      surface: OBSERVE
+      serves: [low]
+      body: |
+        def say_low(level):
+            return "low:" + str(level)
+runs:
+  - id: valid_first_time
+    task: "from a@b.co level four"
+    calls:
+      - [pull, {email: "a@b.co", level: 4}]
+    expect:
+      visits: {pull: 1, validate: 1, route: 1, high: 1, done: 1}
+      snapshot: {rec: {email: "a@b.co", level: 4}, ok: true, problems: "", level: 4, verdict: "high:4"}
+  - id: repaired_once
+    task: "from a@b.co level two"
+    calls:
+      - [pull, {email: "x@y.zz", level: 2}]
+      - [fix, {email: "a@b.co", level: 2}]
+    expect:
+      visits: {pull: 1, validate: 2, fix: 1, route: 1, low: 1, done: 1}
+      snapshot: {rec: {email: "a@b.co", level: 2}, ok: true, problems: "", level: 2, verdict: "low:2"}
+      prompts:
+        fix: ["email is not in the task"]
+  - id: cap_reached
+    task: "from a@b.co level two"
+    calls:
+      - [pull, {email: "nobody", level: 2}]
+      - [fix, {email: "nobody", level: 2}]
+    expect:
+      visits: {pull: 1, validate: 2, fix: 1, route: 1, low: 1, done: 1}
+      snapshot: {rec: {email: "nobody", level: 2}, ok: false, problems: "email is not an address", level: 2, verdict: "low:2"}

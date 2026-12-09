@@ -78,7 +78,7 @@ nodes:
     tool: validate_fields
     reads: [fields, ticket_text]
     writes: [fields_ok, field_problems, severity]
-    doc: "Check the extracted fields in code; repair at most twice, then advance."
+    doc: "Check the extracted fields in code. Two checks at most, so one repair, then advance."
   - id: fix_fields
     type: MUTATE
     output: TicketFields

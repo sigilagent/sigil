@@ -28,7 +28,7 @@ Deterministic, judgment-free — it belongs to the MECHANICAL half. The ai gate
 generated modules' PARALLEL lowering already uses that mechanism).
 """
 
-import from ...sigil_ais { canonical_opcode }
+import from src.sigil_ais { canonical_opcode }
 
 # control-flow node types that end a linear chain (a BRANCH fans out to
 # EXCLUSIVE alternatives — never a parallel stage; PARALLEL is already parallel)

@@ -1,0 +1,121 @@
+# The conformance suite
+
+One set of AG-IR programs, run on every backend, held to one set of expectations.
+
+An AG-IR is supposed to mean the same thing wherever it is lowered. The per-backend
+tests cannot show that: each one checks its own backend against what its author
+expected of it. This suite checks the backends against the program. A case says what
+the program does. A backend that does something else is wrong, whichever one it is.
+
+## What a case is
+
+A YAML file in `cases/`:
+
+```yaml
+name: select_branch
+covers: [SELECT, BRANCH, GENERATE, RETURN]
+doc: One sentence: the behaviour this case pins.
+observe: [lane, note]          # carries whose final value is compared
+agir: |
+  ...                          # the program
+runs:
+  - id: first_arm
+    task: "go"                 # optional
+    params: {}                 # optional: values for input carries
+    files: {}                  # optional: files to create before the run
+    calls:                     # what each model slot answers, in call order
+      - [pick, fast]
+      - [write_fast, "FAST NOTE"]
+    expect:
+      visits: {pick: 1, route: 1, write_fast: 1, done: 1}   # unlisted instructions: 0
+      snapshot: {lane: fast, note: "FAST NOTE"}
+      files: {}                # exact content of files the run must leave
+      prompts: {}              # slot -> text that must appear in what it was sent
+      # or, instead of all of the above:
+      # fault: true            # the run must abort (ais-spec §10.1)
+```
+
+A scripted answer is written once, in a neutral form: an enum member's name, a
+mapping for an object, a string for text. `conformance.py` turns it into what each
+backend's scripted model takes.
+
+## How the comparison is made
+
+No backend exposes its final carries the same way, so the suite does not ask them to.
+Before lowering, `conformance.prepare()` adds one instruction to the program in front
+of `RETURN`: a `COMPUTE` whose tool receives the observed carries and writes them to
+`snapshot.json`. Because that is an ordinary tool call, every case also holds every
+backend to the tool boundary (ais-spec §7.7).
+
+## Running it
+
+```bash
+# Google ADK, OpenAI Agents SDK, Microsoft Agent Framework
+pip install google-adk openai-agents agent-framework pyyaml pytest
+pytest src/compiler/mechanical/conformance_test.py
+
+# the Jac backend
+jac test src/conformance_tests.jac
+```
+
+Both are offline and deterministic, and both run in CI on every pull request.
+
+## Adding a case
+
+Write the YAML, run both commands. If the backends agree with you, you are done. If
+one does not, either it has a bug (fix it) or the spec does not say (decide, and write
+it into `docs/reference/ais-spec.md` first). A case must not assert a behaviour the
+spec leaves open.
+
+When a backend cannot be fixed yet, list it in the case:
+
+```yaml
+known_divergence:
+  jac: "why it differs"
+```
+
+The runners then require that backend to fail the case. When it is fixed, the case
+fails until the entry is removed, so the list cannot go stale. There are none at the
+moment.
+
+## What it has found
+
+Writing the first cases found these, all fixed in the change that added the suite:
+
+| Backend | What was wrong |
+|---|---|
+| Jac | a `LOOP`'s `cap` was ignored at run time: a repair that never succeeded ran to the step budget (256 visits) and aborted, where the program said to stop after `cap` tries and go on |
+| Jac | an AG-IR with no `types:` section crashed the lowering |
+| Jac | after a `BRANCH` whose guards overlap, the instruction the arms merge on never ran, and the run ended without reaching `RETURN` |
+| Jac | a code tool that wrote an object or enum carry had its result discarded (found just before, by a live run; pinned here) |
+| Jac | `count == 0` on a `BRANCH` compared an int with the string `"0"` and was never true; `kind != 'alpha'` compared an enum member with a string and was always true (found by a trial agent reading the lowered code) |
+| Jac | a tool returning a one-field object (`{"items": [...]}`) had the mapping mistaken for a `{carry: value}` wrapper, and the value was dropped |
+| all four | a returned list of records was stored without fitting each record to its type |
+| frameworks | an unwritten enum carry started as `""` and an unwritten object as `{}`, not the type's default |
+
+## What it does not cover yet
+
+- `DELEGATE` (a tool-using model loop), data-`PARALLEL` (one worker per element) and
+  `CALL`. Each needs a scripted tool-calling model, and the four backends script that
+  differently.
+- Human-in-the-loop gates.
+- Tool failure as a value (§10.1): the spec says a failed tool is a result a `BRANCH`
+  can test, but not what that value looks like, so there is nothing to assert yet.
+- Which write takes the task's filename when a program has several (§7.3). The Jac
+  backend gives intermediate writes a derived name; the frameworks do not distinguish.
+  The spec does not say.
+- Whether a write may take its destination from an input carry that is not named as
+  one. The Jac backend refuses unless the carry is named `out`, `output`, `dest` or
+  `target` (optionally `_path`, `_file`, ...) or ends that way (`report_out_path`): it
+  once overwrote the file it had been given to read. The frameworks bind any
+  path-shaped read. The cases name destinations `out_path` / `..._out_path`, which
+  every backend accepts.
+- A `bool` carry handed a string. The frameworks read `"false"` as false; the Jac
+  backend's `bool("false")` is true. Tools should return real booleans.
+- An input the caller omits when there are several path inputs. The task-text fallback
+  (§7.3) is applied differently.
+- What a run prints as its report. The backends format it differently, so a caller
+  that needs a value should have an `ACT` write it to a file.
+- Step budgets, rate limits, slot retries.
+- The text of a slot's prompt beyond "contains": the backends word prompts differently
+  by design.

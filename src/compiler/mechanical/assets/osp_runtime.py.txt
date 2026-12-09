@@ -1175,6 +1175,18 @@ def _unwrap(ret, key, idx=0, single=True):
         return "" if ret is None else ret
     return ""
 
+def _unwrap_typed(ret, key, idx=0, single=True):
+    # _unwrap for a write carry of a DECLARED type (ais-spec §7.7). A tool returns an
+    # object as a mapping of its fields, so a mapping is the value itself; _unwrap's
+    # "a one-key dict is {carry: value}" reading turned a one-field object such as
+    # {"items": [...]} into its bare list, which then fit nothing and was dropped.
+    # Only the explicit {carry_name: value} wrapper is opened here.
+    if isinstance(ret, dict):
+        if key in ret and (len(ret) == 1 or not single):
+            return ret[key]
+        return ret if single else ""
+    return _unwrap(ret, key, idx, single)
+
 def _as_param(raw, default):
     """Bind a caller-supplied param to a typed walker carry.
 
@@ -1680,9 +1692,19 @@ def _field(ret, key):
 
 _JOIN_ARRIVALS = {}
 
+_LOOP_VISITS = {}
+
 def _join_reset():
     # per run: the MCP server keeps this module warm across tools/call
     _JOIN_ARRIVALS.clear()
+    _LOOP_VISITS.clear()
+
+def _sigil_loop_tick(nid):
+    # A LOOP's cap (ais-spec §4.4.2): how many times this run has entered the
+    # instruction, counting this entry. The walker advances once it reaches the cap.
+    n = int(_LOOP_VISITS.get(nid, 0)) + 1
+    _LOOP_VISITS[nid] = n
+    return n
 
 def _join_arrive(nid, indeg):
     # A DAG join (several mandatory in-edges, no route/loop) executes ONCE, on its

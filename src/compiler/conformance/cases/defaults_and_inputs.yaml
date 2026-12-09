@@ -1,0 +1,92 @@
+name: defaults_and_inputs
+covers: [COMPUTE, RETURN]
+doc: A carry whose producer never ran (it sits on a branch not taken) holds its type's default (ais-spec §5.1). A declared input arrives with its declared type. A string input the caller omits is empty, except the one the entry instruction reads, which falls back to the task text (§7.5).
+observe: [seen, heard]
+agir: |
+  types:
+    Mode: {kind: enum, members: [draft, final]}
+    Box:
+      kind: object
+      fields:
+        label: {type: str, doc: "a label"}
+        size: {type: int, doc: "a size"}
+  walker:
+    name: DefaultsAndInputs
+    carries:
+      task: {type: str, role: input}
+      limit: {type: int, role: input, doc: "a number the caller supplies"}
+      tag: {type: str, role: input, doc: "a string the caller may omit"}
+      subject: {type: str, role: input, doc: "what the entry instruction reads"}
+      heard: {type: str, produced_by: first}
+      u_str: {type: str, produced_by: skipped}
+      u_int: {type: int, produced_by: skipped}
+      u_float: {type: float, produced_by: skipped}
+      u_bool: {type: bool, produced_by: skipped}
+      u_list: {type: list, produced_by: skipped}
+      u_dict: {type: dict, produced_by: skipped}
+      u_mode: {type: Mode, produced_by: skipped}
+      u_box: {type: Box, produced_by: skipped}
+      seen: {type: str, produced_by: look}
+  nodes:
+    - {id: first, type: COMPUTE, tool: first, reads: [subject], writes: [heard]}
+    - {id: route, type: BRANCH, reads: [limit]}
+    - {id: skipped, type: COMPUTE, tool: fill, reads: [limit], writes: [u_str, u_int, u_float, u_bool, u_list, u_dict, u_mode, u_box]}
+    - {id: look, type: COMPUTE, tool: look, reads: [limit, tag, u_str, u_int, u_float, u_bool, u_list, u_dict, u_mode, u_box], writes: [seen]}
+    - {id: done, type: RETURN, reads: [seen]}
+  edges:
+    - {from: first, to: route}
+    - {from: route, to: skipped, guard: "limit < 0"}
+    - {from: route, to: look, guard: otherwise}
+    - {from: skipped, to: look}
+    - {from: look, to: done}
+  tools:
+    first:
+      sig: "(subject) -> str"
+      surface: OBSERVE
+      serves: [first]
+      body: |
+        def first(subject):
+            return "heard: " + subject
+    fill:
+      sig: "(limit) -> (u_str, u_int, u_float, u_bool, u_list, u_dict, u_mode, u_box)"
+      surface: OBSERVE
+      serves: [skipped]
+      body: |
+        def fill(limit):
+            return "s", 1, 1.5, True, [1], {"k": 1}, "final", {"label": "l", "size": 2}
+    look:
+      sig: "(limit, tag, u_str, u_int, u_float, u_bool, u_list, u_dict, u_mode, u_box) -> str"
+      surface: OBSERVE
+      serves: [look]
+      body: |
+        def look(limit, tag, u_str, u_int, u_float, u_bool, u_list, u_dict, u_mode, u_box):
+            import json
+            return json.dumps({"limit": [type(limit).__name__, limit], "tag": tag,
+                               "u_str": u_str, "u_int": u_int, "u_float": u_float, "u_bool": u_bool,
+                               "u_list": u_list, "u_dict": u_dict, "u_mode": u_mode, "u_box": u_box},
+                              sort_keys=True)
+runs:
+  - id: unwritten_and_supplied
+    task: "the task text"
+    params: {limit: 7}
+    expect:
+      visits: {first: 1, route: 1, look: 1, done: 1}
+      snapshot:
+        heard: "heard: the task text"
+        seen: '{"limit": ["int", 7], "tag": "", "u_bool": false, "u_box": {"label": "", "size": 0}, "u_dict": {}, "u_float": 0.0, "u_int": 0, "u_list": [], "u_mode": "draft", "u_str": ""}'
+  - id: entry_input_supplied
+    task: "the task text"
+    params: {limit: 7, subject: "given directly", tag: "t1"}
+    expect:
+      visits: {first: 1, route: 1, look: 1, done: 1}
+      snapshot:
+        heard: "heard: given directly"
+        seen: '{"limit": ["int", 7], "tag": "t1", "u_bool": false, "u_box": {"label": "", "size": 0}, "u_dict": {}, "u_float": 0.0, "u_int": 0, "u_list": [], "u_mode": "draft", "u_str": ""}'
+  - id: producer_ran
+    task: "the task text"
+    params: {limit: -1, subject: "s", tag: "t"}
+    expect:
+      visits: {first: 1, route: 1, skipped: 1, look: 1, done: 1}
+      snapshot:
+        heard: "heard: s"
+        seen: '{"limit": ["int", -1], "tag": "t", "u_bool": true, "u_box": {"label": "l", "size": 2}, "u_dict": {"k": 1}, "u_float": 1.5, "u_int": 1, "u_list": [1], "u_mode": "final", "u_str": "s"}'

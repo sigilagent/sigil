@@ -1,0 +1,51 @@
+name: compute_types
+covers: [COMPUTE, RETURN]
+doc: One code tool writes five carries of five types from one tuple; a second reads them all back. Every scalar and container type must cross the tool boundary unchanged, in and out.
+observe: [n, ratio, flag, items, table, echo]
+agir: |
+  walker:
+    name: ComputeTypes
+    carries:
+      task: {type: str, role: input}
+      n: {type: int, produced_by: make}
+      ratio: {type: float, produced_by: make}
+      flag: {type: bool, produced_by: make}
+      items: {type: list, produced_by: make}
+      table: {type: dict, produced_by: make}
+      echo: {type: str, produced_by: read_back}
+  nodes:
+    - {id: make, type: COMPUTE, tool: make, reads: [task], writes: [n, ratio, flag, items, table]}
+    - {id: read_back, type: COMPUTE, tool: read_back, reads: [n, ratio, flag, items, table], writes: [echo]}
+    - {id: done, type: RETURN, reads: [echo]}
+  edges:
+    - {from: make, to: read_back}
+    - {from: read_back, to: done}
+  tools:
+    make:
+      sig: "(task) -> (n, ratio, flag, items, table)"
+      surface: OBSERVE
+      serves: [make]
+      body: |
+        def make(task):
+            return len(task), 2.5, True, ["a", "b", 3], {"k": [1, 2], "s": "v"}
+    read_back:
+      sig: "(n, ratio, flag, items, table) -> str"
+      surface: OBSERVE
+      serves: [read_back]
+      body: |
+        def read_back(n, ratio, flag, items, table):
+            kinds = [type(n).__name__, type(ratio).__name__, type(flag).__name__,
+                     type(items).__name__, type(table).__name__]
+            return "|".join(kinds) + "|" + str(n + 1) + "|" + str(len(items)) + "|" + str(sorted(table))
+runs:
+  - id: tuple_to_five_carries
+    task: "four"
+    expect:
+      visits: {make: 1, read_back: 1, done: 1}
+      snapshot:
+        n: 4
+        ratio: 2.5
+        flag: true
+        items: ["a", "b", 3]
+        table: {k: [1, 2], s: v}
+        echo: "int|float|bool|list|dict|5|3|['k', 's']"

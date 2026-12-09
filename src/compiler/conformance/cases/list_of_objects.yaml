@@ -1,0 +1,69 @@
+name: list_of_objects
+covers: [EXTRACT, COMPUTE]
+doc: A list of records is an object with a `list[Type]` field. A model fills it; a tool receives the object as a mapping whose list holds one mapping per record, each with every declared field (ais-spec §7.7), and can return such a list.
+observe: [actions, total, unowned, owners, tidy]
+agir: |
+  types:
+    Item:
+      kind: object
+      fields:
+        owner: {type: str, doc: "who does it; empty if nobody"}
+        what: {type: str, doc: "the action"}
+        due: {type: str, doc: "when; empty if not said"}
+    ItemList:
+      kind: object
+      fields:
+        items: {type: "list[Item]", doc: "one entry per action"}
+  walker:
+    name: ListOfObjects
+    carries:
+      task: {type: str, role: input}
+      actions: {type: ItemList, produced_by: pull}
+      total: {type: int, produced_by: count}
+      unowned: {type: int, produced_by: count}
+      owners: {type: list, produced_by: count}
+      tidy: {type: ItemList, produced_by: tidy_up}
+  nodes:
+    - {id: pull, type: EXTRACT, output: ItemList, reads: [task], writes: [actions], doc: "Extract the action items."}
+    - {id: count, type: COMPUTE, tool: count_items, reads: [actions], writes: [total, unowned, owners]}
+    - {id: tidy_up, type: COMPUTE, tool: drop_unowned, reads: [actions], writes: [tidy]}
+    - {id: done, type: RETURN, reads: [total]}
+  edges:
+    - {from: pull, to: count}
+    - {from: count, to: tidy_up}
+    - {from: tidy_up, to: done}
+  tools:
+    count_items:
+      sig: "(actions) -> (total, unowned, owners)"
+      surface: OBSERVE
+      serves: [count]
+      body: |
+        def count_items(actions):
+            items = actions["items"]
+            assert isinstance(items, list) and all(isinstance(i, dict) for i in items)
+            return len(items), len([i for i in items if not i["owner"]]), sorted(i["owner"] for i in items if i["owner"])
+    drop_unowned:
+      sig: "(actions) -> ItemList"
+      surface: OBSERVE
+      serves: [tidy_up]
+      body: |
+        def drop_unowned(actions):
+            return {"items": [{"owner": i["owner"], "what": i["what"]} for i in actions["items"] if i["owner"]]}
+runs:
+  - id: three_items_one_unowned
+    calls:
+      - [pull, {items: [{owner: Mara, what: send sheet, due: Friday}, {owner: "", what: decide on-call, due: ""}, {owner: Jo, what: book window, due: "12th"}]}]
+    expect:
+      visits: {pull: 1, count: 1, tidy_up: 1, done: 1}
+      snapshot:
+        actions: {items: [{owner: Mara, what: send sheet, due: Friday}, {owner: "", what: decide on-call, due: ""}, {owner: Jo, what: book window, due: "12th"}]}
+        total: 3
+        unowned: 1
+        owners: [Jo, Mara]
+        tidy: {items: [{owner: Mara, what: send sheet, due: ""}, {owner: Jo, what: book window, due: ""}]}
+  - id: empty_list
+    calls:
+      - [pull, {items: []}]
+    expect:
+      visits: {pull: 1, count: 1, tidy_up: 1, done: 1}
+      snapshot: {actions: {items: []}, total: 0, unowned: 0, owners: [], tidy: {items: []}}

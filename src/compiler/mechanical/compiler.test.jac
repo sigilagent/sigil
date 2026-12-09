@@ -1089,7 +1089,8 @@ test "every tool is emitted as a traced wrapper around its impl" {
     src = transpile_ir(DEF_BODY_IR, "shout_traced");
     assert "def _upcase__impl(text=None):" in src;              # body lives in the impl
     assert "def _upcase(text=None):" in src;                    # callers hit the wrapper
-    assert '_tui_tool("upcase", [("text", text)], lambda: _upcase__impl(text))' in src;
+    # the call converts at the tool boundary on the way in and out (ais-spec §7.7)
+    assert '_tui_tool("upcase", [("text", text)], lambda: _sigil_abi_out(_upcase__impl(_sigil_abi_in(text))))' in src;
 }
 
 glob GEN_IR: str = """---

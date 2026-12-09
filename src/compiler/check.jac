@@ -2,8 +2,9 @@
 
     agir_name      the name an AG-IR files under: its frontmatter `name`, slugged
     gate_report    COMPILE + G4 + G2_OVERLOAD: the `gate` verb's checks
-    structure      names that point at nothing: an edge to a node that is not there, a
-                   read or write of a carry nobody declared, a guard over one
+    structure      names that point at nothing (an edge to a node that is not there, a
+                   read or write of a carry nobody declared, a guard over one), and
+                   guards outside the portable grammar
     check_report   structure, then gate_report, then each target (Jac and the agent
                    frameworks) lowers the text and the program it emits parses
 
@@ -20,8 +21,6 @@ type-check did not run.
 """
 
 import re;
-import ast;
-import builtins;
 import from ..sigil_agir_yaml { load_agir }
 import from .mechanical.jacbin { jac_command }
 import from .mechanical.targets { transpile_to, target_names, is_framework_target }
@@ -110,16 +109,29 @@ def _as_list(x: any) -> list[any] {
 }
 
 
-# The names a guard reads. A guard is a Python expression over carries; one that
-# does not parse as Python is read the way the lowerings read it, by its first word.
-def _guard_reads(guard: str) -> list[str] {
-    try {
-        tree = ast.parse(guard.strip(), mode="eval");
-        return [str(n.id) for n in ast.walk(tree) if isinstance(n, ast.Name)];
-    } except Exception {
-        m = re.match(r"\s*(?:not\s+)?([A-Za-z_]\w*)", guard);
-        return [str(m.group(1))] if m else [];
-    }
+glob GUARD_PATH_RE: str = r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*";
+glob GUARD_VALUE_RE: str = r"(?:-?\d+(?:\.\d+)?|'[^']*'|\"[^\"]*\"|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)";
+
+
+# The portable guard grammar (ais-spec §5.3): a carry, a negated carry, a carry
+# compared with one value, or a carry's membership in a set. Returns the carry the
+# guard tests ("" when the text is not in the grammar).
+#
+# This is deliberately narrower than Python. The agent-framework backends evaluate a
+# guard as an expression and would accept more, but the Jac backend translates it, and
+# what it cannot translate it does not reject: `a > 0 and b` loses the `and b`,
+# `len(x) > 3` and `0 == n` become an unconditional branch. A guard outside the
+# grammar therefore means different things on different backends, so it is not
+# checked for names, it is refused.
+def guard_subject(guard: str) -> str {
+    g = guard.strip();
+    m: any = re.match(r"^(?:not\s+)?(" + GUARD_PATH_RE + r")$", g);
+    if m { return str(m.group(1)); }
+    m = re.match(r"^(" + GUARD_PATH_RE + r")\s*(?:==|!=|<=|>=|<|>)\s*" + GUARD_VALUE_RE + r"$", g);
+    if m { return str(m.group(1)); }
+    m = re.match(r"^(" + GUARD_PATH_RE + r")\s+in\s+\{\s*" + GUARD_VALUE_RE + r"(?:\s*,\s*" + GUARD_VALUE_RE + r")*\s*\}$", g);
+    if m { return str(m.group(1)); }
+    return "";
 }
 
 
@@ -163,8 +175,6 @@ def structure(ir_src: str) -> list[str] {
             }
         }
     }
-    # YAML-style literals are accepted in guards (`ok == true`) alongside Python's
-    known = set(carries + types + ["task", "true", "false", "null", "none"] + [str(b) for b in dir(builtins)]);
     for e in _as_list(ir.get("edges")) {
         if not isinstance(e, dict) { continue; }
         f = str(e.get("from") or "");
@@ -176,10 +186,13 @@ def structure(ir_src: str) -> list[str] {
         }
         g = e.get("guard");
         if (g is None) or isinstance(g, bool) or (str(g).strip().lower() in GUARD_SENTINELS) { continue; }
-        for nm in _guard_reads(str(g)) {
-            if nm not in known {
-                out.append("edge " + f + " -> " + t + ": guard \"" + str(g) + "\" reads '" + nm + "', which is not a declared carry");
-            }
+        subject = guard_subject(str(g));
+        if not subject {
+            out.append("edge " + f + " -> " + t + ": guard \"" + str(g) + "\" is not a portable guard. Write `carry`, `not carry`, "
+                       + "`carry <op> value` or `carry in {a, b}`, with the carry on the left and no `and`, `or` or function call; "
+                       + "compute anything else into a bool carry in a tool and test that");
+        } elif subject.split(".")[0] not in (carries + ["task"]) {
+            out.append("edge " + f + " -> " + t + ": guard \"" + str(g) + "\" reads '" + subject.split(".")[0] + "', which is not a declared carry");
         }
     }
     if not [n for n in nodes if str(n.get("type") or "").strip().upper() == "RETURN"] {

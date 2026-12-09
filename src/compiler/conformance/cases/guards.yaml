@@ -1,0 +1,94 @@
+name: guards
+covers: [BRANCH, COMPUTE]
+doc: Every guard form a program may use, decided in code over values a tool produced. Guards are tried in edge order and the first that holds wins.
+observe: [n, word, flag, picked]
+agir: |
+  walker:
+    name: Guards
+    carries:
+      task: {type: str, role: input}
+      n: {type: int, produced_by: parse}
+      word: {type: str, produced_by: parse}
+      flag: {type: bool, produced_by: parse}
+      picked: {type: str, produced_by: a}
+  nodes:
+    - {id: parse, type: COMPUTE, tool: parse, reads: [task], writes: [n, word, flag]}
+    - {id: route, type: BRANCH, reads: [n, word, flag]}
+    - {id: a, type: COMPUTE, tool: mark_a, reads: [n], writes: [picked]}
+    - {id: b, type: COMPUTE, tool: mark_b, reads: [n], writes: [picked]}
+    - {id: c, type: COMPUTE, tool: mark_c, reads: [n], writes: [picked]}
+    - {id: d, type: COMPUTE, tool: mark_d, reads: [n], writes: [picked]}
+    - {id: done, type: RETURN, reads: [picked]}
+  edges:
+    - {from: parse, to: route}
+    - {from: route, to: a, guard: "n >= 10"}
+    - {from: route, to: b, guard: "word == 'blue'"}
+    - {from: route, to: c, guard: "not flag"}
+    - {from: route, to: d, guard: otherwise}
+    - {from: a, to: done}
+    - {from: b, to: done}
+    - {from: c, to: done}
+    - {from: d, to: done}
+  tools:
+    parse:
+      sig: "(task) -> (n, word, flag)"
+      surface: OBSERVE
+      serves: [parse]
+      body: |
+        def parse(task):
+            parts = (task or "").split()
+            return int(parts[0]), parts[1], parts[2] == "yes"
+    mark_a:
+      sig: "(n) -> str"
+      surface: OBSERVE
+      serves: [a]
+      body: |
+        def mark_a(n):
+            return "a"
+    mark_b:
+      sig: "(n) -> str"
+      surface: OBSERVE
+      serves: [b]
+      body: |
+        def mark_b(n):
+            return "b"
+    mark_c:
+      sig: "(n) -> str"
+      surface: OBSERVE
+      serves: [c]
+      body: |
+        def mark_c(n):
+            return "c"
+    mark_d:
+      sig: "(n) -> str"
+      surface: OBSERVE
+      serves: [d]
+      body: |
+        def mark_d(n):
+            return "d"
+runs:
+  - id: numeric_compare
+    task: "12 red yes"
+    expect:
+      visits: {parse: 1, route: 1, a: 1, done: 1}
+      snapshot: {n: 12, word: red, flag: true, picked: a}
+  - id: string_equality
+    task: "3 blue yes"
+    expect:
+      visits: {parse: 1, route: 1, b: 1, done: 1}
+      snapshot: {n: 3, word: blue, flag: true, picked: b}
+  - id: negated_flag
+    task: "3 red no"
+    expect:
+      visits: {parse: 1, route: 1, c: 1, done: 1}
+      snapshot: {n: 3, word: red, flag: false, picked: c}
+  - id: otherwise
+    task: "3 red yes"
+    expect:
+      visits: {parse: 1, route: 1, d: 1, done: 1}
+      snapshot: {n: 3, word: red, flag: true, picked: d}
+  - id: first_match_wins
+    task: "12 blue no"
+    expect:
+      visits: {parse: 1, route: 1, a: 1, done: 1}
+      snapshot: {n: 12, word: blue, flag: false, picked: a}
