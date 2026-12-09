@@ -2,8 +2,10 @@
 
     agir_name      the name an AG-IR files under: its frontmatter `name`, slugged
     gate_report    COMPILE + G4 + G2_OVERLOAD: the `gate` verb's checks
-    check_report   gate_report, then each agent-framework target lowers the text and
-                   the program it emits parses
+    structure      names that point at nothing: an edge to a node that is not there, a
+                   read or write of a carry nobody declared, a guard over one
+    check_report   structure, then gate_report, then each agent-framework target
+                   lowers the text and the program it emits parses
 
 Everything that judges an AG-IR calls gate_report here: `sigil gate`, the Studio
 editor and the chat's AG-IR tools (through src/sigil_builder.jac), and `sigilc
@@ -18,6 +20,9 @@ type-check did not run.
 """
 
 import re;
+import ast;
+import builtins;
+import from ..sigil_agir_yaml { load_agir }
 import from .mechanical.jacbin { jac_command }
 import from .mechanical.targets { transpile_to, target_names, is_framework_target }
 
@@ -73,14 +78,109 @@ def gate_report(ir_src: str, name: str = "", typecheck: bool = True) -> dict[str
 }
 
 
-# gate_report, then the framework targets. `targets` names the ones to try; empty
-# means all of them. A target passes when it lowers the text and the Python it
-# emits parses. Returns {ok, report, typechecked, targets: [{target, ok, deviations,
-# error}]}; the report is the gate's line followed by one line per target.
+glob GUARD_SENTINELS: list[str] = ["", "otherwise", "default", "else", "always", "true", "false", "_"];
+
+
+def _as_list(x: any) -> list[any] {
+    if x is None { return []; }
+    return list(x) if isinstance(x, (list, tuple)) else [x];
+}
+
+
+# The names a guard reads. A guard is a Python expression over carries; one that
+# does not parse as Python is read the way the lowerings read it, by its first word.
+def _guard_reads(guard: str) -> list[str] {
+    try {
+        tree = ast.parse(guard.strip(), mode="eval");
+        return [str(n.id) for n in ast.walk(tree) if isinstance(n, ast.Name)];
+    } except Exception {
+        m = re.match(r"\s*(?:not\s+)?([A-Za-z_]\w*)", guard);
+        return [str(m.group(1))] if m else [];
+    }
+}
+
+
+# Names in an AG-IR that point at nothing. Every one of these LOWERS: an edge to a
+# missing node is dropped, an undeclared carry is created empty, a guard over an
+# undeclared name tests a value nothing ever sets. The program runs and does the
+# wrong thing, which is why an author (a person, or a coding agent with no lift
+# behind it) needs them named before the gate. Returns one message per problem.
+def structure(ir_src: str) -> list[str] {
+    ir = load_agir(ir_src);
+    out: list[str] = [];
+    nodes: list[any] = [n for n in _as_list(ir.get("nodes")) if isinstance(n, dict) and n.get("id")];
+    if not nodes { return out; }       # empty or unparseable: COMPILE says so
+    ids: list[str] = [str(n["id"]) for n in nodes];
+    wk: any = ir.get("walker");
+    carries_raw: any = wk.get("carries") if isinstance(wk, dict) else None;
+    carries: list[str] = [str(k) for k in (carries_raw if isinstance(carries_raw, dict) else {})];
+    know_raw: any = ir.get("knowledge");
+    knowledge: list[str] = [str(k) for k in (know_raw if isinstance(know_raw, dict) else {})];
+    types_raw: any = ir.get("types");
+    types: list[str] = [str(k) for k in (types_raw if isinstance(types_raw, dict) else {})];
+    readable = set(carries + knowledge + ["task"]);
+    for n in nodes {
+        nid = str(n["id"]);
+        for r in _as_list(n.get("reads")) {
+            if str(r) not in readable {
+                out.append("node '" + nid + "' reads '" + str(r) + "', which is not a declared carry or a knowledge key");
+            }
+        }
+        for w in _as_list(n.get("writes")) {
+            if str(w) not in carries {
+                out.append("node '" + nid + "' writes '" + str(w) + "', which walker.carries does not declare");
+            }
+        }
+    }
+    if isinstance(carries_raw, dict) {
+        for (cname, cdef) in carries_raw.items() {
+            pb = str(cdef.get("produced_by") or "") if isinstance(cdef, dict) else "";
+            if pb and (pb not in ids) {
+                out.append("carry '" + str(cname) + "' is produced_by '" + pb + "', which is not a node");
+            }
+        }
+    }
+    # YAML-style literals are accepted in guards (`ok == true`) alongside Python's
+    known = set(carries + types + ["task", "true", "false", "null", "none"] + [str(b) for b in dir(builtins)]);
+    for e in _as_list(ir.get("edges")) {
+        if not isinstance(e, dict) { continue; }
+        f = str(e.get("from") or "");
+        t = str(e.get("to") or "");
+        for (role, end) in [("from", f), ("to", t)] {
+            if end not in ids {
+                out.append("edge " + f + " -> " + t + ": '" + end + "' (" + role + ") is not a node id");
+            }
+        }
+        g = e.get("guard");
+        if (g is None) or isinstance(g, bool) or (str(g).strip().lower() in GUARD_SENTINELS) { continue; }
+        for nm in _guard_reads(str(g)) {
+            if nm not in known {
+                out.append("edge " + f + " -> " + t + ": guard \"" + str(g) + "\" reads '" + nm + "', which is not a declared carry");
+            }
+        }
+    }
+    if not [n for n in nodes if str(n.get("type") or "").strip().upper() == "RETURN"] {
+        out.append("no RETURN node: the run has no exit and reports nothing");
+    }
+    return list(dict.fromkeys(out));
+}
+
+
+# structure, then gate_report, then the framework targets. `targets` names the ones
+# to try; empty means all of them. A target passes when it lowers the text and the
+# Python it emits parses. Returns {ok, report, typechecked, structure: [message],
+# targets: [{target, ok, deviations, error}]}. The report is what failed first:
+# the structure problems, or the gate's verdict followed by one line per target.
 def check_report(ir_src: str, name: str = "", targets: list[str] = [], typecheck: bool = True) -> dict[str, any] {
     gname = name or agir_name(ir_src);
+    st = structure(ir_src);
+    if st {
+        return {"ok": False, "typechecked": typecheck, "structure": st, "targets": [],
+                "report": "structure: FAILED  (" + str(len(st)) + " problem(s))\n" + "\n".join(["  - " + m for m in st])};
+    }
     g = gate_report(ir_src, gname, typecheck);
-    out: dict[str, any] = {"ok": bool(g["ok"]), "report": str(g["report"]), "typechecked": typecheck, "targets": []};
+    out: dict[str, any] = {"ok": bool(g["ok"]), "report": str(g["report"]), "typechecked": typecheck,
+                           "structure": [], "targets": []};
     if not g["ok"] { return out; }
     lines: list[str] = [str(g["report"])];
     rows: list[dict[str, any]] = [];

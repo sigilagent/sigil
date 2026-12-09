@@ -139,6 +139,69 @@ test "targets, version and help" {
     assert rc == 2;
 }
 
+test "structure names what points at nothing, before the gate" {
+    import from src.compiler.check { structure }
+    assert structure(LEAN_GOOD) == [];
+    # each of these lowers without complaint and then does the wrong thing
+    r = structure(LEAN_GOOD.replace("reads: [name]", "reads: [name, mystery]"));
+    assert (len(r) == 1) and ("reads 'mystery'" in r[0]);
+    r = structure(LEAN_GOOD.replace("writes: [greeting]", "writes: [greting]"));
+    assert (len(r) == 1) and ("writes 'greting'" in r[0]);
+    r = structure(LEAN_GOOD + "  - { from: read_name, to: escalate }\n");
+    assert (len(r) == 1) and ("'escalate' (to) is not a node id" in r[0]);
+    r = structure(LEAN_GOOD.replace("{ from: write_greeting, to: finish }", "{ from: write_greeting, to: finish, guard: \"len(greting) > 0\" }"));
+    assert (len(r) == 1) and ("reads 'greting'" in r[0]);
+    r = structure(LEAN_GOOD.replace("produced_by: read_name", "produced_by: read_nam"));
+    assert (len(r) == 1) and ("produced_by 'read_nam'" in r[0]);
+    r = structure(LEAN_GOOD.replace("type: RETURN", "type: GENERATE"));
+    assert "no RETURN node" in " ".join(r);
+    # guards the lowerings accept are not flagged
+    for g in ["otherwise", "len(greeting) > 0", "greeting == true", "not greeting", "name != 'x' and greeting"] {
+        ok = structure(LEAN_GOOD.replace("{ from: write_greeting, to: finish }", "{ from: write_greeting, to: finish, guard: \"" + g + "\" }"));
+        assert ok == [], g + ": " + str(ok);
+    }
+    # an unparseable document is COMPILE's to report, not this pass's
+    assert structure("nodes: [") == [];
+}
+
+test "check reports structure problems and exits 1" {
+    (rc, out, err) = _run(["check", _write(LEAN_GOOD.replace("reads: [name]", "reads: [name, mystery]"))]);
+    assert rc == 1;
+    assert out.startswith("structure: FAILED");
+    assert "reads 'mystery'" in out;
+}
+
+test "the skill file ships, and its example passes its own compiler" {
+    text = skill_text();
+    assert text.startswith("---\nname: sigilc\n");
+    for verb in ["sigilc check", "sigilc lower", "sigilc targets"] { assert verb in text, verb; }
+    for t in ["`adk`", "`openai-agents`", "`maf`"] { assert t in text, t; }
+    # the complete example is the fenced block that carries the frontmatter
+    start = text.index("```yaml\n---\nname: ticket_triage");
+    body = text[start + len("```yaml\n"):];
+    example = body[:body.index("\n```")] + "\n";
+    r = check_report(example);
+    assert r["ok"], r["report"];
+    assert len(r["targets"]) == 3;
+    # and it is the example the repo ships, minus that file's leading comment
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                           "examples", "ticket-triage", "ticket-triage.agir")) as f {
+        shipped = "\n".join([ln for ln in f.read().split("\n") if not ln.startswith("# ")]).rstrip() + "\n";
+    }
+    assert example == shipped;
+}
+
+test "the skill verb prints the file or writes it" {
+    (rc, out, err) = _run(["skill"]);
+    assert (rc == 0) and (out == skill_text());
+    dest = os.path.join(tempfile.mkdtemp(prefix="sigilc_skill_"), "nested", "SKILL.md");
+    (rc, out, err) = _run(["skill", "-o", dest]);
+    assert rc == 0, out + err;
+    with open(dest) as f { assert f.read() == skill_text(); }
+    (rc, out, err) = _run(["skill", "extra"]);
+    assert rc == 2;
+}
+
 test "no command makes a model call" {
     import from jaclang.byllm.llm { BaseLLM, Model }
     calls: list[str] = [];
