@@ -116,12 +116,13 @@ curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install-
 ```bash
 sigilc skill -o SKILL.md                      # give this to Cursor, Copilot, Gemini or Claude Code
 sigilc check agent.agir                       # names, the gate, then every target
-sigilc lower agent.agir --target adk -o out/  # or openai-agents, maf
+sigilc lower agent.agir --target adk -o out/  # or openai-agents, maf, jac
 python out/<name>/agent.py "<task>"
 ```
 
 In the emitted program a model only fills typed slots, and every transition is a
-guard evaluated in code, so the same AG-IR behaves the same on all three frameworks.
+guard evaluated in code, so the same AG-IR behaves the same on all three frameworks
+and on Jac, Sigil's own back-end (`--target jac`).
 Guide: [`docs/reference/sigilc.md`](docs/reference/sigilc.md). What it does on your
 machine, and how to verify it:
 [`docs/reference/sigilc-security.md`](docs/reference/sigilc-security.md).

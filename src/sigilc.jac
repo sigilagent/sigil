@@ -1,7 +1,7 @@
 """sigilc — the lean Sigil compiler: check an AG-IR, lower it to an agent framework.
 
     sigilc check <file.agir> [--target <t>]... [--name <name>] [--json]
-    sigilc lower <file.agir> --target adk|openai-agents|maf [-o <dir>] [--name <name>]
+    sigilc lower <file.agir> --target adk|openai-agents|maf|jac [-o <dir>] [--name <name>]
     sigilc targets
     sigilc skill [-o <file>]
     sigilc version
@@ -9,7 +9,7 @@
 This is the mechanical half of Sigil on its own. It reads an AG-IR that already
 exists (hand-written, or written by the coding agent you already use), runs the
 same gate `sigil gate` runs, and lowers the text to a Google ADK, OpenAI Agents SDK
-or Microsoft Agent Framework program. It makes no model call, opens no network
+or Microsoft Agent Framework program, or to a Jac program (Sigil's own back-end). It makes no model call, opens no network
 connection, starts no server and keeps no state: every command reads the file it
 is given and writes only where `-o` points.
 
@@ -24,8 +24,9 @@ Exit status: 0 ok, 1 the AG-IR failed a check, 2 the command line was wrong.
 import os;
 import sys;
 import json;
-import from src.compiler.check { check_report, agir_name, jac_available }
-import from src.compiler.mechanical.targets { eject_to, is_framework_target, target_names }
+import from src.compiler.check { check_report, agir_name, jac_available, all_targets, is_target, lower_jac }
+import from src.compiler.mechanical.targets { eject_to }
+import from src.compiler.ai.eject { write_program }
 
 glob USAGE: str = "\n".join([
     "sigilc - check an AG-IR and lower it to an agent framework (no model call)",
@@ -35,7 +36,8 @@ glob USAGE: str = "\n".join([
     "      G2_OVERLOAD), then lower to each target and parse what it emits.",
     "      No --target checks every target.",
     "  sigilc lower <file.agir> --target <t> [-o <dir>] [--name <name>]",
-    "      write <dir>/<name>/agent.py for one target (default dir: the current one)",
+    "      write <dir>/<name>/agent.py for a framework target, or <dir>/<name>.jac",
+    "      for --target jac (default dir: the current one)",
     "  sigilc targets",
     "      list the targets",
     "  sigilc skill [-o <file>]",
@@ -113,8 +115,8 @@ def cmd_check(args: list[str]) -> int {
     name = _opt(opts, ["--name"]) or _default_name(pos[0], text);
     targets = [t.lower() for t in list(opts.get("--target") or [])];
     for t in targets {
-        if not is_framework_target(t) {
-            print("sigilc: unknown target '" + t + "' (one of " + ", ".join(target_names()) + ")", file=sys.stderr);
+        if not is_target(t) {
+            print("sigilc: unknown target '" + t + "' (one of " + ", ".join(all_targets()) + ")", file=sys.stderr);
             return 2;
         }
     }
@@ -133,17 +135,25 @@ def cmd_lower(args: list[str]) -> int {
     (pos, opts) = _parse(args, []);
     target = _opt(opts, ["--target"]).lower();
     if (len(pos) != 1) or (not target) {
-        print("usage: sigilc lower <file.agir> --target " + "|".join(target_names()) + " [-o <dir>] [--name <name>]", file=sys.stderr);
+        print("usage: sigilc lower <file.agir> --target " + "|".join(all_targets()) + " [-o <dir>] [--name <name>]", file=sys.stderr);
         return 2;
     }
-    if not is_framework_target(target) {
-        print("sigilc: unknown target '" + target + "' (one of " + ", ".join(target_names()) + ")", file=sys.stderr);
+    if not is_target(target) {
+        print("sigilc: unknown target '" + target + "' (one of " + ", ".join(all_targets()) + ")", file=sys.stderr);
         return 2;
     }
     text = _read(pos[0]);
     name = _opt(opts, ["--name"]) or _default_name(pos[0], text);
     out_dir = os.path.abspath(_opt(opts, ["-o", "--out"]) or os.getcwd());
     try {
+        if target == "jac" {
+            # one runnable file, not a package: <dir>/<name>.jac, executable. An -o
+            # that already names a .jac file is that file, as in `sigil lower`.
+            jac_dest = out_dir if out_dir.endswith(".jac") else os.path.join(out_dir, name.replace("-", "_") + ".jac");
+            jac_path = write_program(lower_jac(text, name), jac_dest);
+            print("lowered to jac: " + str(jac_path));
+            return 0;
+        }
         r = eject_to(target, text, name, out_dir);
     } except Exception as e {
         print("sigilc: could not lower " + pos[0] + ": " + type(e).__name__ + ": " + str(e), file=sys.stderr);
@@ -192,7 +202,7 @@ def main(argv: list[str]) -> int {
         if verb == "check" { return cmd_check(rest); }
         if verb == "lower" { return cmd_lower(rest); }
         if verb == "targets" {
-            for t in target_names() { print(t); }
+            for t in all_targets() { print(t); }
             return 0;
         }
         if verb == "skill" { return cmd_skill(rest); }

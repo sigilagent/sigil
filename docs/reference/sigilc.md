@@ -2,13 +2,14 @@
 
 `sigilc` is the lean edition of Sigil. It does two things to an AG-IR that already
 exists: it checks it, and it lowers it to a program for the agent framework a team
-already runs.
+already runs, or to Jac.
 
-| `--target` | Framework |
+| `--target` | Lowers to |
 |---|---|
 | `adk` | Google ADK 2.x |
 | `openai-agents` | OpenAI Agents SDK |
 | `maf` | Microsoft Agent Framework |
+| `jac` | Jac, Sigil's own back-end: one runnable `.jac` file |
 
 It is one binary. It makes no model call, opens no connection, starts no server and
 keeps no state. The AG-IR is written by a person or by the coding agent the team
@@ -55,8 +56,8 @@ python out/<name>/agent.py "<task>" [--<input> <value> ...]
 
 | Command | What it does |
 |---|---|
-| `sigilc check <file.agir> [--target <t>]... [--name <n>] [--json]` | three passes, stopping at the first that fails: **structure** (an edge to a node that is not there, a read or write of an undeclared carry, a guard over one, no `RETURN`), the **gate** (`COMPILE`, `G4`, `G2_OVERLOAD`: the same checks as `sigil gate`), then each **target** lowers the text and the Python it emits must parse. No `--target` checks all three. |
-| `sigilc lower <file.agir> --target <t> [-o <dir>] [--name <n>]` | writes `<dir>/<name>/agent.py` and an `__init__.py` exporting the entry object |
+| `sigilc check <file.agir> [--target <t>]... [--name <n>] [--json]` | three passes, stopping at the first that fails: **structure** (an edge to a node that is not there, a read or write of an undeclared carry, a guard over one, no `RETURN`), the **gate** (`COMPILE`, `G4`, `G2_OVERLOAD`: the same checks as `sigil gate`), then each **target** lowers the text and the program it emits must parse. No `--target` checks all four. |
+| `sigilc lower <file.agir> --target <t> [-o <dir>] [--name <n>]` | writes `<dir>/<name>/agent.py` and an `__init__.py` exporting the entry object; for `--target jac`, one executable file, `<dir>/<name>.jac` |
 | `sigilc targets` | lists the targets |
 | `sigilc skill [-o <file>]` | prints the skill file for this version, or writes it |
 | `sigilc version` | |
@@ -133,6 +134,34 @@ python out/ticket_triage/agent.py "triage this ticket" --ticket_path ticket.txt
 
 The package exports `workflow`, a `WorkflowBuilder` graph that DevUI can open.
 Default model `gpt-5.4-nano`.
+
+**Jac**
+
+```bash
+sigilc lower ticket-triage.agir --target jac -o out/
+jac run --no-serve out/ticket_triage.jac -- "triage this ticket" --ticket_path=ticket.txt
+```
+
+One file, the same program `sigil compile -e` and `sigil lower --target jac` write. It
+needs the `jac` toolchain with a model backend, which `sigilc` does not install; a
+machine with `sigil` installed has both. Inputs take the `--name=value` form here.
+`SIGIL_MODEL` takes a LiteLLM name (`gemini/gemini-3.5-flash-lite`); the default is
+`gpt-4o-mini`.
+
+### Values in tool bodies differ between Jac and the frameworks
+
+A declared object reaches a tool body as a `dict` on the three framework targets and
+as an object with attributes on `jac`. A declared enum is a string there and an enum
+member on `jac`. Scalars are the same everywhere. A tool that reads an object or an
+enum should normalise it first, as `examples/ticket-triage` does:
+
+```python
+fields = fields if isinstance(fields, dict) else (dict(vars(fields)) if fields else {})
+category = getattr(category, "name", category)
+```
+
+`sigilc check` cannot see this difference: both forms type-check. The skill file
+tells an agent to write tools this way.
 
 [Agent-framework targets](agent-framework-targets.md) has the full mapping from each
 AG-IR instruction to each framework, what faults and how, and what is not covered.

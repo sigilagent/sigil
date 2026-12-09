@@ -1,5 +1,6 @@
 src/__init__.jac
 src/compiler/ai/author_direct.jac
+src/compiler/ai/eject.jac
 src/compiler/ai/faith.jac
 src/compiler/ai/flows.jac
 src/compiler/ai/gates.jac

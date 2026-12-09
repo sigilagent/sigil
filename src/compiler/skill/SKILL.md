@@ -1,20 +1,20 @@
 ---
 name: sigilc
-description: Write an agent workflow as an AG-IR file and compile it with sigilc into a Google ADK, OpenAI Agents SDK or Microsoft Agent Framework program. Use when asked to build, change or port an agent or multi-step LLM workflow for one of those frameworks, or when a file ends in .agir.
+description: Write an agent workflow as an AG-IR file and compile it with sigilc into a Google ADK, OpenAI Agents SDK, Microsoft Agent Framework or Jac program. Use when asked to build, change or port an agent or multi-step LLM workflow for one of those, or when a file ends in .agir.
 ---
 
 # Building agents with sigilc
 
 `sigilc` is a compiler. You write one YAML file, an **AG-IR** (`<name>.agir`), that
 describes an agent as a graph of typed steps. `sigilc` checks it and lowers it to a
-Python program for the agent framework the team already runs. You do not write the
+Python program for the agent framework the team already runs, or to a Jac program. You do not write the
 framework code by hand, and you do not edit what `sigilc` emits: change the AG-IR and
 lower it again.
 
 Why this instead of writing the framework code directly: in the emitted program a
 model only fills typed slots. Every transition between steps is a guard evaluated in
 code, every check is code, and a slot answer that does not match its type is retried
-and then fails loudly. The same AG-IR behaves the same on all three frameworks.
+and then fails loudly. The same AG-IR behaves the same on every target.
 
 `sigilc` makes no model call and opens no network connection. Run it as often as you
 like.
@@ -49,8 +49,13 @@ Targets (`sigilc targets` lists them):
 | `adk` | Google ADK 2.x | `pip install google-adk` | `root_agent` |
 | `openai-agents` | OpenAI Agents SDK | `pip install openai-agents` | `run_workflow` |
 | `maf` | Microsoft Agent Framework | `pip install agent-framework` | `workflow` |
+| `jac` | Jac, Sigil's own runtime | the `jac` toolchain | one file, `<name>.jac` |
 
-`sigilc check` with no `--target` checks all three. `--json` prints one JSON document
+`--target jac` writes `<dir>/<name>.jac` instead of a package. Run it with
+`jac run --no-serve <name>.jac -- "<task>" --<input>=<value>` (inputs need the `=`
+form there).
+
+`sigilc check` with no `--target` checks all four. `--json` prints one JSON document
 (`ok`, `report`, `targets[]`) for scripts. The emitted program reads `SIGIL_MODEL` to
 pick its model and the framework's usual API-key variables; it needs its framework and
 nothing of Sigil.
@@ -177,6 +182,22 @@ node's `writes` lists the carries in the same order.
 Parameters bind to carries by name: a parameter `ticket_text` receives the carry
 `ticket_text`. Name them the same.
 
+**Do not assume how a typed value arrives in a tool body.** The targets differ:
+
+| the carry's type | on `adk`, `openai-agents`, `maf` | on `jac` |
+|---|---|---|
+| a declared object | a `dict` | an object with attributes |
+| a declared enum | a string, the member's name | an enum member |
+| `str`, `int`, `float`, `bool` | the same everywhere | the same everywhere |
+
+So a tool that reads an object or an enum normalises it first. Then one AG-IR runs
+on every target:
+
+```python
+fields = fields if isinstance(fields, dict) else (dict(vars(fields)) if fields else {})
+category = getattr(category, "name", category)
+```
+
 These common tools are built in. Declare the name with no `body` and the compiler
 supplies it:
 
@@ -199,7 +220,7 @@ the AG-IR, the agent does not have it.
 
 ## A complete example
 
-A support-ticket triage agent. It passes `sigilc check` on every target. Note the
+A support-ticket triage agent. It passes `sigilc check` and runs on every target. Note the
 shape: a model classifies and extracts; code validates what the model extracted, with a
 capped repair loop; code routes on the validated value; a model drafts; code writes.
 
@@ -333,7 +354,8 @@ tools:
     body: |
       def validate_fields(fields, ticket_text):
           import re
-          f = dict(fields or {})
+          # a declared object is a dict on the framework targets and an object on jac
+          f = fields if isinstance(fields, dict) else (dict(vars(fields)) if fields else {})
           problems = []
           email = str(f.get("customer_email") or "").strip()
           if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", email):
@@ -356,6 +378,8 @@ tools:
     body: |
       def write_triage(category, fields, severity, reply_md, page_text):
           import json, os
+          fields = fields if isinstance(fields, dict) else (dict(vars(fields)) if fields else {})
+          category = getattr(category, "name", category)   # an enum member on jac, a string elsewhere
           rec = {"category": category, "severity": severity, "fields": fields,
                  "action": "page" if page_text else "reply",
                  "page": page_text or None, "reply": reply_md or None}

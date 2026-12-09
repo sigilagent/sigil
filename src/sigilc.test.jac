@@ -66,7 +66,7 @@ test "check passes a sound AG-IR on every target" {
     r = check_report(LEAN_GOOD);
     assert r["ok"], r["report"];
     assert r["report"].startswith("gate: ok");
-    assert sorted([str(t["target"]) for t in r["targets"]]) == ["adk", "maf", "openai-agents"];
+    assert sorted([str(t["target"]) for t in r["targets"]]) == ["adk", "jac", "maf", "openai-agents"];
     for t in r["targets"] { assert t["ok"], str(t); }
 }
 
@@ -128,9 +128,31 @@ test "the lower verb writes a package whose agent.py parses" {
     assert rc == 2;
 }
 
+test "lower --target jac writes one runnable Jac program" {
+    out_dir = tempfile.mkdtemp(prefix="sigilc_out_");
+    (rc, out, err) = _run(["lower", _write(LEAN_GOOD), "--target", "jac", "-o", out_dir]);
+    assert rc == 0, out + err;
+    prog = os.path.join(out_dir, "greet_user.jac");
+    assert os.path.isfile(prog), out;
+    assert os.access(prog, os.X_OK);
+    with open(prog) as f { src = f.read(); }
+    assert src.startswith("#!/usr/bin/env -S jac run");
+    assert ("def run(" in src) and ("with entry:__main__" in src);
+    # the same program the full CLI's `lower --target jac` writes
+    import from src.compiler.mechanical.compiler { transpile_ir }
+    import from src.compiler.ai.eject { eject_program }
+    assert src == eject_program(transpile_ir(LEAN_GOOD, "greet_user"), "greet_user");
+    (rc, out, err) = _run(["check", _write(LEAN_GOOD), "--target", "jac"]);
+    assert (rc == 0) and ("target jac: ok" in out), out + err;
+    # -o may also name the file, as it does for `sigil lower --target jac`
+    named = os.path.join(tempfile.mkdtemp(prefix="sigilc_out_"), "agent.jac");
+    (rc, out, err) = _run(["lower", _write(LEAN_GOOD), "--target", "jac", "-o", named]);
+    assert (rc == 0) and os.path.isfile(named), out + err;
+}
+
 test "targets, version and help" {
     (rc, out, err) = _run(["targets"]);
-    assert (rc == 0) and (out.split() == ["adk", "maf", "openai-agents"]);
+    assert (rc == 0) and (out.split() == ["adk", "jac", "maf", "openai-agents"]);
     (rc, out, err) = _run(["version"]);
     assert (rc == 0) and out.startswith("sigilc ") and ("unknown" not in out);
     (rc, out, err) = _run([]);
@@ -182,7 +204,7 @@ test "the skill file ships, and its example passes its own compiler" {
     example = body[:body.index("\n```")] + "\n";
     r = check_report(example);
     assert r["ok"], r["report"];
-    assert len(r["targets"]) == 3;
+    assert len(r["targets"]) == 4;
     # and it is the example the repo ships, minus that file's leading comment
     with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                            "examples", "ticket-triage", "ticket-triage.agir")) as f {
@@ -217,7 +239,7 @@ test "no command makes a model call" {
         assert rc == 0, out + err;
         (rc, out, err) = _run(["check", _write(LEAN_GOOD.replace("to: finish", "to: nowhere"))]);
         assert rc == 1;
-        for t in ["adk", "openai-agents", "maf"] {
+        for t in ["adk", "openai-agents", "maf", "jac"] {
             (rc, out, err) = _run(["lower", good, "--target", t, "-o", tempfile.mkdtemp(prefix="sigilc_out_")]);
             assert rc == 0, out + err;
         }
