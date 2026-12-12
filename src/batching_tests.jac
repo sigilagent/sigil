@@ -515,10 +515,12 @@ test "a chunk of identical answers is checked against one per-item answer before
     lines = src.split("\n");
     for d in ["def _batch_norm(s: any) -> str {", "def _batch_uniform_min() -> int {",
               "    return 3;",
+              "def _batch_recover_rows(e: any) -> any {",
               "def _batch_check(nid: str, k: int, sibs: list[any], v: dict[str, any], psibs: list[any]) -> dict[str, any] {",
               "    raw = str(os.environ.get(\"SIGIL_BATCH_UNIFORM_MIN\", \"\")).strip().lower();"] {
         assert d in lines, d;
     }
+    assert "_rec = _batch_recover_rows(_e);" in src;
     assert ("visit" not in block) and ("disengage" not in block), block;
 }
 
