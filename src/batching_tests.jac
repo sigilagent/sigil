@@ -441,7 +441,7 @@ test "a chunk crosses the flow boundary as a string, and its walker calls the ba
                "    has results: list[LabelReviewsBatchResult] = [];",
                "            self.items = [LabelReviewsBatchItem(id=int(_p[0]), item=str(_p[1])) for _p in _batch_payload_rows(self.payload)];",
                "            self.results = list(label_reviews_batch_worker(self.items));",
-               "            self.reason = _batch_error_reason(_e);",
+               "                self.reason = _batch_error_reason(_e);",
                "def _fork_batch_label_reviews(payload: str, c: int) -> any {",
                "    return flow (root spawn ReviewSentimentLabelReviewsBatchSib(payload=payload, cidx=c));"] {
         assert ln in src.split("\n"), ln;
