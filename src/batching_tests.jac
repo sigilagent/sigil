@@ -487,7 +487,8 @@ test "the batched slot's sem keeps the node doc and asks for answers, without th
     assert sem_line == "sem extract_emails_batch_worker = \"" + doc + " " + BATCH_SEM_RULES + "\";", sem_line;
     assert "You are ONE parallel worker" not in sem_line;
     for phrase in ["exactly one result per input item", "id copied unchanged", "Do not merge, split, skip, reorder or invent items",
-                   "the answer its sub-task asks for", "never a description of what you did"] {
+                   "the answer its sub-task asks for", "never a description of what you did",
+                   "exact field named 'result'", "use no other keys", "no markdown code fences"] {
         assert phrase in sem_line, phrase;
     }
     # Step 6: the per-item worker's "short result of what you did and where any

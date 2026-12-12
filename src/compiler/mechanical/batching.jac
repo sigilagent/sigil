@@ -34,7 +34,12 @@ import from .concurrency { _fanout_list_carry }
 # never has tools (the analysis rejects has_tools), so for it the answer is
 # the only output there is. The per-item worker's sem is unchanged: with
 # batching off the module stays byte-identical.
-glob BATCH_SEM_RULES: str = "You are a parallel worker handling several independent sub-tasks from a larger fan-out; each comes as an item with an integer id. Do each item's sub-task fully, exactly as if it were the only one. Each item's result is the answer its sub-task asks for, in exactly the form the sub-task asks for: give the answer itself, never a description of what you did, how you did it or where an output went. Return exactly one result per input item, with that item's id copied unchanged. Do not merge, split, skip, reorder or invent items, and never let one item's content affect another item's result.";
+# Step 7 (Finding 11): explicitly require the exact `id` and `result` keys and
+# plain JSON without markdown fences. On routes that ignore `response_format`
+# (such as claude-cc), Step 6b saw 93/720 batched replies place the correct
+# answer under a task-specific key (`label`, `sentiment`, `email`) with no
+# `result` field, and 8/9 parse errors were valid JSON wrapped in ```json fences.
+glob BATCH_SEM_RULES: str = "You are a parallel worker handling several independent sub-tasks from a larger fan-out; each comes as an item with an integer id. Do each item's sub-task fully, exactly as if it were the only one. Each item's result is the answer its sub-task asks for, in exactly the form the sub-task asks for: give the answer itself, never a description of what you did, how you did it or where an output went. Return exactly one result per input item, with that item's id copied unchanged. Put each item's answer in the exact field named 'result' alongside its integer 'id', and use no other keys (never rename 'result' to 'label', 'sentiment', 'email', etc.). Return plain JSON with no markdown code fences. Do not merge, split, skip, reorder or invent items, and never let one item's content affect another item's result.";
 
 # Step 6: the identical-answer check. A chunk of at least this many valid answers
 # that are all the same (after _batch_norm) is suspect: one canned reply given to
