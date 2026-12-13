@@ -1,0 +1,17 @@
+[project]
+name = "neojac-spike"
+version = "0.1.0"
+
+[dependencies.pypi]
+pyyaml = "~=6.0"
+
+[llm]
+plugin = "openai"
+
+[llm.openai]
+model = "gpt-5-mini"
+
+[llm.models.Small]
+plugin = "openai"
+address = "http://127.0.0.1:11434/v1"
+model = "qwen3:8b"

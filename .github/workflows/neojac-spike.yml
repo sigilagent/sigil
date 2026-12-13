@@ -1,0 +1,169 @@
+name: neojac spike
+
+# Does neojac build what sigilc needs on Windows? See tools/neojac-spike/README.md.
+# Runs only on the spike branch; nothing here is part of a release.
+on:
+  push:
+    branches: [lean/9-neojac-spike]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NEOJAC_VERSION: "0.6.12"
+  NEOJAC_UPDATE: "off"
+  NEOJAC_TELEMETRY: "off"
+  DO_NOT_TRACK: "1"
+
+jobs:
+  native:
+    name: build on ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x86_64
+            asset: windows-x86_64.exe.gz
+            exe: neojac.exe
+          - os: ubuntu-latest
+            platform: linux-x86_64
+            asset: linux-x86_64.gz
+            exe: neojac
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: tools/neojac-spike
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install neojac ${{ env.NEOJAC_VERSION }}
+        working-directory: .
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          if [ "$RUNNER_OS" = Windows ]; then tmp="$(cygpath -u "$RUNNER_TEMP")"; fi
+          name="neojac-${NEOJAC_VERSION}-${{ matrix.asset }}"
+          base="https://github.com/jaseci-labs/neojac/releases/download/v${NEOJAC_VERSION}"
+          curl -fsSL --retry 3 -o "$tmp/$name" "$base/$name"
+          curl -fsSL --retry 3 -o "$tmp/$name.sha256" "$base/$name.sha256"
+          want="$(cut -d' ' -f1 "$tmp/$name.sha256")"
+          got="$(sha256sum "$tmp/$name" | cut -d' ' -f1)"
+          [ "$want" = "$got" ] || { echo "digest mismatch: $got, published $want"; exit 1; }
+          mkdir -p "$tmp/neojac-bin"
+          gunzip -c "$tmp/$name" > "$tmp/neojac-bin/${{ matrix.exe }}"
+          chmod +x "$tmp/neojac-bin/${{ matrix.exe }}"
+          if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$tmp/neojac-bin" >> "$GITHUB_PATH"; else echo "$tmp/neojac-bin" >> "$GITHUB_PATH"; fi
+
+      - name: neojac version
+        run: neojac version
+
+      - name: install PyPI packages (frozen)
+        run: neojac install --frozen
+
+      - name: check
+        run: neojac check
+
+      - name: build probe and tiers
+        run: |
+          set -euo pipefail
+          neojac build probe
+          neojac build tiers
+          find dist -maxdepth 2 | sort
+          du -sh dist/*
+
+      - name: run probe in place
+        run: |
+          set -euo pipefail
+          dir="dist/probe-${{ matrix.platform }}"
+          prog="$dir/probe"; [ -f "$prog.exe" ] && prog="$prog.exe"
+          "$prog" out
+          test -f out/refund/agent.py
+
+      - name: run probe moved elsewhere, with a bare environment
+        run: |
+          set -euo pipefail
+          moved="$RUNNER_TEMP/moved-probe"
+          if [ "$RUNNER_OS" = Windows ]; then moved="$(cygpath -u "$RUNNER_TEMP")/moved-probe"; fi
+          cp -r "dist/probe-${{ matrix.platform }}" "$moved"
+          prog="$moved/probe"; [ -f "$prog.exe" ] && prog="$prog.exe"
+          cd "$moved"
+          if [ "$RUNNER_OS" = Windows ]; then
+            env -i SYSTEMROOT="$SYSTEMROOT" PATH="/c/Windows/System32:/c/Windows" "$prog" out
+          else
+            env -i PATH=/usr/bin:/bin "$prog" out
+          fi
+
+      - name: run probe from PowerShell
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & ".\dist\probe-windows-x86_64\probe.exe" pwsh-out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Test-Path .\pwsh-out\refund\agent.py
+
+      - name: run tiers
+        run: |
+          set -euo pipefail
+          prog="$(find dist -maxdepth 2 -type f -name 'tiers*' | head -1)"
+          echo "$prog"
+          "$prog"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neojac-spike-${{ matrix.platform }}
+          path: tools/neojac-spike/dist/
+          retention-days: 7
+
+  cross:
+    name: cross-build from Linux to Windows
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: tools/neojac-spike
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install neojac ${{ env.NEOJAC_VERSION }}
+        working-directory: .
+        run: |
+          set -euo pipefail
+          name="neojac-${NEOJAC_VERSION}-linux-x86_64.gz"
+          base="https://github.com/jaseci-labs/neojac/releases/download/v${NEOJAC_VERSION}"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$name" "$base/$name"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$name.sha256" "$base/$name.sha256"
+          want="$(cut -d' ' -f1 "$RUNNER_TEMP/$name.sha256")"
+          got="$(sha256sum "$RUNNER_TEMP/$name" | cut -d' ' -f1)"
+          [ "$want" = "$got" ] || { echo "digest mismatch"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/neojac-bin"
+          gunzip -c "$RUNNER_TEMP/$name" > "$RUNNER_TEMP/neojac-bin/neojac"
+          chmod +x "$RUNNER_TEMP/neojac-bin/neojac"
+          echo "$RUNNER_TEMP/neojac-bin" >> "$GITHUB_PATH"
+
+      - name: install PyPI packages (frozen)
+        run: neojac install --frozen
+
+      - name: tiers (no Python) cross-builds
+        run: |
+          set -euo pipefail
+          neojac build tiers --target windows-x86_64
+          find dist -maxdepth 2 | sort
+
+      - name: probe (Python) is refused for another platform
+        run: |
+          set -uo pipefail
+          if neojac build probe --target windows-x86_64 2> refused.txt; then
+            echo "probe cross-built: neojac now carries Python for another platform"
+          else
+            cat refused.txt
+            grep -q E5090 refused.txt
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neojac-spike-cross-windows-x86_64
+          path: tools/neojac-spike/dist/
+          retention-days: 7
