@@ -55,7 +55,17 @@ jobs:
           mkdir -p "$tmp/neojac-bin"
           gunzip -c "$tmp/$name" > "$tmp/neojac-bin/${{ matrix.exe }}"
           chmod +x "$tmp/neojac-bin/${{ matrix.exe }}"
-          if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$tmp/neojac-bin" >> "$GITHUB_PATH"; else echo "$tmp/neojac-bin" >> "$GITHUB_PATH"; fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            cygpath -w "$tmp/neojac-bin" >> "$GITHUB_PATH"
+            # neojac 0.6.12 on Windows: a project on another drive than the store
+            # (default %LOCALAPPDATA%, on C:; the checkout is on D:) crashes check with
+            # "ValueError: path is on mount 'C:', start on mount 'D:'" (ntpath.relpath).
+            # Keep the store on the checkout's drive.
+            mkdir -p "$tmp/neojac-store"
+            echo "NEOJAC_STORE_DIR=$(cygpath -w "$tmp/neojac-store")" >> "$GITHUB_ENV"
+          else
+            echo "$tmp/neojac-bin" >> "$GITHUB_PATH"
+          fi
 
       - name: neojac version
         run: neojac version
