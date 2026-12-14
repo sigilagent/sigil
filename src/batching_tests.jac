@@ -442,6 +442,9 @@ test "a chunk crosses the flow boundary as a string, and its walker calls the ba
                "            self.items = [LabelReviewsBatchItem(id=int(_p[0]), item=str(_p[1])) for _p in _batch_payload_rows(self.payload)];",
                "            self.results = list(label_reviews_batch_worker(self.items));",
                "                self.reason = _batch_error_reason(_e);",
+               "    has recovered: str = \"\";",
+               "                self.results = [LabelReviewsBatchResult(id=int(_d[\"id\"]), result=str(_d[\"result\"])) for _d in _rec[\"rows\"]];",
+               "                self.recovered = str(_rec[\"how\"]);",
                "def _fork_batch_label_reviews(payload: str, c: int) -> any {",
                "    return flow (root spawn ReviewSentimentLabelReviewsBatchSib(payload=payload, cidx=c));"] {
         assert ln in src.split("\n"), ln;
@@ -491,6 +494,12 @@ test "the batched slot's sem keeps the node doc and asks for answers, without th
                    "exact field named 'result'", "use no other keys", "no markdown code fences"] {
         assert phrase in sem_line, phrase;
     }
+    # Step 7b: the key rule names no key of its own; the keys Step 6b saw are the
+    # development fixtures' words, and these rules go into every batched program
+    for w in ["label", "sentiment", "email"] {
+        assert w not in BATCH_SEM_RULES.lower(), w;
+    }
+    assert "never rename 'result' or put the answer under a key of your own" in BATCH_SEM_RULES;
     # Step 6: the per-item worker's "short result of what you did and where any
     # output landed" led batched calls to report the work instead of answering
     # (Step 5b); the batched sem no longer carries it, the per-item sem still does
@@ -521,6 +530,10 @@ test "a chunk of identical answers is checked against one per-item answer before
         assert d in lines, d;
     }
     assert "_rec = _batch_recover_rows(_e);" in src;
+    # Step 7b: a recovered chunk is logged and counted (not a fallback)
+    assert "\"recovered_chunks\": 0, \"recovered_items\": 0" in src;
+    assert "_batch_log({\"event\": \"recovered\", \"node\": nid," in src;
+    assert "\"fallback_failed\": ff, \"recovered_chunks\": len(rc)});" in src;
     assert ("visit" not in block) and ("disengage" not in block), block;
 }
 

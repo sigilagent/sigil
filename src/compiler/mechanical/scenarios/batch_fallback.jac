@@ -25,6 +25,20 @@ per-item worker echoes its item, so a correct run always ends with
     truncated_empty    no text, finish_reason "length"            truncated    all 10
     truncated_partial  JSON cut off mid-value                     truncated    all 10
 
+Step 7 (Finding 11) adds parse recovery: a reply that fails to convert but holds
+well-formed JSON is unpacked by _batch_recover_rows and validated item by item.
+Step 7b logs each recovered chunk ("recovered" record, with how) and counts it
+in _BATCH_STATS (recovered_chunks/recovered_items) and the summary record.
+
+    mode               reply of each chunk                        recovered as     failed ids
+    fenced_json        ```json fence around the reply             fence            none
+    wrapper_results    list under "results"                       wrapper:results  none
+    fenced_missing     fenced, last result dropped                fence            3, 7, 9 (missing)
+    fenced_prose       a line of prose, the fence, more prose     fence            none
+    fenced_inline      ```json{...}``` on one line                fence            none
+    fenced_str_ids     fenced, ids as digit strings               fence            none
+    fenced_renamed     fenced, answer under "label", no result    fence            all 10 (ill_typed)
+
 Step 6 adds the identical-answer check (SIGIL_BATCH_UNIFORM_MIN, default 3): a
 chunk of at least that many valid answers that are all the same has its first
 valid item re-run per item; if that answer agrees the chunk stands
@@ -137,6 +151,21 @@ def responder(slot: str, args: dict[str, any]) -> any {
             return MockRawResponse(content="```json\n" + json.dumps({"schema_object_wrapper": rows[:-1]}) + "\n```",
                                    finish_reason="stop");
         }
+        elif m == "fenced_prose" {
+            return MockRawResponse(content="Here are the results:\n```json\n" + json.dumps({"schema_object_wrapper": rows})
+                                   + "\n```\nEach item was handled on its own.", finish_reason="stop");
+        }
+        elif m == "fenced_inline" {
+            return MockRawResponse(content="```json" + json.dumps({"schema_object_wrapper": rows}) + "```", finish_reason="stop");
+        }
+        elif m == "fenced_str_ids" {
+            srows = [{"id": str(r["id"]), "result": r["result"]} for r in rows];
+            return MockRawResponse(content="```json\n" + json.dumps({"schema_object_wrapper": srows}) + "\n```", finish_reason="stop");
+        }
+        elif m == "fenced_renamed" {
+            lrows = [{"id": r["id"], "label": r["result"]} for r in rows];
+            return MockRawResponse(content="```json\n" + json.dumps({"schema_object_wrapper": lrows}) + "\n```", finish_reason="stop");
+        }
         return rows;
     }
     task = str(args.get("task", ""));
@@ -159,7 +188,17 @@ glob EXPECT: dict[str, any] = {
     "truncated_partial": [{"truncated": [[0, [0, 1, 2, 3]], [1, [4, 5, 6, 7]], [2, [8, 9]]]}, 10],
     "fenced_json": [{}, 0],
     "wrapper_results": [{}, 0],
-    "fenced_missing": [{"missing": [[0, [3]], [1, [7]], [2, [9]]]}, 3]
+    "fenced_missing": [{"missing": [[0, [3]], [1, [7]], [2, [9]]]}, 3],
+    "fenced_prose": [{}, 0],
+    "fenced_inline": [{}, 0],
+    "fenced_str_ids": [{}, 0],
+    "fenced_renamed": [{"ill_typed": [[0, [0, 1, 2, 3]], [1, [4, 5, 6, 7]], [2, [8, 9]]]}, 10]
+};
+
+# Step 7b: how each chunk of a mode is recovered ("" = no chunk is recovered)
+glob RECOVERED: dict[str, str] = {
+    "fenced_json": "fence", "wrapper_results": "wrapper:results", "fenced_missing": "fence",
+    "fenced_prose": "fence", "fenced_inline": "fence", "fenced_str_ids": "fence", "fenced_renamed": "fence"
 };
 
 # Step 6: [case, batch mode, per-item reply, SIGIL_BATCH_UNIFORM_MIN, reasons, fallback calls, items left canned]
@@ -206,11 +245,20 @@ def run_case(mod: any, mode: str, items: list[str], want: list[str], reasons: di
     assert int(after["fallback_calls"]) - int(before["fallback_calls"]) == n_fb, mode + ": _BATCH_STATS fallback_calls";
     assert int(after["items_rerun"]) - int(before["items_rerun"]) == n_fb, mode + ": _BATCH_STATS items_rerun";
     assert int(after["batched_calls"]) - int(before["batched_calls"]) == 3, mode + ": _BATCH_STATS batched_calls";
+    # Step 7b: a recovered chunk is logged (with how), counted, and not a fallback
+    how = RECOVERED.get(mode, "");
+    rec = sorted([[int(r["chunk"]), sorted([int(x) for x in r["ids"]]), str(r["how"])] for r in recs if r["event"] == "recovered"]);
+    want_rec = [[0, [0, 1, 2, 3], how], [1, [4, 5, 6, 7], how], [2, [8, 9], how]] if how else [];
+    assert rec == want_rec, mode + ": recovered records " + json.dumps(rec) + ", expected " + json.dumps(want_rec);
+    n_rec = 3 if how else 0;
+    assert int(sm.get("recovered_chunks", -1)) == n_rec, mode + ": summary recovered_chunks " + str(sm);
+    assert int(after["recovered_chunks"]) - int(before["recovered_chunks"]) == n_rec, mode + ": _BATCH_STATS recovered_chunks";
+    assert int(after["recovered_items"]) - int(before["recovered_items"]) == (10 if how else 0), mode + ": _BATCH_STATS recovered_items";
     # every item re-run is named by exactly one record (unknown_id names none of them)
     named = sum([len(x[1]) for (rs, lst) in got.items() if rs != "unknown_id" for x in lst]);
     assert named == n_fb, mode + ": records name " + str(named) + " re-run items, expected " + str(n_fb);
     print("batch_fallback: " + mode.ljust(19) + " output ok, " + str(n_fb).rjust(2) + " per-item fallback call(s), log "
-          + (json.dumps(got) if got else "{} (no fallback)"));
+          + (json.dumps(got) if got else "{} (no fallback)") + ((", recovered as " + how) if how else ""));
 }
 
 with entry:__main__ {
@@ -230,7 +278,8 @@ with entry:__main__ {
     os.environ["SIGIL_BATCH_LOG"] = log_path;
     for mode in ["valid", "missing", "duplicate", "unknown_extra", "unknown_swap", "ill_typed",
                  "call_error", "parse_error", "truncated_empty", "truncated_partial",
-                 "fenced_json", "wrapper_results", "fenced_missing"] {
+                 "fenced_json", "wrapper_results", "fenced_missing",
+                 "fenced_prose", "fenced_inline", "fenced_str_ids", "fenced_renamed"] {
         MODE["batch"] = mode;
         run_case(mod, mode, items, want, dict(EXPECT[mode][0]), int(EXPECT[mode][1]), log_path);
     }
@@ -258,5 +307,5 @@ with entry:__main__ {
     sm2 = [r for r in read_log(log_path) if r["event"] == "summary"][0];
     assert (sm2["fallback_calls"], sm2["fallback_failed"]) == (10, 1), sm2;
     print("batch_fallback: fallback also fails for item 5 -> 'spawn worker error' kept, fallback_failed=1");
-    print("batch_fallback: ok (13 modes incl. parse recovery, 5 identical-answer cases, a failing fallback)");
+    print("batch_fallback: ok (17 modes incl. 7 parse recoveries, 5 identical-answer cases, a failing fallback)");
 }
