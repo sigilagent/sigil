@@ -269,7 +269,7 @@ def run_program(spec: dict[str, any]) -> dict[str, any] {
     return {
         "fixture": stem, "size": size, "run": int(spec.get("run") or 0), "mode": mode,
         "model": "KeyedMock (dry)" if mock is not None else str(spec.get("model")),
-        "batch": str(os.environ.get("SIGIL_BATCH") or ""), "k": str(os.environ.get("SIGIL_BATCH_K") or ""),
+        "batch_flag": str(os.environ.get("SIGIL_BATCH") or ""), "k": str(os.environ.get("SIGIL_BATCH_K") or ""),
         "lowered_sha12": digest, "cpu_count": os.cpu_count(),
         "calls": calls, "tokens": tokens, "latency_s": round(latency, 3),
         "accuracy": (sum([1 for m in marks if m]) / len(marks)) if marks else (None if not gold else 0.0),

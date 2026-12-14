@@ -281,6 +281,22 @@ test "a batch name another node already uses is rejected: name_collision" {
     assert dec["tag_batch"]["eligible"] == True, dec["tag_batch"];
 }
 
+test "a tool whose wrapper would shadow a batching runtime helper is rejected: name_collision" {
+    import from .compiler.mechanical.batching { batch_runtime_names }
+    names = batch_runtime_names();
+    for nm in ["_batch_k", "_batch_merge", "_batch_validate", "_batch_recover_rows", "_batch_budget", "_BATCH_K", "_BATCH_STATS"] {
+        assert nm in names, nm;
+    }
+    # save_outputs renamed batch_merge: its tool wrapper would be _batch_merge
+    dec = _decisions(_fixture("review_sentiment").replace("save_outputs", "batch_merge"))["label_reviews"];
+    assert dec["eligible"] == False and dec["reason"].startswith("name_collision:"), dec;
+    assert "_batch_merge" in dec["reason"], dec;
+    # and the flag-on lowering leaves that program per-item instead of emitting two _batch_merge
+    src = _lower(_fixture("review_sentiment").replace("save_outputs", "batch_merge"), "review_sentiment", "1");
+    assert src.count("def _batch_merge(") <= 1, "two _batch_merge definitions";
+    assert "label_reviews_batch_worker" not in src;
+}
+
 test "an author can opt a node out or set k, but cannot opt an ineligible node in" {
     base = _fixture("review_sentiment");
     anchor = "    concurrency: { isolation: shared_read }\n    doc: \"Classify";

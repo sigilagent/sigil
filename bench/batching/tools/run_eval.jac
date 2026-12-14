@@ -19,7 +19,9 @@ Options:
   --model NAME      live model (default claude-cc/haiku)
   --k N|all         run batched at this K (sets SIGIL_BATCH=1, SIGIL_BATCH_K); 1 = per-item path
   --calibrate       one extra live call measuring the fixed per-call overhead
-  --max-calls N     hard cap for a live invocation (required with --live)
+  --max-calls N     refuse a live invocation whose planned calls exceed N (required
+                    with --live); checked once before the run, so retries and
+                    per-item fallbacks come on top
   --out DIR         metrics directory (default results/dryrun or results/live/<time>)
 
 Each run is its own process (run_one.jac) with its own scratch working directory
@@ -59,7 +61,9 @@ def cache_root() -> str {
 # Model calls ONE run of a program makes at list size n: one worker call per item,
 # or, with SIGIL_BATCH on and the program's PARALLEL eligible, ceil(n / K) batched
 # calls (K = SIGIL_BATCH_K, "all", or the IR's k; K <= 1 runs per-item). Retries
-# and per-item fallbacks are on top of this.
+# and per-item fallbacks are on top of this. It counts the first batchable
+# PARALLEL only, which is exact for the fixtures (one PARALLEL, no other model
+# call); a program with further model calls is underestimated.
 # `k` ("" = take SIGIL_BATCH / SIGIL_BATCH_K from the environment) is the sweep's
 # explicit K: a given k means batching on at that K.
 def calls_per_run(ir_path: str, n: int, k: str = "") -> int {
@@ -69,7 +73,8 @@ def calls_per_run(ir_path: str, n: int, k: str = "") -> int {
     if (not elig) or (n == 0) { return n; }
     raw = str(k or os.environ.get("SIGIL_BATCH_K") or "").strip().lower();
     kk = int(dict(elig[0]["decision"]).get("k") or 1);
-    if raw == "all" { kk = n; } elif raw.isdigit() and (int(raw) > 0) { kk = int(raw); }
+    digits = raw[1:] if raw[:1] in ["+", "-"] else raw;
+    if raw == "all" { kk = n; } elif digits.isdecimal() { kk = int(raw); }
     return n if kk <= 1 else int(math.ceil(n / kk));
 }
 

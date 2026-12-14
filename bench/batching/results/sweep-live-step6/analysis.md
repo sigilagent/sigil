@@ -75,18 +75,18 @@ Verifier check: the kinds above disagree with the runs' recorded `correct` marks
 
 ## 4. Fallbacks (all sizes and runs)
 
-Reason columns count the item ids each fallback event names (`unknown_id` is logged only: it re-runs nothing; `uniform_checked` is the one item re-run to check a chunk of identical answers that then stood, `uniform` every item of such a chunk when the check disagreed). `items re-run`, `batched calls` and `fallback calls` are the runtime's own counters (`_BATCH_STATS`). `calls given back` is fallback calls ÷ batched calls: the share of the batched path's calls spent on fallbacks.
+Reason columns count the item ids each fallback event names (`unknown_id` is logged only: it re-runs nothing; `uniform_checked` is the one item re-run to check a chunk of identical answers that then stood, `uniform` every item of such a chunk when the check disagreed). `items re-run`, `batched calls` and `fallback calls` are the runtime's own counters (`_BATCH_STATS`). `calls given back` is fallback calls ÷ batched calls: the share of the batched path's calls spent on fallbacks. `chunks recovered` (Step 7b) counts replies that failed to convert but held well-formed JSON (in a code fence, under another wrapper key, ...), which parse recovery unpacked so their items were validated one by one instead of failing the whole chunk as `parse_error`; runs from before Step 7b have no such counter and show 0.
 
-| program | K | items batched | fallback events | ill_typed | parse_error | items re-run | re-run failed | batched calls | fallback calls | calls given back |
-|---|---|---|---|---|---|---|---|---|---|---|
-| field_extract | 2 | 375 | 6 | 6 | 6 | 12 | 0 | 190 | 12 | 6% |
-| field_extract | 4 | 375 | 7 | 24 | 4 | 28 | 0 | 100 | 28 | 28% |
-| field_extract | 8 | 375 | 3 | 10 | 4 | 14 | 0 | 55 | 14 | 25% |
-| field_extract | all | 375 | 0 | 0 | 0 | 0 | 0 | 15 | 0 | 0% |
-| review_sentiment | 2 | 375 | 24 | 42 | 6 | 48 | 0 | 190 | 48 | 25% |
-| review_sentiment | 4 | 375 | 28 | 112 | 0 | 112 | 0 | 100 | 112 | 112% |
-| review_sentiment | 8 | 375 | 22 | 155 | 8 | 163 | 0 | 55 | 163 | 296% |
-| review_sentiment | all | 375 | 12 | 315 | 0 | 315 | 0 | 15 | 315 | 2100% |
+| program | K | items batched | fallback events | ill_typed | parse_error | items re-run | re-run failed | batched calls | fallback calls | calls given back | chunks recovered |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| field_extract | 2 | 375 | 6 | 6 | 6 | 12 | 0 | 190 | 12 | 6% | 0 |
+| field_extract | 4 | 375 | 7 | 24 | 4 | 28 | 0 | 100 | 28 | 28% | 0 |
+| field_extract | 8 | 375 | 3 | 10 | 4 | 14 | 0 | 55 | 14 | 25% | 0 |
+| field_extract | all | 375 | 0 | 0 | 0 | 0 | 0 | 15 | 0 | 0% | 0 |
+| review_sentiment | 2 | 375 | 24 | 42 | 6 | 48 | 0 | 190 | 48 | 25% | 0 |
+| review_sentiment | 4 | 375 | 28 | 112 | 0 | 112 | 0 | 100 | 112 | 112% | 0 |
+| review_sentiment | 8 | 375 | 22 | 155 | 8 | 163 | 0 | 55 | 163 | 296% | 0 |
+| review_sentiment | all | 375 | 12 | 315 | 0 | 315 | 0 | 15 | 315 | 2100% | 0 |
 
 ## 5. Every wrong output
 

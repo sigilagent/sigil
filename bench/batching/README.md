@@ -15,7 +15,7 @@ All commands run from the repo root with the jac version pinned in `jac.toml`. E
 
 - **Inputs:** positive fixtures take their list through `run(task, model, "", params={"<input>": [...]})` and write their per-item outputs to `outputs.json` in the working directory.
 - **Sizes:** list sizes 5/20/50 are the first N items of each data file.
-- **`data-runs/review_sentiment.json`** (Step 6): the same 50 reviews and labels sorted by label, so most batched chunks are genuinely all one label. It measures what the identical-answer check costs when identical answers are correct. Use it with `sweep.jac -- --programs fixtures/review_sentiment.agir --data-dir fixtures/data-runs`.
+- **`data-runs/review_sentiment.json`** (Step 6): the same 50 reviews and labels sorted by label, so most batched chunks are genuinely all one label. It measures what the identical-answer check costs when identical answers are correct. Use it with `sweep.jac -- --programs bench/batching/fixtures/review_sentiment.agir --data-dir bench/batching/fixtures/data-runs --out <dir>`.
 - **Tags:** items carry unique `[r07]`/`[c07]` tags, which KeyedMock uses to answer each call.
 - **Gate:** every fixture passes `./sigil gate <file>`.
 
@@ -39,7 +39,7 @@ jac run --no-serve bench/batching/tools/run_eval.jac -- --sizes 5,20,50
 jac run --no-serve bench/batching/tools/run_eval.jac -- --sizes 5 --live --calibrate --max-calls 11
 
 # one batched configuration: --k N|all (1 = the same artifact's per-item path)
-jac run --no-serve bench/batching/tools/run_eval.jac -- --sizes 5,20,50 --k 4
+jac run --no-serve bench/batching/tools/run_eval.jac -- --sizes 5,20,50 --k 4 --out bench/batching/results/dryrun-batch-k4
 
 # the batch-size sweep: programs x sizes x K x runs, one CSV row per run, resumable
 jac run --no-serve bench/batching/tools/sweep.jac                        # dry: 2 fixtures x 5/20/50 x K 1,2,4,8,all x 5 runs
@@ -55,15 +55,15 @@ python3 -I bench/batching/tools/live_analysis_py.py bench/batching/results/sweep
 - **`run_eval.jac`:** plans the runs, prints the expected call count and enforces `--max-calls` for live runs. It writes `<fixture>_n<N>_r<run>.json` per run plus `summary.json`.
 - **`sweep.jac`:** the batch-size sweep.
   - **Programs:** it takes any files or directories of `.agir` programs and keeps those with a batchable `PARALLEL` and a `<stem>.json` data file. Data needs `input`, `items` and `task`; `gold` and `verify` are optional, and without gold a program is scored against its K = 1 output (`norm`, normalized equality).
-  - **Running:** every cell is one process, compiled batched and run at its K. K = 1, the per-item path of the same artifact, is the baseline and runs first. It appends one row per run to `sweep.csv` and resumes from it.
-  - **Live:** live sweeps refuse unless `--max-calls` covers the printed estimate.
+  - **Running:** every cell is one process, compiled batched and run at its K. K = 1, the per-item path of the same artifact, is the baseline and runs first. It appends one row per run to `sweep.csv` in its `--out` directory and resumes from it (a live sweep without `--out` writes a new timestamped directory, so pass `--out` to resume one). It resumes only a CSV of its own mode (dry or live), and a cell whose child process fails is not recorded, so the next run retries it.
+  - **Live:** live sweeps refuse unless `--max-calls` covers the printed estimate. The estimate counts the planned calls of the first batchable `PARALLEL` (exact for the fixtures); per-item fallbacks, retries and any other model calls of a program come on top.
 - **`summarize.jac`:** per-(program, size, K) means, and **where accuracy starts to fall**: the first K whose mean pass rate is below the lowest K = 1 run. It writes `summary.md` and `summary.json`.
 - **`plots_py.py`:** `tokens_vs_accuracy.png` and `latency_vs_accuracy.png`, one panel per (program, size) and one dot per K. It runs under the system `python3` (matplotlib), not jac.
-- **`raw_replies_py.py`:** `raw_replies.md` for a live sweep: the shape (keys) of every batched reply per program and K, the shape behind each whole-chunk `ill_typed` event, and reply characters against completion tokens. It reads each run's `obs.jsonl` (first 600 characters of every reply) from the local run cache `~/.cache/sigil-batching/runs/`, which is not committed. A reply wrapped in a ```` ```json ```` fence is read inside the fence. Run it with `python3 -I bench/batching/tools/raw_replies_py.py <sweep_dir>`.
-- **`live_analysis_py.py`:** `analysis.md` for a sweep: token totals (cache read/write split), cost per (program, size, K) relative to K = 1 with preamble-adjusted prompt tokens, every item classified by what the verifier saw (`bare`, `wordy`, `answer_not_first`, `no_answer`, `wrong_answer`), fallbacks by reason (with the chunks parse recovery unpacked, from Step 7b on), and every wrong output. Its answer extraction mirrors `run_one.jac` `extract_answer` and it reports any item where the two disagree. It reads the per-run JSONs in `runs/`, which are kept locally and not committed.
+- **`raw_replies_py.py`:** `raw_replies.md` for a live sweep: the shape (keys) of every batched reply per program and K, the shape behind each whole-chunk `ill_typed` event, and reply characters against completion tokens. It reads each run's `obs.jsonl` (first 600 characters of every reply) from the local run cache `~/.cache/sigil-batching/runs/`, which is not committed. A reply with a ```` ```json ```` fence (with or without prose before it) is read inside the fence. A run's workdir is matched by the sweep directory its `spec.json` names, or by the same trailing `results/<sweep>/runs` path when the sweep ran in another checkout. Run it with `python3 -I bench/batching/tools/raw_replies_py.py <sweep_dir>`.
+- **`live_analysis_py.py`:** `analysis.md` for a sweep: token totals (cache read/write split), cost per (program, size, K) relative to K = 1 with preamble-adjusted prompt tokens, every item classified by what the verifier saw (`bare`, `wordy`, `answer_not_first`, `no_answer`, `wrong_answer`), fallbacks by reason (with the chunks parse recovery unpacked, from Step 7b on), and every wrong output. Its answer extraction mirrors `run_one.jac` `extract_answer` and it reports any item where the two disagree. It reads the per-run JSONs in `runs/`, which are kept locally and not committed, and the gold data in `fixtures/data/` (so it covers the fixtures only).
 
 **Metrics per run:**
-- calls: total, by slot, and distinct inputs per slot;
+- calls: total; in dry runs also by slot, with distinct inputs per slot (live runs record total calls and errors);
 - tokens: estimated in dry runs, recorded by `sigil_observe` in live runs; prompt tokens adjusted for the preamble with `--calibrate`;
 - latency of `run()`, CPU count, `worker_errors`;
 - per-item outputs, gold answers and correctness, and the nodes visited.

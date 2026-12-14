@@ -7,8 +7,10 @@ batching off none of this runs and the emitted module is byte-identical to the
 unbatched compiler's.
 
 Everything emitted here sits between marker comments, so the batched additions
-can be told apart from the per-item lowering they extend (and a test can check
-that removing them gives back the flag-off module exactly).
+can be told apart from the per-item lowering they extend. The batched fan-out
+block replaces the node's per-item launch-and-join (three lines, which it keeps
+inside its markers for K <= 1), so removing the marked blocks gives back the
+flag-off module minus those three lines; a test checks exactly that.
 
   Step 2: the batched slot. For an eligible node `x`:
     obj XBatchItem   { has id: int = -1; has item: str = ""; }
@@ -72,15 +74,17 @@ def batch_state_src() -> list[str] {
     return [
         "# ----- batching runtime (SIGIL_BATCH) -----",
         "glob _BATCH_K: dict[str, int] = {};",
-        # The K a batched fan-out runs with: SIGIL_BATCH_K at run time (a count,
-        # or "all" for one call over every item), else the IR's k. 1 or less runs
-        # the per-item path, which stays in the module for exactly that.
+        # The K a batched fan-out runs with: SIGIL_BATCH_K at run time (a whole
+        # number, or "all" for one call over every item), else the IR's k. 1 or
+        # less (0, a negative number) runs the per-item path, which stays in the
+        # module for exactly that; a value that is not a whole number is ignored.
         "def _batch_k(k_default: int, n: int) -> int {",
         "    import os;",
         "    raw = str(os.environ.get(\"SIGIL_BATCH_K\", \"\")).strip().lower();",
         "    k = k_default;",
+        "    digits = raw[1:] if raw[:1] in [\"+\", \"-\"] else raw;",
         "    if raw == \"all\" { k = n; }",
-        "    elif raw.isdigit() and (int(raw) > 0) { k = int(raw); }",
+        "    elif digits.isdecimal() { k = int(raw); }",
         "    return max(1, k);",
         "}",
         # A chunk crosses the `flow` boundary as a JSON string of [id, item]
@@ -111,15 +115,26 @@ def batch_state_src() -> list[str] {
         "}",
         # Why a whole chunk failed: byLLM raises OutputTruncatedError when the
         # budget ran out before any text, and OutputConversionError (with the raw
-        # reply attached) when the reply did not convert. A raw reply that opens a
-        # JSON value and never closes it was cut off mid-answer: truncated, too.
-        # Anything else (a provider or transport error) is a call error.
+        # reply attached) when the reply did not convert. A reply whose JSON value
+        # (from its first { or [, inside a code fence or not) runs out of input
+        # before it closes was cut off mid-answer: truncated, too. A complete JSON
+        # value that did not convert, with or without text around it, or a reply
+        # with no JSON at all, is a parse error. Anything else (a provider or
+        # transport error) is a call error.
         "def _batch_error_reason(e: any) -> str {",
+        "    import json;",
         "    n = type(e).__name__;",
         "    if n == \"OutputTruncatedError\" { return \"truncated\"; }",
         "    if n == \"OutputConversionError\" {",
         "        raw = str(getattr(e, \"raw_output\", \"\") or \"\").strip();",
-        "        if raw and (raw[0] in \"{[\") and (raw[-1] not in \"}]\") { return \"truncated\"; }",
+        "        starts = [i for i in [raw.find(\"{\"), raw.find(\"[\")] if i >= 0];",
+        "        if not starts { return \"parse_error\"; }",
+        "        body = raw[min(starts):];",
+        "        try {",
+        "            json.JSONDecoder().raw_decode(body);",
+        "        } except json.JSONDecodeError as ex {",
+        "            if str(ex.msg).startswith(\"Unterminated string\") or (int(ex.pos) >= len(body)) { return \"truncated\"; }",
+        "        }",
         "        return \"parse_error\";",
         "    }",
         "    return \"call_error\";",
@@ -131,9 +146,12 @@ def batch_state_src() -> list[str] {
         # `schema_object_wrapper`), unwrap it into normalized {id, result} rows
         # so the chunk can proceed through normal _batch_validate checks.
         # Step 7b: the fence may sit after a line of prose and be followed by
-        # more (the JSON is read between the first fence and the next one, after
-        # any language tag); an id given as a digit string or a whole float is
-        # read as that int, as byLLM's own (lax) conversion does. It returns the
+        # more (the JSON is read after the first fence and any language tag, up
+        # to the first closing fence it parses at, so a ``` inside an answer does
+        # not end it; a reply that parses whole is read whole); an id given as a
+        # digit string or a whole float is read as that int, as byLLM's own (lax)
+        # conversion does. A boolean id is refused (-1), although byLLM would read
+        # true as 1: it names no item. It returns the
         # rows and how they were recovered (`fence`, `wrapper:<key>`,
         # `bare_list`, joined by "+", or `retyped` when the JSON was well formed
         # but did not convert), so the chunk walker can report it, or None.
@@ -143,22 +161,39 @@ def batch_state_src() -> list[str] {
         "    raw = str(getattr(e, \"raw_output\", \"\") or \"\").strip();",
         "    if not raw { return None; }",
         "    how: list[str] = [];",
-        "    fence = raw.find(\"```\");",
-        "    if fence >= 0 {",
-        "        body = raw[fence + 3:];",
-        "        close = body.find(\"```\");",
-        "        if close >= 0 { body = body[:close]; }",
-        "        body = body.lstrip();",
-        "        i = 0;",
-        "        while (i < len(body)) and body[i].isalpha() { i += 1; }",
-        "        raw = body[i:].strip();",
-        "        how.append(\"fence\");",
-        "    }",
         "    parsed: any = None;",
+        "    ok = False;",
         "    try {",
         "        parsed = json.loads(raw);",
+        "        ok = True;",
         "    } except Exception {",
-        "        return None;",
+        "        ok = False;",
+        "    }",
+        "    if not ok {",
+        "        fence = raw.find(\"```\");",
+        "        if fence < 0 { return None; }",
+        "        body = raw[fence + 3:].lstrip();",
+        "        i = 0;",
+        "        while (i < len(body)) and body[i].isalpha() { i += 1; }",
+        "        body = body[i:];",
+        "        ends: list[int] = [];",
+        "        j = body.find(\"```\");",
+        "        while j >= 0 {",
+        "            ends.append(j);",
+        "            j = body.find(\"```\", j + 3);",
+        "        }",
+        "        ends.append(len(body));",
+        "        for end in ends {",
+        "            try {",
+        "                parsed = json.loads(body[:end].strip());",
+        "                ok = True;",
+        "            } except Exception {",
+        "                ok = False;",
+        "            }",
+        "            if ok { break; }",
+        "        }",
+        "        if not ok { return None; }",
+        "        how.append(\"fence\");",
         "    }",
         "    rows: any = None;",
         "    if isinstance(parsed, list) {",
@@ -183,7 +218,7 @@ def batch_state_src() -> list[str] {
         "        rid = -1;",
         "        if isinstance(rid_val, bool) { rid = -1; }",
         "        elif isinstance(rid_val, int) { rid = int(rid_val); }",
-        "        elif isinstance(rid_val, str) and rid_val.strip().isdigit() { rid = int(rid_val.strip()); }",
+        "        elif isinstance(rid_val, str) and rid_val.strip().isdecimal() { rid = int(rid_val.strip()); }",
         "        elif isinstance(rid_val, float) and rid_val.is_integer() { rid = int(rid_val); }",
         "        res_val = item.get(\"result\", \"\");",
         "        res = str(res_val) if isinstance(res_val, str) else \"\";",
@@ -206,7 +241,7 @@ def batch_state_src() -> list[str] {
         "    import os;",
         "    raw = str(os.environ.get(\"SIGIL_BATCH_UNIFORM_MIN\", \"\")).strip().lower();",
         "    if raw in [\"0\", \"off\", \"no\", \"false\"] { return 0; }",
-        "    if raw.isdigit() { return max(2, int(raw)); }",
+        "    if raw.isdecimal() { return max(2, int(raw)); }",
         f"    return {BATCH_UNIFORM_MIN};",
         "}",
         # Validate every chunk's answer. An item is valid only if exactly one
@@ -314,6 +349,26 @@ def batch_state_src() -> list[str] {
         "    return out;",
         "}"
     ];
+}
+
+# Every module-level name the shared batching runtime defines (each `def` and
+# `glob` in batch_state_src and _batch_budget_src), so the analysis can refuse a
+# program whose own names would shadow one: a tool `batch_merge` lowers to a
+# wrapper `_batch_merge`, which the batched module would then define twice.
+def batch_runtime_names() -> list[str] {
+    import from .compiler { _batch_budget_src }
+    names: list[str] = [];
+    for line in batch_state_src() + _batch_budget_src() {
+        s = str(line).strip();
+        for kw in ["def ", "glob "] {
+            if s.startswith(kw) {
+                nm = s[len(kw):];
+                for sep in ["(", ":", "=", " "] { nm = nm.split(sep)[0]; }
+                names.append(nm.strip());
+            }
+        }
+    }
+    return names;
 }
 
 def batch_state_end() -> str {

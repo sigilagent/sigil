@@ -24,6 +24,9 @@ per-item worker echoes its item, so a correct run always ends with
     parse_error        prose instead of JSON                      parse_error  all 10
     truncated_empty    no text, finish_reason "length"            truncated    all 10
     truncated_partial  JSON cut off mid-value                     truncated    all 10
+    truncated_brace    JSON cut off right after a closing }       truncated    all 10
+    truncated_fenced   a ```json fence, cut off mid-value         truncated    all 10
+    json_then_prose    complete JSON (no result key), then prose  parse_error  all 10
 
 Step 7 (Finding 11) adds parse recovery: a reply that fails to convert but holds
 well-formed JSON is unpacked by _batch_recover_rows and validated item by item.
@@ -38,6 +41,13 @@ in _BATCH_STATS (recovered_chunks/recovered_items) and the summary record.
     fenced_inline      ```json{...}``` on one line                fence            none
     fenced_str_ids     fenced, ids as digit strings               fence            none
     fenced_renamed     fenced, answer under "label", no result    fence            all 10 (ill_typed)
+
+The audit before submission adds two cases where an answer holds ``` itself: a
+fenced reply (the JSON is read up to the closing fence it parses at, not the
+first ``` it meets) and an unfenced one (a reply that parses whole is read whole).
+
+    fenced_backticks   fenced, each row has a "note" with ```      fence            none
+    wrapper_backticks  unfenced, under "results", "note" with ```  wrapper:results  none
 
 Step 6 adds the identical-answer check (SIGIL_BATCH_UNIFORM_MIN, default 3): a
 chunk of at least that many valid answers that are all the same has its first
@@ -140,6 +150,26 @@ def responder(slot: str, args: dict[str, any]) -> any {
             return MockRawResponse(content="{\"schema_object_wrapper\": [{\"id\": " + str(first) + ", \"result\": \"echo:it",
                                    finish_reason="length");
         }
+        elif m == "truncated_brace" {
+            return MockRawResponse(content="{\"schema_object_wrapper\": [{\"id\": " + str(first) + ", \"result\": \"echo:item\"}",
+                                   finish_reason="length");
+        }
+        elif m == "truncated_fenced" {
+            return MockRawResponse(content="```json\n{\"schema_object_wrapper\": [{\"id\": " + str(first) + ", \"result\": \"echo:it",
+                                   finish_reason="length");
+        }
+        elif m == "json_then_prose" {
+            lrows = [{"id": r["id"], "label": r["result"]} for r in rows];
+            return MockRawResponse(content=json.dumps({"answers": lrows, "count": len(lrows)}) + "\nHope this helps!", finish_reason="stop");
+        }
+        elif m == "fenced_backticks" {
+            nrows = [{"id": r["id"], "result": r["result"], "note": "use ```code``` here"} for r in rows];
+            return MockRawResponse(content="```json\n" + json.dumps({"schema_object_wrapper": nrows}) + "\n```", finish_reason="stop");
+        }
+        elif m == "wrapper_backticks" {
+            nrows = [{"id": r["id"], "result": r["result"], "note": "use ```code``` here"} for r in rows];
+            return MockRawResponse(content=json.dumps({"results": nrows}), finish_reason="stop");
+        }
         elif m == "fenced_json" {
             return MockRawResponse(content="```json\n" + json.dumps({"schema_object_wrapper": rows}) + "\n```",
                                    finish_reason="stop");
@@ -186,19 +216,25 @@ glob EXPECT: dict[str, any] = {
     "parse_error": [{"parse_error": [[0, [0, 1, 2, 3]], [1, [4, 5, 6, 7]], [2, [8, 9]]]}, 10],
     "truncated_empty": [{"truncated": [[0, [0, 1, 2, 3]], [1, [4, 5, 6, 7]], [2, [8, 9]]]}, 10],
     "truncated_partial": [{"truncated": [[0, [0, 1, 2, 3]], [1, [4, 5, 6, 7]], [2, [8, 9]]]}, 10],
+    "truncated_brace": [{"truncated": [[0, [0, 1, 2, 3]], [1, [4, 5, 6, 7]], [2, [8, 9]]]}, 10],
+    "truncated_fenced": [{"truncated": [[0, [0, 1, 2, 3]], [1, [4, 5, 6, 7]], [2, [8, 9]]]}, 10],
+    "json_then_prose": [{"parse_error": [[0, [0, 1, 2, 3]], [1, [4, 5, 6, 7]], [2, [8, 9]]]}, 10],
     "fenced_json": [{}, 0],
     "wrapper_results": [{}, 0],
     "fenced_missing": [{"missing": [[0, [3]], [1, [7]], [2, [9]]]}, 3],
     "fenced_prose": [{}, 0],
     "fenced_inline": [{}, 0],
     "fenced_str_ids": [{}, 0],
-    "fenced_renamed": [{"ill_typed": [[0, [0, 1, 2, 3]], [1, [4, 5, 6, 7]], [2, [8, 9]]]}, 10]
+    "fenced_renamed": [{"ill_typed": [[0, [0, 1, 2, 3]], [1, [4, 5, 6, 7]], [2, [8, 9]]]}, 10],
+    "fenced_backticks": [{}, 0],
+    "wrapper_backticks": [{}, 0]
 };
 
 # Step 7b: how each chunk of a mode is recovered ("" = no chunk is recovered)
 glob RECOVERED: dict[str, str] = {
     "fenced_json": "fence", "wrapper_results": "wrapper:results", "fenced_missing": "fence",
-    "fenced_prose": "fence", "fenced_inline": "fence", "fenced_str_ids": "fence", "fenced_renamed": "fence"
+    "fenced_prose": "fence", "fenced_inline": "fence", "fenced_str_ids": "fence", "fenced_renamed": "fence",
+    "fenced_backticks": "fence", "wrapper_backticks": "wrapper:results"
 };
 
 # Step 6: [case, batch mode, per-item reply, SIGIL_BATCH_UNIFORM_MIN, reasons, fallback calls, items left canned]
@@ -278,8 +314,10 @@ with entry:__main__ {
     os.environ["SIGIL_BATCH_LOG"] = log_path;
     for mode in ["valid", "missing", "duplicate", "unknown_extra", "unknown_swap", "ill_typed",
                  "call_error", "parse_error", "truncated_empty", "truncated_partial",
+                 "truncated_brace", "truncated_fenced", "json_then_prose",
                  "fenced_json", "wrapper_results", "fenced_missing",
-                 "fenced_prose", "fenced_inline", "fenced_str_ids", "fenced_renamed"] {
+                 "fenced_prose", "fenced_inline", "fenced_str_ids", "fenced_renamed",
+                 "fenced_backticks", "wrapper_backticks"] {
         MODE["batch"] = mode;
         run_case(mod, mode, items, want, dict(EXPECT[mode][0]), int(EXPECT[mode][1]), log_path);
     }
@@ -307,5 +345,5 @@ with entry:__main__ {
     sm2 = [r for r in read_log(log_path) if r["event"] == "summary"][0];
     assert (sm2["fallback_calls"], sm2["fallback_failed"]) == (10, 1), sm2;
     print("batch_fallback: fallback also fails for item 5 -> 'spawn worker error' kept, fallback_failed=1");
-    print("batch_fallback: ok (17 modes incl. 7 parse recoveries, 5 identical-answer cases, a failing fallback)");
+    print("batch_fallback: ok (22 modes incl. 9 parse recoveries, 5 identical-answer cases, a failing fallback)");
 }

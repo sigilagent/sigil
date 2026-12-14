@@ -1,6 +1,6 @@
---- off/review_sentiment.jac	2026-12-14 00:32:28.925626319 -0500
-+++ on/review_sentiment.jac	2026-12-14 00:32:29.566967336 -0500
-@@ -1854,6 +1854,224 @@
+--- off/review_sentiment.jac	2026-12-14 11:48:24.965251643 -0500
++++ on/review_sentiment.jac	2026-12-14 11:48:26.798208025 -0500
+@@ -1854,6 +1854,250 @@
  # ===== COGNITIVE SLOTS (SELECT / EXTRACT / MUTATE / GENERATE / DELEGATE) =====
  def label_reviews_worker(task: str) -> str by llm(max_tokens=2500);
  sem label_reviews_worker = "Classify the sentiment of this one customer review. Answer with exactly one word: positive, negative or neutral. You are ONE parallel worker handling a single sub-task from a larger fan-out. Do just this sub-task fully and return a short result of what you did and where any output landed.";
@@ -10,8 +10,9 @@
 +    import os;
 +    raw = str(os.environ.get("SIGIL_BATCH_K", "")).strip().lower();
 +    k = k_default;
++    digits = raw[1:] if raw[:1] in ["+", "-"] else raw;
 +    if raw == "all" { k = n; }
-+    elif raw.isdigit() and (int(raw) > 0) { k = int(raw); }
++    elif digits.isdecimal() { k = int(raw); }
 +    return max(1, k);
 +}
 +def _batch_payload(rows: list[list[any]]) -> str {
@@ -33,11 +34,19 @@
 +    with open(path, "a", encoding="utf-8") as fh { fh.write(json.dumps(rec) + "\n"); }
 +}
 +def _batch_error_reason(e: any) -> str {
++    import json;
 +    n = type(e).__name__;
 +    if n == "OutputTruncatedError" { return "truncated"; }
 +    if n == "OutputConversionError" {
 +        raw = str(getattr(e, "raw_output", "") or "").strip();
-+        if raw and (raw[0] in "{[") and (raw[-1] not in "}]") { return "truncated"; }
++        starts = [i for i in [raw.find("{"), raw.find("[")] if i >= 0];
++        if not starts { return "parse_error"; }
++        body = raw[min(starts):];
++        try {
++            json.JSONDecoder().raw_decode(body);
++        } except json.JSONDecodeError as ex {
++            if str(ex.msg).startswith("Unterminated string") or (int(ex.pos) >= len(body)) { return "truncated"; }
++        }
 +        return "parse_error";
 +    }
 +    return "call_error";
@@ -48,22 +57,39 @@
 +    raw = str(getattr(e, "raw_output", "") or "").strip();
 +    if not raw { return None; }
 +    how: list[str] = [];
-+    fence = raw.find("```");
-+    if fence >= 0 {
-+        body = raw[fence + 3:];
-+        close = body.find("```");
-+        if close >= 0 { body = body[:close]; }
-+        body = body.lstrip();
-+        i = 0;
-+        while (i < len(body)) and body[i].isalpha() { i += 1; }
-+        raw = body[i:].strip();
-+        how.append("fence");
-+    }
 +    parsed: any = None;
++    ok = False;
 +    try {
 +        parsed = json.loads(raw);
++        ok = True;
 +    } except Exception {
-+        return None;
++        ok = False;
++    }
++    if not ok {
++        fence = raw.find("```");
++        if fence < 0 { return None; }
++        body = raw[fence + 3:].lstrip();
++        i = 0;
++        while (i < len(body)) and body[i].isalpha() { i += 1; }
++        body = body[i:];
++        ends: list[int] = [];
++        j = body.find("```");
++        while j >= 0 {
++            ends.append(j);
++            j = body.find("```", j + 3);
++        }
++        ends.append(len(body));
++        for end in ends {
++            try {
++                parsed = json.loads(body[:end].strip());
++                ok = True;
++            } except Exception {
++                ok = False;
++            }
++            if ok { break; }
++        }
++        if not ok { return None; }
++        how.append("fence");
 +    }
 +    rows: any = None;
 +    if isinstance(parsed, list) {
@@ -88,7 +114,7 @@
 +        rid = -1;
 +        if isinstance(rid_val, bool) { rid = -1; }
 +        elif isinstance(rid_val, int) { rid = int(rid_val); }
-+        elif isinstance(rid_val, str) and rid_val.strip().isdigit() { rid = int(rid_val.strip()); }
++        elif isinstance(rid_val, str) and rid_val.strip().isdecimal() { rid = int(rid_val.strip()); }
 +        elif isinstance(rid_val, float) and rid_val.is_integer() { rid = int(rid_val); }
 +        res_val = item.get("result", "");
 +        res = str(res_val) if isinstance(res_val, str) else "";
@@ -108,7 +134,7 @@
 +    import os;
 +    raw = str(os.environ.get("SIGIL_BATCH_UNIFORM_MIN", "")).strip().lower();
 +    if raw in ["0", "off", "no", "false"] { return 0; }
-+    if raw.isdigit() { return max(2, int(raw)); }
++    if raw.isdecimal() { return max(2, int(raw)); }
 +    return 3;
 +}
 +def _batch_validate(nid: str, k: int, sibs: list[any]) -> dict[str, any] {
@@ -200,7 +226,7 @@
 +    import os;
 +    cap = 16384;
 +    raw = str(os.environ.get("SIGIL_BATCH_MAX_TOKENS", "")).strip();
-+    if raw.isdigit() and (int(raw) > 0) { cap = int(raw); }
++    if raw.isdecimal() and (int(raw) > 0) { cap = int(raw); }
 +    return min(max(1, k) * (per_item + 24) + 64, cap);
 +}
 +# ----- end batching runtime -----
@@ -225,7 +251,7 @@
  
  # ===== NODES =====
  node LabelReviews {}
-@@ -1872,9 +2090,35 @@
+@@ -1872,9 +2116,35 @@
          _progress("label_reviews");
          # PARALLEL label_reviews: fan out workers concurrently (isolation: shared_read; siblings write-isolated by idx, worktree isolation deferred to host runtime)
          _tasks = [str(_x) for _x in self.reviews];
@@ -264,7 +290,7 @@
          visit [-->][?:SaveLabels];
      }
  
-@@ -1910,6 +2154,39 @@
+@@ -1910,6 +2180,39 @@
  def _fork_sib_label_reviews(t: str, i: int) -> any {
      return flow (root spawn ReviewSentimentLabelReviewsSib(task=t, idx=i));
  }

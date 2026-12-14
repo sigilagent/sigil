@@ -106,9 +106,9 @@ def _slot_budget(ret: str, types: any) -> int {
 }
 
 # Compile-time switch for batching list-driven PARALLEL fan-outs (see
-# concurrency.batch_candidates). Off unless set: the batching analysis then never
+# concurrency.batch_candidates). Off unless set: the batching pre-pass then never
 # runs and no `batch:` field is read, so the emitted module is byte-identical to
-# the unbatched compiler's. Opt-in, like SIGIL_STRICT, because it changes how the
+# the unbatched compiler's (the analysis still feeds the advisory G6_PAR report). Opt-in, like SIGIL_STRICT, because it changes how the
 # model is called.
 def _batch_enabled() -> bool {
     return str(os.environ.get("SIGIL_BATCH", "")).strip().lower() in ["1", "true", "yes", "on"];
@@ -140,7 +140,7 @@ def _batch_budget_src() -> list[str] {
         "    import os;",
         f"    cap = {BATCH_MAX_TOKENS};",
         "    raw = str(os.environ.get(\"SIGIL_BATCH_MAX_TOKENS\", \"\")).strip();",
-        "    if raw.isdigit() and (int(raw) > 0) { cap = int(raw); }",
+        "    if raw.isdecimal() and (int(raw) > 0) { cap = int(raw); }",
         f"    return min(max(1, k) * (per_item + {BATCH_ITEM_OVERHEAD}) + {BATCH_LIST_OVERHEAD}, cap);",
         "}"
     ];

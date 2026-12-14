@@ -4,8 +4,10 @@
     jac run --no-serve bench/batching/tools/sweep.jac
 
     # LIVE: real calls. Prints the expected call count first and refuses unless
-    # --max-calls covers it. Resumable: cells already in the CSV are skipped.
-    jac run --no-serve bench/batching/tools/sweep.jac -- --live --calibrate --max-calls 1471
+    # --max-calls covers it (planned calls only: per-item fallbacks come on top).
+    # Resumable with the same --out: cells already in its sweep.csv are skipped
+    # (without --out a live sweep writes a new timestamped directory each time).
+    jac run --no-serve bench/batching/tools/sweep.jac -- --live --calibrate --max-calls 1471 --out bench/batching/results/sweep-live-new
 
 Options:
   --programs P[,P...]  .agir files and/or directories of them (default: the two
@@ -18,6 +20,10 @@ Options:
   --live / --model M / --calibrate / --max-calls N   as in run_eval.jac
   --out DIR            default results/sweep-dry, or results/sweep-live-<time>
   --fresh              ignore an existing sweep.csv instead of resuming it
+
+A sweep resumes only a sweep.csv of its own mode (dry or live); pointed at the
+other kind it refuses. A cell whose child process fails is not written to the CSV,
+so the next run of the same command retries it; the sweep then exits 1.
 
 Every cell is one process (run_one.jac) compiled batched (SIGIL_BATCH=1) and run
 at its K, so one artifact per program serves every K and K = 1 runs that
@@ -128,6 +134,14 @@ def done_keys(csv_path: str) -> list[str] {
     }
 }
 
+# the modes (dry / live) of the rows already in a sweep.csv
+def csv_modes(csv_path: str) -> list[str] {
+    if not os.path.exists(csv_path) { return []; }
+    with open(csv_path, newline="", encoding="utf-8") as fh {
+        return sorted(set([str(row.get("mode") or "") for row in csv.DictReader(fh)]));
+    }
+}
+
 def append_row(csv_path: str, row: dict[str, any]) -> None {
     fresh = not os.path.exists(csv_path);
     with open(csv_path, "a", newline="", encoding="utf-8") as fh {
@@ -180,6 +194,13 @@ with entry:__main__ {
     for sk in list(sel[1]) { print("skipped " + os.path.relpath(str(sk[0]), repo_root()) + ": " + str(sk[1])); }
     if not keep { print("no batchable program with a data file; nothing to sweep"); sys.exit(2); }
 
+    mode_now = "live" if live else "dry";
+    other_modes = [m for m in csv_modes(csv_path) if m != mode_now];
+    if other_modes {
+        print("REFUSING: " + os.path.relpath(csv_path, repo_root()) + " holds " + ", ".join(other_modes)
+              + " rows; a " + mode_now + " sweep needs --fresh or another --out");
+        sys.exit(2);
+    }
     done = done_keys(csv_path);
     cells: list[list[any]] = [];
     for pd in keep {
@@ -211,6 +232,7 @@ with entry:__main__ {
         print("calibration: " + json.dumps(cal.get("obs") or cal));
     }
     os.makedirs(os.path.join(cache_root(), "runs"), exist_ok=True);
+    failed: list[str] = [];
     for c in cells {
         (ir, data, stem, n, k, r) = (str(c[0]), str(c[1]), str(c[2]), int(c[3]), str(c[4]), int(c[5]));
         wd = tempfile.mkdtemp(prefix=stem + "-n" + str(n) + "-k" + k + "-r" + str(r) + "-", dir=os.path.join(cache_root(), "runs"));
@@ -218,6 +240,14 @@ with entry:__main__ {
         res = run_child({"ir": ir, "data": data, "size": n, "run": r, "mode": "live" if live else "dry", "model": model,
                          "workdir": wd, "mod_root": os.path.join(cache_root(), "mods"), "sig": "batching-sweep-" + stem,
                          "out": out_json}, live, k);
+        cell = stem + " n=" + str(n) + " K=" + k + " run=" + str(r);
+        # a child that failed (compile, import, crash) produced no run: record
+        # nothing, so it is never scored and the next run retries it
+        if "calls" not in res {
+            failed.append(cell);
+            print("  " + cell + ": FAILED, not recorded (" + str(res.get("error") or "")[:160] + ")");
+            continue;
+        }
         acc = res.get("accuracy");
         basis = "gold";
         if acc is None {
@@ -225,7 +255,12 @@ with entry:__main__ {
             if k == "1" { acc = 1.0; }
             else {
                 bpath = os.path.join(out_dir, "runs", stem + "_n" + str(n) + "_k1_r" + str(r) + ".json");
-                base = list(dict(json.load(open(bpath, encoding="utf-8"))).get("outputs") or []) if os.path.exists(bpath) else [];
+                if not os.path.exists(bpath) {
+                    failed.append(cell);
+                    print("  " + cell + ": FAILED, not recorded (no K = 1 baseline run to score it against)");
+                    continue;
+                }
+                base = list(dict(json.load(open(bpath, encoding="utf-8"))).get("outputs") or []);
                 acc = baseline_accuracy(list(res.get("outputs") or []), [str(b) for b in base]);
             }
         }
@@ -237,6 +272,11 @@ with entry:__main__ {
               + " rerun=" + str(row["items_rerun"]) + ((" ERROR " + row["error"][:120]) if row["error"] else ""));
     }
     print("sweep -> " + os.path.relpath(csv_path, repo_root()));
+    if failed {
+        print(str(len(failed)) + " cell(s) FAILED and were not recorded; re-run the same command to retry them: "
+              + "; ".join(failed[:10]) + ("; ..." if len(failed) > 10 else ""));
+        sys.exit(1);
+    }
     print("next: jac run --no-serve bench/batching/tools/summarize.jac -- " + os.path.relpath(csv_path, repo_root())
           + "   and   python3 bench/batching/tools/plots_py.py " + os.path.relpath(csv_path, repo_root()));
 }

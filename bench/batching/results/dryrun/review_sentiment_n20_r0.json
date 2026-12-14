@@ -4,12 +4,7 @@
  "run": 0,
  "mode": "dry",
  "model": "KeyedMock (dry)",
- "batch": {
-  "stats": {},
-  "fallback_events": [],
-  "items_rerun": 0,
-  "fallback_rate": 0.0
- },
+ "batch_flag": "",
  "k": "",
  "lowered_sha12": "b5fc930d96a6",
  "cpu_count": 12,
@@ -24,140 +19,140 @@
   "arg_log": [
    {
     "slot": "label_reviews_worker",
-    "thread": 126645243475648,
-    "args": {
-     "task": "'[r01] Arrived two days early and the blender crushes ice like nothing. Best kit"
-    }
-   },
-   {
-    "slot": "label_reviews_worker",
-    "thread": 126645113427648,
-    "args": {
-     "task": "'[r08] The kids have played with this puzzle every evening since it arrived.'"
-    }
-   },
-   {
-    "slot": "label_reviews_worker",
-    "thread": 126644610127552,
-    "args": {
-     "task": "'[r11] Setup took five minutes and the picture is stunning.'"
-    }
-   },
-   {
-    "slot": "label_reviews_worker",
-    "thread": 126645155391168,
-    "args": {
-     "task": "\"[r03] It's a phone case. It fits the phone and comes in the color shown.\""
-    }
-   },
-   {
-    "slot": "label_reviews_worker",
-    "thread": 126645146998464,
+    "thread": 130335461328576,
     "args": {
      "task": "'[r04] Oh great, another charger that stops working after a week. Exactly what I"
     }
    },
    {
     "slot": "label_reviews_worker",
-    "thread": 126645130213056,
-    "args": {
-     "task": "\"[r06] Delivered on the date promised. Haven't opened the box yet.\""
-    }
-   },
-   {
-    "slot": "label_reviews_worker",
-    "thread": 126644584949440,
-    "args": {
-     "task": "'[r14] I was skeptical, but this vacuum actually picks up dog hair from the rug."
-    }
-   },
-   {
-    "slot": "label_reviews_worker",
-    "thread": 126644593342144,
-    "args": {
-     "task": "'[r13] Half the screws were missing and the instructions were in the wrong langu"
-    }
-   },
-   {
-    "slot": "label_reviews_worker",
-    "thread": 126644626912960,
-    "args": {
-     "task": "'[r09] Does what it says. Nothing more, nothing less.'"
-    }
-   },
-   {
-    "slot": "label_reviews_worker",
-    "thread": 126644576556736,
-    "args": {
-     "task": "'[r15] Ordered the medium; it is a medium.'"
-    }
-   },
-   {
-    "slot": "label_reviews_worker",
-    "thread": 126645121820352,
-    "args": {
-     "task": "'[r07] Customer service hung up on me twice and never issued the refund.'"
-    }
-   },
-   {
-    "slot": "label_reviews_worker",
-    "thread": 126645138605760,
-    "args": {
-     "task": "\"[r05] Comfortable enough to wear all day at the warehouse, and my feet don't ac"
-    }
-   },
-   {
-    "slot": "label_reviews_worker",
-    "thread": 126644618520256,
-    "args": {
-     "task": "'[r10] Smells like burnt plastic every time it heats up. I stopped using it.'"
-    }
-   },
-   {
-    "slot": "label_reviews_worker",
-    "thread": 126645113427648,
-    "args": {
-     "task": "'[r17] Worth every penny. The knife is still razor sharp after a month.'"
-    }
-   },
-   {
-    "slot": "label_reviews_worker",
-    "thread": 126644601734848,
-    "args": {
-     "task": "'[r12] I bought this as a replacement for an identical lamp. Same as the old one"
-    }
-   },
-   {
-    "slot": "label_reviews_worker",
-    "thread": 126645163783872,
+    "thread": 130335478113984,
     "args": {
      "task": "'[r02] The zipper broke the first time I used the bag. Returned it.'"
     }
    },
    {
     "slot": "label_reviews_worker",
-    "thread": 126644090042048,
+    "thread": 130334943344320,
+    "args": {
+     "task": "'[r09] Does what it says. Nothing more, nothing less.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 130335436150464,
+    "args": {
+     "task": "'[r07] Customer service hung up on me twice and never issued the refund.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 130335486506688,
+    "args": {
+     "task": "'[r01] Arrived two days early and the blender crushes ice like nothing. Best kit"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 130334918166208,
+    "args": {
+     "task": "'[r12] I bought this as a replacement for an identical lamp. Same as the old one"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 130335469721280,
+    "args": {
+     "task": "\"[r03] It's a phone case. It fits the phone and comes in the color shown.\""
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 130334909773504,
+    "args": {
+     "task": "'[r13] Half the screws were missing and the instructions were in the wrong langu"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 130334934951616,
+    "args": {
+     "task": "'[r10] Smells like burnt plastic every time it heats up. I stopped using it.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 130335461328576,
+    "args": {
+     "task": "'[r17] Worth every penny. The knife is still razor sharp after a month.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 130334901380800,
+    "args": {
+     "task": "'[r14] I was skeptical, but this vacuum actually picks up dog hair from the rug."
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 130334892988096,
+    "args": {
+     "task": "'[r15] Ordered the medium; it is a medium.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 130335452935872,
+    "args": {
+     "task": "\"[r05] Comfortable enough to wear all day at the warehouse, and my feet don't ac"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 130334926558912,
+    "args": {
+     "task": "'[r11] Setup took five minutes and the picture is stunning.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 130335444543168,
+    "args": {
+     "task": "\"[r06] Delivered on the date promised. Haven't opened the box yet.\""
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 130335427757760,
+    "args": {
+     "task": "'[r08] The kids have played with this puzzle every evening since it arrived.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 130334339364544,
     "args": {
      "task": "'[r16] Paint started peeling off the mug after two washes.'"
     }
    },
    {
     "slot": "label_reviews_worker",
-    "thread": 126645243475648,
-    "args": {
-     "task": "'[r18] Package came in a plain brown box with a receipt inside.'"
-    }
-   },
-   {
-    "slot": "label_reviews_worker",
-    "thread": 126645155391168,
+    "thread": 130335436150464,
     "args": {
      "task": "'[r20] My grandmother can finally read her texts thanks to the bigger font on th"
     }
    },
    {
     "slot": "label_reviews_worker",
-    "thread": 126644610127552,
+    "thread": 130335478113984,
+    "args": {
+     "task": "'[r18] Package came in a plain brown box with a receipt inside.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 130334943344320,
     "args": {
      "task": "\"[r19] Love how the 'waterproof' watch fogged up in the shower. Truly impressive"
     }
@@ -169,7 +164,7 @@
   "prompt": 2580,
   "completion": 20
  },
- "latency_s": 2.393,
+ "latency_s": 2.524,
  "accuracy": 1.0,
  "worker_errors": 0,
  "correct": [
@@ -243,6 +238,13 @@
   "save_labels",
   "done"
  ],
+ "batch": {
+  "stats": {},
+  "fallback_events": [],
+  "recovered_events": [],
+  "items_rerun": 0,
+  "fallback_rate": 0.0
+ },
  "report": "ReviewSentiment | outputs_file=outputs.json | labels=['positive', 'negative', 'neutral', 'negative', 'positive', 'neutral', 'negative', 'positive', 'neutral', 'negative', 'positive', 'neutral', 'negative', 'positive', 'neutral', 'negative', 'positive', 'neutral', 'negative', 'positive']",
  "error": ""
 }

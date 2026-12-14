@@ -135,5 +135,22 @@ with entry:__main__ {
                   + " (batched calls " + str([expected_batch_calls(n, k) for k in ks]) + ")");
         }
     }
+    # SIGIL_BATCH_K parsing: 1 or less (0, negative) runs the per-item path; a
+    # value that is not a whole number (a superscript digit, "4.0", text) keeps
+    # the IR's k. Not counted above: the output check is the same.
+    on = load(d, "probe_k_on", "list[str]", True);
+    items = ["item-" + str(i).zfill(2) for i in range(10)];
+    (base, _) = run_once(load(d, "probe_k_off", "list[str]", False), items, "");
+    (_, ir_calls) = run_once(on, items, "");
+    ir_k_calls = int(ir_calls.get("echo_items_batch_worker", 0));
+    assert ir_k_calls > 0, ir_calls;
+    for (k, want_b) in [("0", 0), ("-2", 0), ("+5", 2), ("\u00b2", ir_k_calls), ("4.0", ir_k_calls), ("junk", ir_k_calls)] {
+        (outs, calls) = run_once(on, items, k);
+        assert outs == base, "K=" + k + ": batched output differs from unbatched";
+        assert calls.get("echo_items_batch_worker", 0) == want_b, "K=" + k + ": batched calls " + str(calls);
+        assert calls.get("echo_items_worker", 0) == (10 if want_b == 0 else 0), "K=" + k + ": per-item calls " + str(calls);
+    }
+    print("batch_fanout: SIGIL_BATCH_K 0 and -2 run per-item, +5 runs 2 chunks; a superscript digit, 4.0 and junk keep the IR's k ("
+          + str(ir_k_calls) + " calls at N=10)");
     print("batch_fanout: ok (" + str(checked) + " batched runs matched the unbatched program)");
 }
