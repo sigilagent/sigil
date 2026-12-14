@@ -138,11 +138,13 @@ SIGIL_BATCH=1   # compile time: record each PARALLEL's decision on the IR as `ba
   `<node>_batch_worker(items: list[<X>BatchItem]) -> list[<X>BatchResult]`.
   Each item and result carries an integer `id`. The slot's `sem` is the node's
   `doc` plus the batching rules: one result per id, ids unchanged, nothing merged,
-  reordered or invented, and each result the answer the item's sub-task asks for,
-  never a description of the work. (The per-item worker's "short result of what
-  you did and where any output landed" is not carried over: a batched worker has
-  no tools, and in the live sweep that sentence led batched calls to report the
-  work instead of answering.)
+  reordered or invented, each result the answer the item's sub-task asks for
+  (never a description of the work), placed in the exact `'result'` field
+  alongside `'id'` with no other keys and plain JSON without markdown code
+  fences. (The per-item worker's "short result of what you did and where any
+  output landed" is not carried over: a batched worker has no tools, and in the
+  live sweep that sentence led batched calls to report the work instead of
+  answering.)
 - **How the batched program runs.** The fan-out splits the list into chunks of K
   and calls the batched slot once per chunk, with the chunks running
   concurrently. It then puts the results back into item order by id and writes
@@ -165,7 +167,11 @@ SIGIL_BATCH=1   # compile time: record each PARALLEL's decision on the IR as `ba
     have: logged, nothing re-run).
   - **Whole-chunk reasons**, where every item of the chunk is re-run: `call_error`,
     `truncated` (the output budget ran out, before or during the answer) and
-    `parse_error`.
+    `parse_error`. Before failing a chunk with `parse_error`, the runtime runs
+    deterministic parse recovery (`_batch_recover_rows`) on `OutputConversionError`
+    to strip markdown code fences and unwrap valid JSON arrays or single-list
+    wrapper keys (such as `results`); recovered chunks still go through full
+    per-item validation above.
   - **Identical answers.** A chunk whose valid answers are all the same (ignoring
     case, spacing and edge punctuation), with at least 3 of them, is suspect: a
     single canned reply given to every item passes the checks above. Its first

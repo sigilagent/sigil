@@ -16,7 +16,8 @@ Project: a SIGIL compiler pass that packs the independent per-item LLM calls of 
 | 5 | K parameter end to end, sweep, plots, report skeleton | merged (PR #9) |
 | 5b | Live sweep on claude-cc/haiku (1,620 calls + 2 calibration), failure analysis, report filled | merged (PR #10) |
 | 6 | Fix Finding 8: batch `sem` asks for answers, identical-answer check; label-sorted test data | merged (PR #11) |
-| 6b | Live re-run of Step 6 (3,459 calls + 3 calibration), raw-reply analysis, Findings 9 and 11, plot label placement; audit of every reported figure | this PR |
+| 6b | Live re-run of Step 6 (3,459 calls + 3 calibration), raw-reply analysis, Findings 9 and 11, plot label placement; audit of every reported figure | merged (PR #12) |
+| 7 | Address Finding 11: explicit `'id'`/`'result'` keys and no markdown fences in `BATCH_SEM_RULES` (Option A); deterministic parse-error recovery `_batch_recover_rows` for fenced JSON and single-list wrappers (Option B) | in progress (`larscheck`) |
 
 Branches are named `chris-step-<N>-<slug>`. The `chris/step-<N>-…` form is impossible because git can't create `chris/…` while a branch named `chris` exists.
 
@@ -89,7 +90,7 @@ Run under a scrubbed environment so nothing can reach a model: API keys unset, `
    - **Likely why** (inferred from the two samples): in Step 5b, 131 replies carried `result` plus keys of their own; in 82 the answer was under `label`/`sentiment`/`email` and a report in `result`, which passed validation and was scored `wordy` or wrong (Finding 8). With no report asked for, the same habit gives `{"id", "label"}`, which fails validation.
    - **Effect:** mostly cost, worst for review_sentiment at large K. All 692 re-runs ran without error and 691 gave the gold answer; the other turned a correct batched answer (under `label`) into a wrong per-item one (Finding 8, live result).
    - **Also:** 9 chunks (28 items) failed to parse: 8 (24 items) were correct JSON wrapped in ```` ```json ```` fences, and 1 used the wrapper key `results`, which byLLM does not unwrap.
-   - **Possible fixes** (REPORT §10.7, not done): name the `result` field in the batch `sem`; strip a code fence and re-parse before failing a chunk; or (larger) parse the raw reply and accept the answer under another key.
+   - **Fixes (REPORT §10.7, Step 7 on `larscheck`):** (a) `BATCH_SEM_RULES` now explicitly requires the exact `'id'` and `'result'` keys and plain JSON with no markdown code fences; (b) `_batch_recover_rows` deterministically strips markdown fences and unwraps bare arrays or single-list wrappers (such as `results`) on `OutputConversionError` before falling back, passing recovered items through normal `_batch_validate`. (b) is covered by mock scenarios in `batch_fallback.jac`; (a) awaits a live re-run to measure the reduction in `no-result` fallbacks. (c), accepting an answer under another key, is not done.
 
 ## Design decisions (approved plan, condensed)
 
@@ -347,6 +348,19 @@ Run under a scrubbed environment so nothing can reach a model: API keys unset, `
 - **Audit:** at the user's request, two independent reviews recomputed every figure in REPORT §1–§10, NOTES Findings 8–11 and SPENDING from the raw files. Corrections folded in: the overhead is 679 tokens, not 677; a few counts, ranges and over-strong statements in REPORT §1–§8; the Step 5b `no_answer` items did carry their answers (Finding 8); the one Step 6 wrong item came from a per-item re-run; 8 of the 9 Step 6 parse errors were fences, not 9; the 6-cell check made 25 calls, not 16.
 - **Plot fix:** `plots_py.py` places each label on whichever side (above/below) is free of other labels, between two layout passes so the panels make room for labels near their right edge. The position-alternating rule from 5b collided when a dot at another height sat between two neighbours (a sorted-data panel), and an intermediate version that moved edge labels left of their dot collided too. All ten figures were re-rendered and checked by eye.
 
+## Step 7 as built (Finding 11: explicit keys + parse-error recovery)
+
+- **Option A (`055d0b2`): explicit keys and plain JSON in `BATCH_SEM_RULES`** (`src/compiler/mechanical/batching.jac`).
+  - Added to `BATCH_SEM_RULES`: *"Put each item's answer in the exact field named 'result' alongside its integer 'id', and use no other keys (never rename 'result' to 'label', 'sentiment', 'email', etc.). Return plain JSON with no markdown code fences."*
+  - Added regression phrase assertions in `src/batching_tests.jac`.
+  - Per-item worker `sem` and batching-off output are untouched.
+- **Option B (`643b758`): deterministic parse-error recovery** (`src/compiler/mechanical/batching.jac`: `_batch_recover_rows`, hooked into `emit_batch_sib`).
+  - On `OutputConversionError`, reads `e.raw_output`, strips leading/trailing markdown code fences (```` ```json ... ``` ````), parses JSON, and unwraps bare JSON arrays, `schema_object_wrapper`, or any single list-valued wrapper key (such as `results`).
+  - Reconstructs `list[<X>BatchResult]` (defaulting non-int `id` to `-1` and non-str `result` to `""`) and leaves `self.ok = True`, so recovered chunks still pass through full `_batch_validate` and `_batch_check`.
+  - Genuinely unparseable prose, truncated JSON, and non-conversion errors return `None` and fall through to the existing `parse_error` / `truncated` / `call_error` fallback path unchanged.
+  - Added 3 mock recovery modes in `src/compiler/mechanical/scenarios/batch_fallback.jac` (`fenced_json`, `wrapper_results`, `fenced_missing`) and emission assertions in `src/batching_tests.jac`.
+- **Not done yet:** a live re-run to measure how much Option A reduces the 93 `no-result` fallbacks on real model replies.
+
 ## Bench layout
 
 See `README.md`. `fixtures/` holds the dev programs and their data, `golden/flag_off.json` the flag-off hashes, `tools/` the report, golden, mock and runner tools, and `results/` the committed outputs.
@@ -359,4 +373,4 @@ See `README.md`. `fixtures/` holds the dev programs and their data, `golden/flag
 4. Which group is the parallelization group, and on which branch? They lower the same `PARALLEL` and are affected by Finding 1.
 5. Where is the course staff's frozen program set (needed in Step 5)? Still unknown: the live sweep covers the two development fixtures only.
 6. ~~Fix the descriptive-answer failure mode (Finding 8)?~~ Yes: (a) and (b) in Step 6. Fix 1 is confirmed live in 6b. Fix 2's cost was measured live; its catching of canned chunks is shown only by the mock scenarios, since no canned chunk occurred live. (c), program-supplied answer checks, is not planned: it needs a new IR field.
-7. Should a Step 7 address Finding 11's cost (name `result` in the `sem`; re-parse fenced replies)? Each needs another approved live run.
+7. Step 7 (a) and (b) for Finding 11 are implemented on `larscheck` (`055d0b2`, `643b758`); a live re-run is still needed to measure how much (a) reduces `no-result` fallbacks.

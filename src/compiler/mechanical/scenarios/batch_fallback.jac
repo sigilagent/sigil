@@ -126,6 +126,17 @@ def responder(slot: str, args: dict[str, any]) -> any {
             return MockRawResponse(content="{\"schema_object_wrapper\": [{\"id\": " + str(first) + ", \"result\": \"echo:it",
                                    finish_reason="length");
         }
+        elif m == "fenced_json" {
+            return MockRawResponse(content="```json\n" + json.dumps({"schema_object_wrapper": rows}) + "\n```",
+                                   finish_reason="stop");
+        }
+        elif m == "wrapper_results" {
+            return MockRawResponse(content=json.dumps({"results": rows}), finish_reason="stop");
+        }
+        elif m == "fenced_missing" {
+            return MockRawResponse(content="```json\n" + json.dumps({"schema_object_wrapper": rows[:-1]}) + "\n```",
+                                   finish_reason="stop");
+        }
         return rows;
     }
     task = str(args.get("task", ""));
@@ -145,7 +156,10 @@ glob EXPECT: dict[str, any] = {
     "call_error": [{"call_error": [[0, [0, 1, 2, 3]], [1, [4, 5, 6, 7]], [2, [8, 9]]]}, 10],
     "parse_error": [{"parse_error": [[0, [0, 1, 2, 3]], [1, [4, 5, 6, 7]], [2, [8, 9]]]}, 10],
     "truncated_empty": [{"truncated": [[0, [0, 1, 2, 3]], [1, [4, 5, 6, 7]], [2, [8, 9]]]}, 10],
-    "truncated_partial": [{"truncated": [[0, [0, 1, 2, 3]], [1, [4, 5, 6, 7]], [2, [8, 9]]]}, 10]
+    "truncated_partial": [{"truncated": [[0, [0, 1, 2, 3]], [1, [4, 5, 6, 7]], [2, [8, 9]]]}, 10],
+    "fenced_json": [{}, 0],
+    "wrapper_results": [{}, 0],
+    "fenced_missing": [{"missing": [[0, [3]], [1, [7]], [2, [9]]]}, 3]
 };
 
 # Step 6: [case, batch mode, per-item reply, SIGIL_BATCH_UNIFORM_MIN, reasons, fallback calls, items left canned]
@@ -215,7 +229,8 @@ with entry:__main__ {
     log_path = os.path.join(d, "batch_log.jsonl");
     os.environ["SIGIL_BATCH_LOG"] = log_path;
     for mode in ["valid", "missing", "duplicate", "unknown_extra", "unknown_swap", "ill_typed",
-                 "call_error", "parse_error", "truncated_empty", "truncated_partial"] {
+                 "call_error", "parse_error", "truncated_empty", "truncated_partial",
+                 "fenced_json", "wrapper_results", "fenced_missing"] {
         MODE["batch"] = mode;
         run_case(mod, mode, items, want, dict(EXPECT[mode][0]), int(EXPECT[mode][1]), log_path);
     }
@@ -243,5 +258,5 @@ with entry:__main__ {
     sm2 = [r for r in read_log(log_path) if r["event"] == "summary"][0];
     assert (sm2["fallback_calls"], sm2["fallback_failed"]) == (10, 1), sm2;
     print("batch_fallback: fallback also fails for item 5 -> 'spawn worker error' kept, fallback_failed=1");
-    print("batch_fallback: ok (10 failure modes, 5 identical-answer cases, a failing fallback)");
+    print("batch_fallback: ok (13 modes incl. parse recovery, 5 identical-answer cases, a failing fallback)");
 }

@@ -34,7 +34,12 @@ import from .concurrency { _fanout_list_carry }
 # never has tools (the analysis rejects has_tools), so for it the answer is
 # the only output there is. The per-item worker's sem is unchanged: with
 # batching off the module stays byte-identical.
-glob BATCH_SEM_RULES: str = "You are a parallel worker handling several independent sub-tasks from a larger fan-out; each comes as an item with an integer id. Do each item's sub-task fully, exactly as if it were the only one. Each item's result is the answer its sub-task asks for, in exactly the form the sub-task asks for: give the answer itself, never a description of what you did, how you did it or where an output went. Return exactly one result per input item, with that item's id copied unchanged. Do not merge, split, skip, reorder or invent items, and never let one item's content affect another item's result.";
+# Step 7 (Finding 11): explicitly require the exact `id` and `result` keys and
+# plain JSON without markdown fences. On routes that ignore `response_format`
+# (such as claude-cc), Step 6b saw 93/720 batched replies place the correct
+# answer under a task-specific key (`label`, `sentiment`, `email`) with no
+# `result` field, and 8/9 parse errors were valid JSON wrapped in ```json fences.
+glob BATCH_SEM_RULES: str = "You are a parallel worker handling several independent sub-tasks from a larger fan-out; each comes as an item with an integer id. Do each item's sub-task fully, exactly as if it were the only one. Each item's result is the answer its sub-task asks for, in exactly the form the sub-task asks for: give the answer itself, never a description of what you did, how you did it or where an output went. Return exactly one result per input item, with that item's id copied unchanged. Put each item's answer in the exact field named 'result' alongside its integer 'id', and use no other keys (never rename 'result' to 'label', 'sentiment', 'email', etc.). Return plain JSON with no markdown code fences. Do not merge, split, skip, reorder or invent items, and never let one item's content affect another item's result.";
 
 # Step 6: the identical-answer check. A chunk of at least this many valid answers
 # that are all the same (after _batch_norm) is suspect: one canned reply given to
@@ -115,6 +120,54 @@ def batch_state_src() -> list[str] {
         "        return \"parse_error\";",
         "    }",
         "    return \"call_error\";",
+        "}",
+        # Step 7 (Finding 11): deterministic parse-error recovery before falling
+        # back an entire chunk. If byLLM raised OutputConversionError on valid
+        # JSON wrapped in markdown fences (```json ... ```) or under an
+        # alternate single-list wrapper key (e.g. `results` instead of
+        # `schema_object_wrapper`), unwrap it into normalized {id, result} rows
+        # so the chunk can proceed through normal _batch_validate checks.
+        "def _batch_recover_rows(e: any) -> any {",
+        "    import json;",
+        "    if type(e).__name__ != \"OutputConversionError\" { return None; }",
+        "    raw = str(getattr(e, \"raw_output\", \"\") or \"\").strip();",
+        "    if not raw { return None; }",
+        "    if raw.startswith(\"```\") {",
+        "        lines = raw.split(\"\\n\");",
+        "        if len(lines) >= 2 {",
+        "            body = lines[1:];",
+        "            if body and body[-1].strip().startswith(\"```\") { body = body[:-1]; }",
+        "            raw = \"\\n\".join(body).strip();",
+        "        }",
+        "    }",
+        "    parsed: any = None;",
+        "    try {",
+        "        parsed = json.loads(raw);",
+        "    } except Exception {",
+        "        return None;",
+        "    }",
+        "    rows: any = None;",
+        "    if isinstance(parsed, list) {",
+        "        rows = parsed;",
+        "    } elif isinstance(parsed, dict) {",
+        "        if isinstance(parsed.get(\"schema_object_wrapper\"), list) {",
+        "            rows = parsed.get(\"schema_object_wrapper\");",
+        "        } else {",
+        "            lkeys = [k for k in parsed.keys() if isinstance(parsed.get(k), list)];",
+        "            if len(lkeys) == 1 { rows = parsed.get(lkeys[0]); }",
+        "        }",
+        "    }",
+        "    if not isinstance(rows, list) { return None; }",
+        "    out: list[dict[str, any]] = [];",
+        "    for item in rows {",
+        "        if not isinstance(item, dict) { return None; }",
+        "        rid_val = item.get(\"id\", -1);",
+        "        rid = int(rid_val) if (isinstance(rid_val, int) and (not isinstance(rid_val, bool))) else -1;",
+        "        res_val = item.get(\"result\", \"\");",
+        "        res = str(res_val) if isinstance(res_val, str) else \"\";",
+        "        out.append({\"id\": rid, \"result\": res});",
+        "    }",
+        "    return out;",
         "}",
         # Record one fallback event: these ids of chunk `s` failed for `reason`.
         "def _batch_fail(nid: str, k: int, s: any, ids: list[int], reason: str, detail: str) -> None {",
@@ -358,9 +411,14 @@ def emit_batch_sib(walker_name: str, b: dict[str, any], fork_batch: str) -> list
         f"            self.items = [{item_obj}(id=int(_p[0]), item=str(_p[1])) for _p in _batch_payload_rows(self.payload)];",
         f"            self.results = list({bw}(self.items));",
         "        } except Exception as _e {",
-        "            self.error = (type(_e).__name__ + \": \" + str(_e))[:300];",
-        "            self.reason = _batch_error_reason(_e);",
-        "            self.ok = False;",
+        "            _rec = _batch_recover_rows(_e);",
+        "            if _rec is not None {",
+        f"                self.results = [{result_obj}(id=int(_d[\"id\"]), result=str(_d[\"result\"])) for _d in _rec];",
+        "            } else {",
+        "                self.error = (type(_e).__name__ + \": \" + str(_e))[:300];",
+        "                self.reason = _batch_error_reason(_e);",
+        "                self.ok = False;",
+        "            }",
         "        }",
         "    }",
         "}",

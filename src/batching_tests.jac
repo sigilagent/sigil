@@ -441,7 +441,7 @@ test "a chunk crosses the flow boundary as a string, and its walker calls the ba
                "    has results: list[LabelReviewsBatchResult] = [];",
                "            self.items = [LabelReviewsBatchItem(id=int(_p[0]), item=str(_p[1])) for _p in _batch_payload_rows(self.payload)];",
                "            self.results = list(label_reviews_batch_worker(self.items));",
-               "            self.reason = _batch_error_reason(_e);",
+               "                self.reason = _batch_error_reason(_e);",
                "def _fork_batch_label_reviews(payload: str, c: int) -> any {",
                "    return flow (root spawn ReviewSentimentLabelReviewsBatchSib(payload=payload, cidx=c));"] {
         assert ln in src.split("\n"), ln;
@@ -487,7 +487,8 @@ test "the batched slot's sem keeps the node doc and asks for answers, without th
     assert sem_line == "sem extract_emails_batch_worker = \"" + doc + " " + BATCH_SEM_RULES + "\";", sem_line;
     assert "You are ONE parallel worker" not in sem_line;
     for phrase in ["exactly one result per input item", "id copied unchanged", "Do not merge, split, skip, reorder or invent items",
-                   "the answer its sub-task asks for", "never a description of what you did"] {
+                   "the answer its sub-task asks for", "never a description of what you did",
+                   "exact field named 'result'", "use no other keys", "no markdown code fences"] {
         assert phrase in sem_line, phrase;
     }
     # Step 6: the per-item worker's "short result of what you did and where any
@@ -514,10 +515,12 @@ test "a chunk of identical answers is checked against one per-item answer before
     lines = src.split("\n");
     for d in ["def _batch_norm(s: any) -> str {", "def _batch_uniform_min() -> int {",
               "    return 3;",
+              "def _batch_recover_rows(e: any) -> any {",
               "def _batch_check(nid: str, k: int, sibs: list[any], v: dict[str, any], psibs: list[any]) -> dict[str, any] {",
               "    raw = str(os.environ.get(\"SIGIL_BATCH_UNIFORM_MIN\", \"\")).strip().lower();"] {
         assert d in lines, d;
     }
+    assert "_rec = _batch_recover_rows(_e);" in src;
     assert ("visit" not in block) and ("disengage" not in block), block;
 }
 
