@@ -18,11 +18,11 @@
    "distinct_inputs_by_slot": {
     "label_reviews_batch_worker": 2
    },
-   "prompt_tokens": 935,
+   "prompt_tokens": 1132,
    "completion_tokens": 64,
    "tokens_estimated": true,
    "prompt_tokens_adjusted": null,
-   "latency_s": 2.575,
+   "latency_s": 2.468,
    "accuracy": 1.0,
    "worker_errors": 0,
    "items_rerun": 0,
@@ -39,11 +39,11 @@
    "distinct_inputs_by_slot": {
     "label_reviews_batch_worker": 5
    },
-   "prompt_tokens": 2505,
+   "prompt_tokens": 2988,
    "completion_tokens": 250,
    "tokens_estimated": true,
    "prompt_tokens_adjusted": null,
-   "latency_s": 2.397,
+   "latency_s": 2.475,
    "accuracy": 1.0,
    "worker_errors": 0,
    "items_rerun": 0,
@@ -60,11 +60,11 @@
    "distinct_inputs_by_slot": {
     "label_reviews_batch_worker": 13
    },
-   "prompt_tokens": 6375,
+   "prompt_tokens": 7620,
    "completion_tokens": 626,
    "tokens_estimated": true,
    "prompt_tokens_adjusted": null,
-   "latency_s": 2.394,
+   "latency_s": 2.527,
    "accuracy": 1.0,
    "worker_errors": 0,
    "items_rerun": 0,
@@ -81,11 +81,11 @@
    "distinct_inputs_by_slot": {
     "extract_emails_batch_worker": 2
    },
-   "prompt_tokens": 996,
+   "prompt_tokens": 1185,
    "completion_tokens": 98,
    "tokens_estimated": true,
    "prompt_tokens_adjusted": null,
-   "latency_s": 2.484,
+   "latency_s": 2.447,
    "accuracy": 1.0,
    "worker_errors": 0,
    "items_rerun": 0,
@@ -102,11 +102,11 @@
    "distinct_inputs_by_slot": {
     "extract_emails_batch_worker": 5
    },
-   "prompt_tokens": 2793,
+   "prompt_tokens": 3281,
    "completion_tokens": 384,
    "tokens_estimated": true,
    "prompt_tokens_adjusted": null,
-   "latency_s": 2.337,
+   "latency_s": 2.451,
    "accuracy": 1.0,
    "worker_errors": 0,
    "items_rerun": 0,
@@ -123,11 +123,11 @@
    "distinct_inputs_by_slot": {
     "extract_emails_batch_worker": 13
    },
-   "prompt_tokens": 7016,
+   "prompt_tokens": 8267,
    "completion_tokens": 966,
    "tokens_estimated": true,
    "prompt_tokens_adjusted": null,
-   "latency_s": 2.371,
+   "latency_s": 2.486,
    "accuracy": 1.0,
    "worker_errors": 0,
    "items_rerun": 0,

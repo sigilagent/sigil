@@ -11,14 +11,17 @@
    "fallback_calls": 0,
    "items_rerun": 0,
    "fallback_failed": 0,
+   "recovered_chunks": 0,
+   "recovered_items": 0,
    "by_reason": {}
   },
   "fallback_events": [],
+  "recovered_events": [],
   "items_rerun": 0,
   "fallback_rate": 0.0
  },
  "k": "4",
- "lowered_sha12": "bd124ccc1605",
+ "lowered_sha12": "f61b01201f6f",
  "cpu_count": 12,
  "calls": {
   "total": 5,
@@ -31,47 +34,47 @@
   "arg_log": [
    {
     "slot": "label_reviews_batch_worker",
-    "thread": 137366469600960,
+    "thread": 128313370601152,
     "args": {
      "items": "[LabelReviewsBatchItem(id=4, item=\"[r05] Comfortable enough to wear all day at t"
     }
    },
    {
     "slot": "label_reviews_batch_worker",
-    "thread": 137366477993664,
-    "args": {
-     "items": "[LabelReviewsBatchItem(id=0, item='[r01] Arrived two days early and the blender "
-    }
-   },
-   {
-    "slot": "label_reviews_batch_worker",
-    "thread": 137366444422848,
+    "thread": 128313272030912,
     "args": {
      "items": "[LabelReviewsBatchItem(id=16, item='[r17] Worth every penny. The knife is still "
     }
    },
    {
     "slot": "label_reviews_batch_worker",
-    "thread": 137366452815552,
+    "thread": 128313280423616,
     "args": {
      "items": "[LabelReviewsBatchItem(id=12, item='[r13] Half the screws were missing and the i"
     }
    },
    {
     "slot": "label_reviews_batch_worker",
-    "thread": 137366461208256,
+    "thread": 128313288816320,
     "args": {
      "items": "[LabelReviewsBatchItem(id=8, item='[r09] Does what it says. Nothing more, nothin"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 128313378993856,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=0, item='[r01] Arrived two days early and the blender "
     }
    }
   ]
  },
  "tokens": {
   "estimated": true,
-  "prompt": 2505,
+  "prompt": 2988,
   "completion": 250
  },
- "latency_s": 2.397,
+ "latency_s": 2.475,
  "accuracy": 1.0,
  "worker_errors": 0,
  "correct": [

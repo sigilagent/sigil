@@ -11,14 +11,17 @@
    "fallback_calls": 0,
    "items_rerun": 0,
    "fallback_failed": 0,
+   "recovered_chunks": 0,
+   "recovered_items": 0,
    "by_reason": {}
   },
   "fallback_events": [],
+  "recovered_events": [],
   "items_rerun": 0,
   "fallback_rate": 0.0
  },
  "k": "4",
- "lowered_sha12": "bd124ccc1605",
+ "lowered_sha12": "f61b01201f6f",
  "cpu_count": 12,
  "calls": {
   "total": 13,
@@ -31,103 +34,103 @@
   "arg_log": [
    {
     "slot": "label_reviews_batch_worker",
-    "thread": 140668674504384,
-    "args": {
-     "items": "[LabelReviewsBatchItem(id=0, item='[r01] Arrived two days early and the blender "
-    }
-   },
-   {
-    "slot": "label_reviews_batch_worker",
-    "thread": 140668424939200,
-    "args": {
-     "items": "[LabelReviewsBatchItem(id=20, item=\"[r21] Stopped charging after the update and "
-    }
-   },
-   {
-    "slot": "label_reviews_batch_worker",
-    "thread": 140668391368384,
-    "args": {
-     "items": "[LabelReviewsBatchItem(id=36, item='[r37] The travel mug keeps coffee hot for ho"
-    }
-   },
-   {
-    "slot": "label_reviews_batch_worker",
-    "thread": 140668416546496,
-    "args": {
-     "items": "[LabelReviewsBatchItem(id=24, item='[r25] Fast shipping, nice packaging, and the"
-    }
-   },
-   {
-    "slot": "label_reviews_batch_worker",
-    "thread": 140668408153792,
-    "args": {
-     "items": "[LabelReviewsBatchItem(id=28, item='[r29] I use it twice a week for meal prep.')"
-    }
-   },
-   {
-    "slot": "label_reviews_batch_worker",
-    "thread": 140668433331904,
-    "args": {
-     "items": "[LabelReviewsBatchItem(id=16, item='[r17] Worth every penny. The knife is still "
-    }
-   },
-   {
-    "slot": "label_reviews_batch_worker",
-    "thread": 140668657718976,
-    "args": {
-     "items": "[LabelReviewsBatchItem(id=8, item='[r09] Does what it says. Nothing more, nothin"
-    }
-   },
-   {
-    "slot": "label_reviews_batch_worker",
-    "thread": 140668399761088,
-    "args": {
-     "items": "[LabelReviewsBatchItem(id=32, item=\"[r33] The manual is available as a PDF on th"
-    }
-   },
-   {
-    "slot": "label_reviews_batch_worker",
-    "thread": 140667820959424,
-    "args": {
-     "items": "[LabelReviewsBatchItem(id=48, item='[r49] Same model number as the one sold in s"
-    }
-   },
-   {
-    "slot": "label_reviews_batch_worker",
-    "thread": 140668649326272,
+    "thread": 129047778543296,
     "args": {
      "items": "[LabelReviewsBatchItem(id=12, item='[r13] Half the screws were missing and the i"
     }
    },
    {
     "slot": "label_reviews_batch_worker",
-    "thread": 140668382975680,
+    "thread": 129047803721408,
     "args": {
-     "items": "[LabelReviewsBatchItem(id=40, item='[r41] Wrong size sent, and return shipping c"
+     "items": "[LabelReviewsBatchItem(id=0, item='[r01] Arrived two days early and the blender "
     }
    },
    {
     "slot": "label_reviews_batch_worker",
-    "thread": 140667829352128,
+    "thread": 129047744972480,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=28, item='[r29] I use it twice a week for meal prep.')"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 129047753365184,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=24, item='[r25] Fast shipping, nice packaging, and the"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 129047786936000,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=8, item='[r09] Does what it says. Nothing more, nothin"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 129047795328704,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=4, item=\"[r05] Comfortable enough to wear all day at t"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 129047770150592,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=16, item='[r17] Worth every penny. The knife is still "
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 129047233283776,
     "args": {
      "items": "[LabelReviewsBatchItem(id=44, item='[r45] Sturdy, quiet and easy to clean. Exact"
     }
    },
    {
     "slot": "label_reviews_batch_worker",
-    "thread": 140668666111680,
+    "thread": 129047241676480,
     "args": {
-     "items": "[LabelReviewsBatchItem(id=4, item=\"[r05] Comfortable enough to wear all day at t"
+     "items": "[LabelReviewsBatchItem(id=40, item='[r41] Wrong size sent, and return shipping c"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 129047250069184,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=36, item='[r37] The travel mug keeps coffee hot for ho"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 129047258461888,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=32, item=\"[r33] The manual is available as a PDF on th"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 129047224891072,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=48, item='[r49] Same model number as the one sold in s"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 129047761757888,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=20, item=\"[r21] Stopped charging after the update and "
     }
    }
   ]
  },
  "tokens": {
   "estimated": true,
-  "prompt": 6375,
+  "prompt": 7620,
   "completion": 626
  },
- "latency_s": 2.394,
+ "latency_s": 2.527,
  "accuracy": 1.0,
  "worker_errors": 0,
  "correct": [

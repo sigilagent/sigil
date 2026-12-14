@@ -17,7 +17,8 @@ Project: a SIGIL compiler pass that packs the independent per-item LLM calls of 
 | 5b | Live sweep on claude-cc/haiku (1,620 calls + 2 calibration), failure analysis, report filled | merged (PR #10) |
 | 6 | Fix Finding 8: batch `sem` asks for answers, identical-answer check; label-sorted test data | merged (PR #11) |
 | 6b | Live re-run of Step 6 (3,459 calls + 3 calibration), raw-reply analysis, Findings 9 and 11, plot label placement; audit of every reported figure | merged (PR #12) |
-| 7 | Address Finding 11: explicit `'id'`/`'result'` keys and no markdown fences in `BATCH_SEM_RULES` (Option A); deterministic parse-error recovery `_batch_recover_rows` for fenced JSON and single-list wrappers (Option B) | in progress (`larscheck`) |
+| 7 | Address Finding 11: explicit `'id'`/`'result'` keys and no markdown fences in `BATCH_SEM_RULES` (Option A); deterministic parse-error recovery `_batch_recover_rows` for fenced JSON and single-list wrappers (Option B) | merged (PR #13) |
+| 7b | Follow-up to PR #13: generic key rule, recovered chunks logged and counted, sturdier recovery, stale outputs regenerated; live re-run of the batched cells (Finding 11) | this PR |
 
 Branches are named `chris-step-<N>-<slug>`. The `chris/step-<N>-…` form is impossible because git can't create `chris/…` while a branch named `chris` exists.
 
@@ -90,7 +91,8 @@ Run under a scrubbed environment so nothing can reach a model: API keys unset, `
    - **Likely why** (inferred from the two samples): in Step 5b, 131 replies carried `result` plus keys of their own; in 82 the answer was under `label`/`sentiment`/`email` and a report in `result`, which passed validation and was scored `wordy` or wrong (Finding 8). With no report asked for, the same habit gives `{"id", "label"}`, which fails validation.
    - **Effect:** mostly cost, worst for review_sentiment at large K. All 692 re-runs ran without error and 691 gave the gold answer; the other turned a correct batched answer (under `label`) into a wrong per-item one (Finding 8, live result).
    - **Also:** 9 chunks (28 items) failed to parse: 8 (24 items) were correct JSON wrapped in ```` ```json ```` fences, and 1 used the wrapper key `results`, which byLLM does not unwrap.
-   - **Fixes (REPORT §10.7, Step 7 on `larscheck`):** (a) `BATCH_SEM_RULES` now explicitly requires the exact `'id'` and `'result'` keys and plain JSON with no markdown code fences; (b) `_batch_recover_rows` deterministically strips markdown fences and unwraps bare arrays or single-list wrappers (such as `results`) on `OutputConversionError` before falling back, passing recovered items through normal `_batch_validate`. (b) is covered by mock scenarios in `batch_fallback.jac`; (a) awaits a live re-run to measure the reduction in `no-result` fallbacks. (c), accepting an answer under another key, is not done.
+   - **Fixes (REPORT §10.7, Step 7 on `larscheck`):** (a) `BATCH_SEM_RULES` now explicitly requires the exact `'id'` and `'result'` keys and plain JSON with no markdown code fences; (b) `_batch_recover_rows` deterministically strips markdown fences and unwraps bare arrays or single-list wrappers (such as `results`) on `OutputConversionError` before falling back, passing recovered items through normal `_batch_validate`. (b) is covered by mock scenarios in `batch_fallback.jac`. (c), accepting an answer under another key, is not done.
+   - **Status: FIXED on the development fixtures (Step 7b live re-run, 2026-12-14).** All 720 batched replies used `{"id", "result"}` (Step 6b: 93 did not), no chunk failed, and nothing was re-run (Step 6b: 692). Parse recovery fired once (one fenced chunk). Caveat: the two runs are 12 days apart through the `haiku` alias, so model or CLI drift cannot be ruled out without a same-day control of the Step 6 prompt (REPORT §11.4).
 
 ## Design decisions (approved plan, condensed)
 
@@ -359,7 +361,23 @@ Run under a scrubbed environment so nothing can reach a model: API keys unset, `
   - Reconstructs `list[<X>BatchResult]` (defaulting non-int `id` to `-1` and non-str `result` to `""`) and leaves `self.ok = True`, so recovered chunks still pass through full `_batch_validate` and `_batch_check`.
   - Genuinely unparseable prose, truncated JSON, and non-conversion errors return `None` and fall through to the existing `parse_error` / `truncated` / `call_error` fallback path unchanged.
   - Added 3 mock recovery modes in `src/compiler/mechanical/scenarios/batch_fallback.jac` (`fenced_json`, `wrapper_results`, `fenced_missing`) and emission assertions in `src/batching_tests.jac`.
-- **Not done yet:** a live re-run to measure how much Option A reduces the 93 `no-result` fallbacks on real model replies.
+- **Not done yet:** a live re-run to measure how much Option A reduces the 93 `no-result` fallbacks on real model replies. Done in Step 7b (below).
+
+## Step 7b as built (follow-up to PR #13, live re-run)
+
+- **Requested by the user** after PR #13 merged ("fix these yourself and then do a live run"), 2026-12-14. Branch `chris-step-7b-finding11-live`. The review points it addresses:
+  1. **Recovery was silent.** The chunk walker now keeps how it was recovered (`has recovered: str`: `fence`, `wrapper:<key>`, `bare_list`, joined by `+`, or `retyped` for well-formed JSON that did not convert). `_batch_validate` logs `{"event": "recovered", node, chunk, k, chunk_size, ids, how}`. `_batch_merge` adds `recovered_chunks`/`recovered_items` to `_BATCH_STATS` and `recovered_chunks` to the summary record. `run_one` keeps `recovered_events`, and `live_analysis_py.py` §4 has a "chunks recovered" column (0 for runs from before Step 7b).
+  2. **The key rule named the fixtures' keys** (`'label'`, `'sentiment'`, `'email'`). It now reads "never rename 'result' or put the answer under a key of your own", and a test asserts that none of those words is in `BATCH_SEM_RULES`.
+  3. **Stale committed outputs**, regenerated: `results/review_sentiment.batched-vs-unbatched.diff` (from Step 3) and `results/dryrun-batch-k4/` (from Step 4), and `results/sweep-dry/` and `results/sweep-dry-runs/` (from Step 6b), whose batched prompt-token estimates depend on the batch prompt. In all 225 dry cells the calls, accuracy and fallbacks are unchanged and the K = 1 prompt estimates are identical; only the batched prompt-token estimates moved (the new rule's length per batched call).
+  4. **Recovery edge cases.** The JSON is read between the first fence and the next one, after any language tag, so prose around the fence and a one-line fence are handled. An id given as a digit string or a whole float is read as that int, matching byLLM's lax pydantic conversion.
+- **Tests (no model calls):** `batch_fallback.jac` has 4 new modes (`fenced_prose`, `fenced_inline`, `fenced_str_ids`, `fenced_renamed`; 17 in all), and every mode now checks the recovered records, both counters and the summary field. `fenced_renamed` (the Step 6b reply shape: fenced, answer under `label`) is recovered and then fails validation as `ill_typed` for every item, as it should. `src/batching_tests.jac` 25 passed, lowering and report suites 63 passed, bench tool tests 13 passed, 5 scenarios ok, golden byte-identical for 13 programs.
+- **Replay check before the run:** the recovery logic, run over the 15 fenced or wrapped live replies kept in the run cache from 2026-12-02, recovers all of them. The 9 from the main Step 6b sweep (28 items) all become valid rows. 2 from the sorted-data sweep use `sentiment` and still fall back, correctly.
+- **The live run** (approved by the user in the same message; `SPENDING.md`):
+  - **Scope:** batched cells only (K = 2, 4, 8, all) of the Step 6b main sweep, `results/sweep-live-step7/`. The 30 K = 1 rows and their run JSONs were copied from `results/sweep-live-step6/`: Steps 7/7b do not change the per-item path, and the sweep skips cells already in its CSV.
+  - **Two parts, one directory:** an 8-cell check at 5 items (`--sizes 5 --runs 1 --max-calls 15`, 14 calls + 1 calibration, 2 min 50 s including compile), then the other 112 cells (`--max-calls 707`, 706 calls + 1 calibration, 12 min 38 s).
+  - **Totals:** 722 calls, 0 errors, 0 fallbacks: exactly the planned count.
+- **Results:** REPORT §11. 720/720 replies in the declared shape, 0 `parse_error`, 1 recovered chunk, 0 items re-run, accuracy 1.0 in all 120 batched runs, calls per run exactly ⌈N/K⌉. review_sentiment at K = all went from 41.0 calls per run at 50 items to 1.
+- **Not done:** a same-day control with the Step 6 prompt (separates the prompt's effect from model drift; about 70 batched calls plus 478 re-runs at Step 6b's rate); the sorted-data sweep.
 
 ## Bench layout
 
@@ -373,4 +391,4 @@ See `README.md`. `fixtures/` holds the dev programs and their data, `golden/flag
 4. Which group is the parallelization group, and on which branch? They lower the same `PARALLEL` and are affected by Finding 1.
 5. Where is the course staff's frozen program set (needed in Step 5)? Still unknown: the live sweep covers the two development fixtures only.
 6. ~~Fix the descriptive-answer failure mode (Finding 8)?~~ Yes: (a) and (b) in Step 6. Fix 1 is confirmed live in 6b. Fix 2's cost was measured live; its catching of canned chunks is shown only by the mock scenarios, since no canned chunk occurred live. (c), program-supplied answer checks, is not planned: it needs a new IR field.
-7. Step 7 (a) and (b) for Finding 11 are implemented on `larscheck` (`055d0b2`, `643b758`); a live re-run is still needed to measure how much (a) reduces `no-result` fallbacks.
+7. ~~Step 7 for Finding 11?~~ Done: (a) and (b) in PR #13, the follow-up and live re-run in Step 7b (REPORT §11). Open: a same-day control of the Step 6 prompt, to rule out model drift.

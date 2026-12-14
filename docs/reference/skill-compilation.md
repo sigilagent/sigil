@@ -168,10 +168,12 @@ SIGIL_BATCH=1   # compile time: record each PARALLEL's decision on the IR as `ba
   - **Whole-chunk reasons**, where every item of the chunk is re-run: `call_error`,
     `truncated` (the output budget ran out, before or during the answer) and
     `parse_error`. Before failing a chunk with `parse_error`, the runtime runs
-    deterministic parse recovery (`_batch_recover_rows`) on `OutputConversionError`
-    to strip markdown code fences and unwrap valid JSON arrays or single-list
-    wrapper keys (such as `results`); recovered chunks still go through full
-    per-item validation above.
+    deterministic parse recovery (`_batch_recover_rows`) on `OutputConversionError`.
+    It reads the JSON inside a markdown code fence (prose around the fence and a
+    language tag are skipped) and unwraps a bare JSON array or a single-list
+    wrapper key (such as `results`). An id given as a digit string counts as that
+    number. Recovered chunks still go through the full per-item validation above,
+    and each one is logged as a `recovered` record, which is not a fallback.
   - **Identical answers.** A chunk whose valid answers are all the same (ignoring
     case, spacing and edge punctuation), with at least 3 of them, is suspect: a
     single canned reply given to every item passes the checks above. Its first
@@ -183,12 +185,13 @@ SIGIL_BATCH=1   # compile time: record each PARALLEL's decision on the IR as `ba
     SIGIL_BATCH_UNIFORM_MIN=5     # run time: only check chunks of 5 or more identical answers
     SIGIL_BATCH_UNIFORM_MIN=0     # run time: no identical-answer check
     ```
-- **The fallback log.** Every fallback event and one summary per batched node go
-  to a JSON-lines log, and a batched module keeps the run's totals in its
-  `_BATCH_STATS` global:
+- **The fallback log.** Every fallback event, every recovered chunk and one
+  summary per batched node go to a JSON-lines log. A batched module keeps the
+  run's totals in its `_BATCH_STATS` global, including `recovered_chunks` and
+  `recovered_items`:
 
   ```bash
-  SIGIL_BATCH_LOG=batch.jsonl   # run time: one JSON line per fallback event and per batched node
+  SIGIL_BATCH_LOG=batch.jsonl   # run time: one JSON line per fallback event, per recovered chunk and per batched node
   ```
 - **The batched slot's output budget** is the per-item budget scaled by K:
   `min(K × (per_item + 24) + 64, cap)`. It follows `SIGIL_SLOT_BUDGET` (`0` leaves

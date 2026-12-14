@@ -11,7 +11,7 @@
      "estimated": true,
      "fallback_rate": 0.0,
      "items_rerun": 0.0,
-     "latency": 2.404,
+     "latency": 2.3814,
      "prompt": 2574.0,
      "runs": 5
     },
@@ -24,8 +24,8 @@
      "estimated": true,
      "fallback_rate": 0.0,
      "items_rerun": 0.0,
-     "latency": 2.3642,
-     "prompt": 4840.0,
+     "latency": 2.3822,
+     "prompt": 5326.0,
      "runs": 5
     },
     "4": {
@@ -37,8 +37,8 @@
      "estimated": true,
      "fallback_rate": 0.2,
      "items_rerun": 4.0,
-     "latency": 2.3890000000000002,
-     "prompt": 3245.0,
+     "latency": 2.3928,
+     "prompt": 3491.0,
      "runs": 5
     },
     "8": {
@@ -50,8 +50,8 @@
      "estimated": true,
      "fallback_rate": 0.1,
      "items_rerun": 2.0,
-     "latency": 2.3616,
-     "prompt": 2141.0,
+     "latency": 2.3578,
+     "prompt": 2293.0,
      "runs": 5
     },
     "all": {
@@ -63,8 +63,8 @@
      "estimated": true,
      "fallback_rate": 0.0,
      "items_rerun": 0.0,
-     "latency": 2.3372,
-     "prompt": 1027.0,
+     "latency": 2.3564,
+     "prompt": 1075.0,
      "runs": 5
     }
    },
@@ -78,7 +78,7 @@
      "estimated": true,
      "fallback_rate": 0.0,
      "items_rerun": 0.0,
-     "latency": 2.4702,
+     "latency": 2.3342,
      "prompt": 650.0,
      "runs": 5
     },
@@ -91,8 +91,8 @@
      "estimated": true,
      "fallback_rate": 0.0,
      "items_rerun": 0.0,
-     "latency": 2.4396,
-     "prompt": 1431.0,
+     "latency": 2.373,
+     "prompt": 1579.0,
      "runs": 5
     },
     "4": {
@@ -104,8 +104,8 @@
      "estimated": true,
      "fallback_rate": 0.2,
      "items_rerun": 1.0,
-     "latency": 2.4164000000000003,
-     "prompt": 1144.0,
+     "latency": 2.3716,
+     "prompt": 1243.0,
      "runs": 5
     },
     "8": {
@@ -117,8 +117,8 @@
      "estimated": true,
      "fallback_rate": 0.2,
      "items_rerun": 1.0,
-     "latency": 2.4061999999999997,
-     "prompt": 721.0,
+     "latency": 2.3434,
+     "prompt": 772.0,
      "runs": 5
     },
     "all": {
@@ -130,8 +130,8 @@
      "estimated": true,
      "fallback_rate": 0.2,
      "items_rerun": 1.0,
-     "latency": 2.4392,
-     "prompt": 721.0,
+     "latency": 2.3384,
+     "prompt": 772.0,
      "runs": 5
     }
    },
@@ -145,7 +145,7 @@
      "estimated": true,
      "fallback_rate": 0.0,
      "items_rerun": 0.0,
-     "latency": 2.4745999999999997,
+     "latency": 2.5088,
      "prompt": 6393.0,
      "runs": 5
     },
@@ -158,8 +158,8 @@
      "estimated": true,
      "fallback_rate": 0.0,
      "items_rerun": 0.0,
-     "latency": 2.4945999999999997,
-     "prompt": 12077.0,
+     "latency": 2.4704,
+     "prompt": 13298.0,
      "runs": 5
     },
     "4": {
@@ -171,8 +171,8 @@
      "estimated": true,
      "fallback_rate": 0.2,
      "items_rerun": 10.0,
-     "latency": 2.4422,
-     "prompt": 8298.0,
+     "latency": 2.463,
+     "prompt": 8940.0,
      "runs": 5
     },
     "8": {
@@ -184,8 +184,8 @@
      "estimated": true,
      "fallback_rate": 0.08,
      "items_rerun": 4.0,
-     "latency": 2.4124,
-     "prompt": 4976.0,
+     "latency": 2.4014,
+     "prompt": 5332.0,
      "runs": 5
     },
     "all": {
@@ -197,8 +197,8 @@
      "estimated": true,
      "fallback_rate": 0.0,
      "items_rerun": 0.0,
-     "latency": 2.34,
-     "prompt": 1863.0,
+     "latency": 2.3442,
+     "prompt": 1911.0,
      "runs": 5
     }
    }

@@ -11,14 +11,17 @@
    "fallback_calls": 0,
    "items_rerun": 0,
    "fallback_failed": 0,
+   "recovered_chunks": 0,
+   "recovered_items": 0,
    "by_reason": {}
   },
   "fallback_events": [],
+  "recovered_events": [],
   "items_rerun": 0,
   "fallback_rate": 0.0
  },
  "k": "4",
- "lowered_sha12": "88007d8c54c5",
+ "lowered_sha12": "05cfbb720c1d",
  "cpu_count": 12,
  "calls": {
   "total": 5,
@@ -31,35 +34,35 @@
   "arg_log": [
    {
     "slot": "extract_emails_batch_worker",
-    "thread": 140040174823104,
+    "thread": 133522132035264,
     "args": {
      "items": "[ExtractEmailsBatchItem(id=4, item='[c05] From: lena.k@posteo.de. Subject: damag"
     }
    },
    {
     "slot": "extract_emails_batch_worker",
-    "thread": 140040084645568,
-    "args": {
-     "items": "[ExtractEmailsBatchItem(id=12, item=\"[c13] Feedback form: 'Great service!' submi"
-    }
-   },
-   {
-    "slot": "extract_emails_batch_worker",
-    "thread": 140040076252864,
-    "args": {
-     "items": "[ExtractEmailsBatchItem(id=16, item='[c17] Bulk order inquiry from Fatima Zahra,"
-    }
-   },
-   {
-    "slot": "extract_emails_batch_worker",
-    "thread": 140040183215808,
+    "thread": 133522140427968,
     "args": {
      "items": "[ExtractEmailsBatchItem(id=0, item='[c01] Order #4471 for Dana Whitfield shipped"
     }
    },
    {
     "slot": "extract_emails_batch_worker",
-    "thread": 140040093038272,
+    "thread": 133522106857152,
+    "args": {
+     "items": "[ExtractEmailsBatchItem(id=16, item='[c17] Bulk order inquiry from Fatima Zahra,"
+    }
+   },
+   {
+    "slot": "extract_emails_batch_worker",
+    "thread": 133522115249856,
+    "args": {
+     "items": "[ExtractEmailsBatchItem(id=12, item=\"[c13] Feedback form: 'Great service!' submi"
+    }
+   },
+   {
+    "slot": "extract_emails_batch_worker",
+    "thread": 133522123642560,
     "args": {
      "items": "[ExtractEmailsBatchItem(id=8, item='[c09] Subscription renewed for kim.minji@nav"
     }
@@ -68,10 +71,10 @@
  },
  "tokens": {
   "estimated": true,
-  "prompt": 2793,
+  "prompt": 3281,
   "completion": 384
  },
- "latency_s": 2.337,
+ "latency_s": 2.451,
  "accuracy": 1.0,
  "worker_errors": 0,
  "correct": [

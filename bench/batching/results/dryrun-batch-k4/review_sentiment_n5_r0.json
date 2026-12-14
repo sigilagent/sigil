@@ -11,14 +11,17 @@
    "fallback_calls": 0,
    "items_rerun": 0,
    "fallback_failed": 0,
+   "recovered_chunks": 0,
+   "recovered_items": 0,
    "by_reason": {}
   },
   "fallback_events": [],
+  "recovered_events": [],
   "items_rerun": 0,
   "fallback_rate": 0.0
  },
  "k": "4",
- "lowered_sha12": "bd124ccc1605",
+ "lowered_sha12": "f61b01201f6f",
  "cpu_count": 12,
  "calls": {
   "total": 2,
@@ -31,14 +34,14 @@
   "arg_log": [
    {
     "slot": "label_reviews_batch_worker",
-    "thread": 135273750984384,
+    "thread": 137154120382144,
     "args": {
      "items": "[LabelReviewsBatchItem(id=0, item='[r01] Arrived two days early and the blender "
     }
    },
    {
     "slot": "label_reviews_batch_worker",
-    "thread": 135273742591680,
+    "thread": 137154111989440,
     "args": {
      "items": "[LabelReviewsBatchItem(id=4, item=\"[r05] Comfortable enough to wear all day at t"
     }
@@ -47,10 +50,10 @@
  },
  "tokens": {
   "estimated": true,
-  "prompt": 935,
+  "prompt": 1132,
   "completion": 64
  },
- "latency_s": 2.575,
+ "latency_s": 2.468,
  "accuracy": 1.0,
  "worker_errors": 0,
  "correct": [
