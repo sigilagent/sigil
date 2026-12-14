@@ -4,12 +4,7 @@
  "run": 0,
  "mode": "dry",
  "model": "KeyedMock (dry)",
- "batch": {
-  "stats": {},
-  "fallback_events": [],
-  "items_rerun": 0,
-  "fallback_rate": 0.0
- },
+ "batch_flag": "",
  "k": "",
  "lowered_sha12": "482383a62de5",
  "cpu_count": 12,
@@ -24,352 +19,352 @@
   "arg_log": [
    {
     "slot": "extract_emails_worker",
-    "thread": 136292985722560,
-    "args": {
-     "task": "'[c03] Ticket 2209: refund request from priya.raman@fastmail.com; cc billing@sho"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292960544448,
-    "args": {
-     "task": "\"[c06] Please send the invoice for Tomas Novak's order to the customer at tnovak"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292423673536,
-    "args": {
-     "task": "\"[c13] Feedback form: 'Great service!' submitted by ewa.nowak@wp.pl.\""
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292432066240,
-    "args": {
-     "task": "'[c12] The customer, Hiro Tanaka, can be reached at hiro.tanaka@docomo.ne.jp aft"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292415280832,
-    "args": {
-     "task": "'[c14] Delivery failed for order #8812. Contact recipient Ahmed Saleh at ahmed.s"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136291928766144,
-    "args": {
-     "task": "'[c15] Account locked after three attempts. Owner: Clara.Moreau@orange.fr.'"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292952151744,
-    "args": {
-     "task": "'[c07] Warranty claim filed by Aisha Bello. Reply to aisha.bello@outlook.com wit"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136291920373440,
-    "args": {
-     "task": "'[c16] Survey reply from jonas.weber@web.de; automated copy sent to noreply@surv"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292985722560,
-    "args": {
-     "task": "'[c17] Bulk order inquiry from Fatima Zahra, fatima.zahra@menara.ma, 40 units.'"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292968937152,
-    "args": {
-     "task": "'[c05] From: lena.k@posteo.de. Subject: damaged item. Hi, my order arrived broke"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292952151744,
-    "args": {
-     "task": "'[c23] Pre-order confirmation for nguyen.lan@vnn.vn, ships in March.'"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292448851648,
-    "args": {
-     "task": "'[c10] Chat transcript: customer gave rafael.souza@uol.com.br as the best way to"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292423673536,
-    "args": {
-     "task": "'[c19] Gift card purchased by Chen Wei for a friend; buyer email chen.wei@qq.com"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136293002507968,
+    "thread": 137883092514496,
     "args": {
      "task": "'[c01] Order #4471 for Dana Whitfield shipped Tuesday. Customer contact: dana.wh"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292440458944,
+    "thread": 137882979251904,
     "args": {
-     "task": "'[c11] Return label created for Grace Okafor (grace.okafor@yahoo.co.uk). Questio"
+     "task": "\"[c06] Please send the invoice for Tomas Novak's order to the customer at tnovak"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136291920373440,
+    "thread": 137882987644608,
     "args": {
-     "task": "'[c24] Store pickup ready for Isabel Cruz. Notify her at isabel.cruz@prodigy.net"
+     "task": "'[c05] From: lena.k@posteo.de. Subject: damaged item. Hi, my order arrived broke"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292977329856,
+    "thread": 137882442380992,
     "args": {
-     "task": "'[c04] New account: Olu Adebayo, Lagos. Primary email Olu.Adebayo@Gmail.com, pho"
+     "task": "\"[c13] Feedback form: 'Great service!' submitted by ewa.nowak@wp.pl.\""
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292985722560,
+    "thread": 137882433988288,
     "args": {
-     "task": "\"[c25] Billing dispute from omar.haddad@inbox.lv about a double charge; finance@"
+     "task": "'[c14] Delivery failed for order #8812. Contact recipient Ahmed Saleh at ahmed.s"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292457244352,
+    "thread": 137883004430016,
     "args": {
-     "task": "'[c09] Subscription renewed for kim.minji@naver.com. Receipt sent from receipts@"
+     "task": "'[c03] Ticket 2209: refund request from priya.raman@fastmail.com; cc billing@sho"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292994115264,
+    "thread": 137882425595584,
     "args": {
-     "task": "'[c02] Marcus Ito (marcus.ito88@mailbox.org) asked to change the delivery addres"
+     "task": "'[c15] Account locked after three attempts. Owner: Clara.Moreau@orange.fr.'"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292465637056,
+    "thread": 137882450773696,
+    "args": {
+     "task": "'[c12] The customer, Hiro Tanaka, can be reached at hiro.tanaka@docomo.ne.jp aft"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882962466496,
     "args": {
      "task": "'[c08] Callback requested. Name: Sven Lund. Email: SVEN.LUND@telia.se. Assigned "
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292415280832,
+    "thread": 137882467559104,
+    "args": {
+     "task": "'[c10] Chat transcript: customer gave rafael.souza@uol.com.br as the best way to"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137883012822720,
+    "args": {
+     "task": "'[c02] Marcus Ito (marcus.ito88@mailbox.org) asked to change the delivery addres"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882996037312,
+    "args": {
+     "task": "'[c04] New account: Olu Adebayo, Lagos. Primary email Olu.Adebayo@Gmail.com, pho"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882475951808,
+    "args": {
+     "task": "'[c09] Subscription renewed for kim.minji@naver.com. Receipt sent from receipts@"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882459166400,
+    "args": {
+     "task": "'[c11] Return label created for Grace Okafor (grace.okafor@yahoo.co.uk). Questio"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882970859200,
+    "args": {
+     "task": "'[c07] Warranty claim filed by Aisha Bello. Reply to aisha.bello@outlook.com wit"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137881939080896,
+    "args": {
+     "task": "'[c16] Survey reply from jonas.weber@web.de; automated copy sent to noreply@surv"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137883092514496,
+    "args": {
+     "task": "'[c17] Bulk order inquiry from Fatima Zahra, fatima.zahra@menara.ma, 40 units.'"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882987644608,
+    "args": {
+     "task": "'[c19] Gift card purchased by Chen Wei for a friend; buyer email chen.wei@qq.com"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882433988288,
     "args": {
      "task": "'[c21] Ana Pereira wants a size exchange. Her email is ana.pereira@sapo.pt.'"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292432066240,
-    "args": {
-     "task": "'[c20] Complaint escalated: customer sofia.rossi@libero.it reports a late delive"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292968937152,
-    "args": {
-     "task": "'[c26] Loyalty points transferred to the account of Mei Lin, mei.lin@163.com.'"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292960544448,
+    "thread": 137882979251904,
     "args": {
      "task": "\"[c18] Password reset requested for liam.oconnor@eircom.net. If this wasn't you,"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136291928766144,
-    "args": {
-     "task": "'[c22] Newsletter unsubscribe: Peter.Hansen@Mail.dk. Processed by lists@brightge"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292977329856,
-    "args": {
-     "task": "'[c33] Duplicate account merged into igor.petrov@mail.ru.'"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292457244352,
-    "args": {
-     "task": "'[c35] Customer Ben Carter wrote from ben.carter@icloud.com asking for an invoic"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136293002507968,
+    "thread": 137882459166400,
     "args": {
      "task": "'[c30] Repair quote emailed to Noah Schmidt at noah.schmidt@gmx.at.'"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292423673536,
+    "thread": 137882962466496,
     "args": {
-     "task": "'[c29] Trial extended for 14 days for user arjun.mehta@rediffmail.com by support"
+     "task": "\"[c25] Billing dispute from omar.haddad@inbox.lv about a double charge; finance@"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136291920373440,
-    "args": {
-     "task": "'[c32] Appointment booked for Lucia Fernandez; confirmation to lucia.fdez@telefo"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292465637056,
-    "args": {
-     "task": "'[c37] Recall notice acknowledged by kwame.mensah@ghana.com. Sent by safety@kitc"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292448851648,
+    "thread": 137882996037312,
     "args": {
      "task": "'[c28] Customer Elif Yilmaz (ELIF.YILMAZ@yandex.com.tr) reported a missing item."
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292994115264,
+    "thread": 137882425595584,
     "args": {
-     "task": "'[c36] Address verification failed for order #9930; customer email Hana.Svoboda@"
+     "task": "'[c23] Pre-order confirmation for nguyen.lan@vnn.vn, ships in March.'"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292985722560,
+    "thread": 137883004430016,
     "args": {
-     "task": "'[c34] Pickup scheduled. Contact: Maya Cohen, maya.cohen@walla.co.il, 555-0199.'"
+     "task": "'[c22] Newsletter unsubscribe: Peter.Hansen@Mail.dk. Processed by lists@brightge"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292440458944,
+    "thread": 137882450773696,
+    "args": {
+     "task": "'[c24] Store pickup ready for Isabel Cruz. Notify her at isabel.cruz@prodigy.net"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882475951808,
+    "args": {
+     "task": "'[c29] Trial extended for 14 days for user arjun.mehta@rediffmail.com by support"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882442380992,
+    "args": {
+     "task": "'[c20] Complaint escalated: customer sofia.rossi@libero.it reports a late delive"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137883092514496,
+    "args": {
+     "task": "'[c33] Duplicate account merged into igor.petrov@mail.ru.'"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882970859200,
     "args": {
      "task": "'[c31] Seller message: the buyer zara.khan@btinternet.com asked about the color "
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292432066240,
+    "thread": 137881939080896,
     "args": {
-     "task": "'[c39] Customer luca.bianchi@tiscali.it left a 5-star review.'"
+     "task": "'[c32] Appointment booked for Lucia Fernandez; confirmation to lucia.fdez@telefo"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292457244352,
-    "args": {
-     "task": "'[c44] Order split into two shipments for yuki.sato@softbank.jp; tracking from t"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292977329856,
-    "args": {
-     "task": "'[c43] Customer ines.duarte@netcabo.pt asked whether the jacket is waterproof.'"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292423673536,
-    "args": {
-     "task": "'[c46] Customer Nora Berg, nora.berg@online.no, changed her phone number to 555-"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292465637056,
-    "args": {
-     "task": "'[c48] Damage photos received from Julia Wagner (julia.wagner@t-online.de); clai"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292415280832,
-    "args": {
-     "task": "'[c38] VIP upgrade for Sara Lindqvist, sara.lindqvist@bredband.net.'"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292448851648,
-    "args": {
-     "task": "'[c49] Invoice dispute opened by Pablo Ruiz, pablo.ruiz@movistar.es.'"
-    }
-   },
-   {
-    "slot": "extract_emails_worker",
-    "thread": 136292952151744,
+    "thread": 137883012822720,
     "args": {
      "task": "'[c27] Order note: deliver to the back door. Customer email: jake.miller@comcast"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136291928766144,
+    "thread": 137882467559104,
+    "args": {
+     "task": "'[c26] Loyalty points transferred to the account of Mei Lin, mei.lin@163.com.'"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882987644608,
+    "args": {
+     "task": "'[c34] Pickup scheduled. Contact: Maya Cohen, maya.cohen@walla.co.il, 555-0199.'"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882962466496,
+    "args": {
+     "task": "'[c38] VIP upgrade for Sara Lindqvist, sara.lindqvist@bredband.net.'"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882459166400,
+    "args": {
+     "task": "'[c37] Recall notice acknowledged by kwame.mensah@ghana.com. Sent by safety@kitc"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882450773696,
     "args": {
      "task": "\"[c42] Contact form: Name Diego Torres, email DIEGO.TORRES@ENTEL.CL, message 'wh"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292968937152,
+    "thread": 137882475951808,
+    "args": {
+     "task": "'[c43] Customer ines.duarte@netcabo.pt asked whether the jacket is waterproof.'"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882425595584,
     "args": {
      "task": "'[c40] Missed delivery: please reschedule with Tariq Aziz at tariq.aziz@ptcl.net"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136291920373440,
+    "thread": 137882996037312,
     "args": {
-     "task": "'[c47] Coupon code reissued to rohan.das@sify.com after it expired.'"
+     "task": "'[c39] Customer luca.bianchi@tiscali.it left a 5-star review.'"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292994115264,
+    "thread": 137882433988288,
     "args": {
-     "task": "'[c50] Welcome email bounced for Amara.Diallo@Orange.sn; retry from welcome@stre"
+     "task": "'[c35] Customer Ben Carter wrote from ben.carter@icloud.com asking for an invoic"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136293002507968,
+    "thread": 137882979251904,
+    "args": {
+     "task": "'[c36] Address verification failed for order #9930; customer email Hana.Svoboda@"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882970859200,
+    "args": {
+     "task": "'[c46] Customer Nora Berg, nora.berg@online.no, changed her phone number to 555-"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882442380992,
+    "args": {
+     "task": "'[c44] Order split into two shipments for yuki.sato@softbank.jp; tracking from t"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137883092514496,
     "args": {
      "task": "'[c45] Event tickets for Kofi Boateng were sent to kofi.boateng@africaonline.com"
     }
    },
    {
     "slot": "extract_emails_worker",
-    "thread": 136292960544448,
+    "thread": 137883004430016,
     "args": {
      "task": "'[c41] Refund approved for Emma Johansson (emma.johansson@spray.se); processed b"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137883012822720,
+    "args": {
+     "task": "'[c48] Damage photos received from Julia Wagner (julia.wagner@t-online.de); clai"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882467559104,
+    "args": {
+     "task": "'[c49] Invoice dispute opened by Pablo Ruiz, pablo.ruiz@movistar.es.'"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137881939080896,
+    "args": {
+     "task": "'[c47] Coupon code reissued to rohan.das@sify.com after it expired.'"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 137882987644608,
+    "args": {
+     "task": "'[c50] Welcome email bounced for Amara.Diallo@Orange.sn; retry from welcome@stre"
     }
    }
   ]
@@ -379,7 +374,7 @@
   "prompt": 7622,
   "completion": 390
  },
- "latency_s": 2.471,
+ "latency_s": 2.622,
  "accuracy": 1.0,
  "worker_errors": 0,
  "correct": [
@@ -543,6 +538,13 @@
   "save_emails",
   "done"
  ],
+ "batch": {
+  "stats": {},
+  "fallback_events": [],
+  "recovered_events": [],
+  "items_rerun": 0,
+  "fallback_rate": 0.0
+ },
  "report": "FieldExtract | outputs_file=outputs.json | emails=['dana.whitfield@northwind.io', 'marcus.ito88@mailbox.org', 'priya.raman@fastmail.com', 'olu.adebayo@gmail.com', 'lena.k@posteo.de', 'tnovak@seznam.cz', 'aisha.bello@outlook.com', 'sven.lund@telia.se', 'kim.minji@naver.com', 'rafael.souza@uol.com.br', 'grace.okafor@yahoo.co.uk', 'hiro.tanaka@docomo.",
  "error": ""
 }

@@ -7,7 +7,10 @@ Every live run records each model call through sigil_observe in
 (`content`) with its full length (`content_len`). The workdirs live in the local
 cache (default ~/.cache/sigil-batching/runs/), not in the repo; each holds the
 run's spec.json, whose `out` names the per-run JSON in <sweep_dir>/runs/, and
-the run's fallback log (batch_log.jsonl).
+the run's fallback log (batch_log.jsonl). A workdir belongs to this sweep when
+its `out` is in <sweep_dir>/runs/, or, failing that, in a directory with the same
+trailing `results/<sweep>/runs` path (a sweep run from another checkout, such as
+a temporary worktree, or a copied one).
 
 For every batched run of the sweep this reads its calls and reports:
 
@@ -20,9 +23,11 @@ For every batched run of the sweep this reads its calls and reports:
   3. reply size against completion tokens, for batched and per-item calls.
 
 A call counts as batched when its reply text opens a JSON value (`{` or `[`),
-after an optional ```` ```json ```` fence line: the per-item worker returns a bare
-string. (Fenced replies fail to convert, as parse_error, but they are batched
-replies and are classified like the others.) The chunk a reply answers is found
+read after the first ```` ``` ```` fence and its language tag when the reply has
+one (prose may come before it), as the runtime's parse recovery reads it: the
+per-item worker returns a bare string. (Fenced replies fail to convert; since
+Step 7 the runtime recovers their JSON, and they are batched replies either way,
+classified like the others.) The chunk a reply answers is found
 from the first item id in it (ids are global item indices), which is enough to
 tie a reply to its chunk's fallback events.
 
@@ -59,17 +64,31 @@ def reply_key(text):
 
 
 def unfence(text):
-    """The reply text without a leading ``` / ```json fence line."""
-    t = text.lstrip()
-    if t.startswith("```"):
-        t = t.split("\n", 1)[1] if "\n" in t else ""
-    return t
+    """The reply text after its first ``` fence and language tag, if it has one."""
+    i = text.find("```")
+    if i < 0:
+        return text.lstrip()
+    t = text[i + 3:].lstrip()
+    j = 0
+    while j < len(t) and t[j].isalpha():
+        j += 1
+    return t[j:].lstrip()
+
+
+def _tail(path, n=3):
+    """The last n components of a directory path: results/<sweep>/runs."""
+    return os.path.normpath(path).split(os.sep)[-n:]
 
 
 def load_workdirs(sweep_dir, cache):
-    """{run JSON basename: workdir} for the runs of this sweep."""
+    """{run JSON basename: workdir} for the runs of this sweep.
+
+    A workdir whose `out` is in <sweep_dir>/runs/ wins; otherwise one whose `out`
+    directory ends in the same results/<sweep>/runs (the newest, if several do).
+    """
     want = os.path.join(os.path.abspath(sweep_dir), "runs")
     out = {}
+    by_tail = {}
     for name in sorted(os.listdir(cache)):
         wd = os.path.join(cache, name)
         sp = os.path.join(wd, "spec.json")
@@ -80,8 +99,15 @@ def load_workdirs(sweep_dir, cache):
         except (OSError, ValueError):
             continue
         o = str(spec.get("out") or "")
-        if os.path.dirname(os.path.abspath(o)) == want:
+        d = os.path.dirname(os.path.abspath(o))
+        if d == want:
             out[os.path.basename(o)] = wd
+        elif o and _tail(d) == _tail(want):
+            prev = by_tail.get(os.path.basename(o))
+            if prev is None or os.path.getmtime(sp) >= os.path.getmtime(os.path.join(prev, "spec.json")):
+                by_tail[os.path.basename(o)] = wd
+    for base, wd in by_tail.items():
+        out.setdefault(base, wd)
     return out
 
 

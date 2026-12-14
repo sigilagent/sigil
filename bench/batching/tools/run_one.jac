@@ -141,7 +141,8 @@ def read_obs(path: str) -> dict[str, any] {
 }
 
 # What a batched run reports: the per-run totals the batched module keeps, the
-# fallback events it logged, and the fallback rate (items re-run per batched item).
+# fallback events it logged, the chunks parse recovery unpacked (Step 7b; not
+# fallbacks), and the fallback rate (items re-run per batched item).
 def _batch_metrics(mod: any) -> dict[str, any] {
     stats = dict(getattr(mod, "_BATCH_STATS", {}) or {});
     events: list[dict[str, any]] = [];
@@ -150,9 +151,10 @@ def _batch_metrics(mod: any) -> dict[str, any] {
         events = [dict(json.loads(l)) for l in open(lp, encoding="utf-8") if l.strip()];
     }
     fb = [e for e in events if e.get("event") == "fallback"];
+    rec = [e for e in events if e.get("event") == "recovered"];
     items = int(stats.get("batched_items", 0) or 0);
     rerun = int(stats.get("items_rerun", 0) or 0);
-    return {"stats": stats, "fallback_events": fb, "items_rerun": rerun,
+    return {"stats": stats, "fallback_events": fb, "recovered_events": rec, "items_rerun": rerun,
             "fallback_rate": (rerun / items) if items else 0.0};
 }
 
@@ -267,7 +269,7 @@ def run_program(spec: dict[str, any]) -> dict[str, any] {
     return {
         "fixture": stem, "size": size, "run": int(spec.get("run") or 0), "mode": mode,
         "model": "KeyedMock (dry)" if mock is not None else str(spec.get("model")),
-        "batch": str(os.environ.get("SIGIL_BATCH") or ""), "k": str(os.environ.get("SIGIL_BATCH_K") or ""),
+        "batch_flag": str(os.environ.get("SIGIL_BATCH") or ""), "k": str(os.environ.get("SIGIL_BATCH_K") or ""),
         "lowered_sha12": digest, "cpu_count": os.cpu_count(),
         "calls": calls, "tokens": tokens, "latency_s": round(latency, 3),
         "accuracy": (sum([1 for m in marks if m]) / len(marks)) if marks else (None if not gold else 0.0),

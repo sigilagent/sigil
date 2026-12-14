@@ -476,14 +476,18 @@ def batch_candidates(ir: any, k_default: int = BATCH_K_DEFAULT) -> list[dict[str
         out.append({"node": nid, "decision": v});
     }
     # two eligible nodes, or an eligible node and an existing name, must not
-    # emit the same module-level name
+    # emit the same module-level name; neither may the shared batching runtime
+    # (its helpers, and each node's chunk launcher _fork_batch_<node>)
+    import from .batching { batch_runtime_names }
+    import from .compiler { _safe }
     taken = _taken_names(ir);
+    runtime_clash = [m for m in batch_runtime_names() if m in taken];
     seen: list[str] = [];
     for c in out {
         d2 = _dct(c["decision"]);
         if not d2.get("eligible") { continue; }
-        mine = [str(d2["batch_worker"]), str(d2["item_obj"]), str(d2["result_obj"])];
-        clash = [m for m in mine if (m in taken) or (m in seen)];
+        mine = [str(d2["batch_worker"]), str(d2["item_obj"]), str(d2["result_obj"]), "_fork_batch_" + str(_safe(str(c["node"])))];
+        clash = [m for m in mine if (m in taken) or (m in seen)] + runtime_clash;
         if clash {
             c["decision"] = _reject("name_collision", "the batched lowering would emit " + ", ".join(clash)
                                     + ", which another node, tool, carry or type already uses");

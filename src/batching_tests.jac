@@ -281,6 +281,22 @@ test "a batch name another node already uses is rejected: name_collision" {
     assert dec["tag_batch"]["eligible"] == True, dec["tag_batch"];
 }
 
+test "a tool whose wrapper would shadow a batching runtime helper is rejected: name_collision" {
+    import from .compiler.mechanical.batching { batch_runtime_names }
+    names = batch_runtime_names();
+    for nm in ["_batch_k", "_batch_merge", "_batch_validate", "_batch_recover_rows", "_batch_budget", "_BATCH_K", "_BATCH_STATS"] {
+        assert nm in names, nm;
+    }
+    # save_outputs renamed batch_merge: its tool wrapper would be _batch_merge
+    dec = _decisions(_fixture("review_sentiment").replace("save_outputs", "batch_merge"))["label_reviews"];
+    assert dec["eligible"] == False and dec["reason"].startswith("name_collision:"), dec;
+    assert "_batch_merge" in dec["reason"], dec;
+    # and the flag-on lowering leaves that program per-item instead of emitting two _batch_merge
+    src = _lower(_fixture("review_sentiment").replace("save_outputs", "batch_merge"), "review_sentiment", "1");
+    assert src.count("def _batch_merge(") <= 1, "two _batch_merge definitions";
+    assert "label_reviews_batch_worker" not in src;
+}
+
 test "an author can opt a node out or set k, but cannot opt an ineligible node in" {
     base = _fixture("review_sentiment");
     anchor = "    concurrency: { isolation: shared_read }\n    doc: \"Classify";
@@ -442,6 +458,9 @@ test "a chunk crosses the flow boundary as a string, and its walker calls the ba
                "            self.items = [LabelReviewsBatchItem(id=int(_p[0]), item=str(_p[1])) for _p in _batch_payload_rows(self.payload)];",
                "            self.results = list(label_reviews_batch_worker(self.items));",
                "                self.reason = _batch_error_reason(_e);",
+               "    has recovered: str = \"\";",
+               "                self.results = [LabelReviewsBatchResult(id=int(_d[\"id\"]), result=str(_d[\"result\"])) for _d in _rec[\"rows\"]];",
+               "                self.recovered = str(_rec[\"how\"]);",
                "def _fork_batch_label_reviews(payload: str, c: int) -> any {",
                "    return flow (root spawn ReviewSentimentLabelReviewsBatchSib(payload=payload, cidx=c));"] {
         assert ln in src.split("\n"), ln;
@@ -491,6 +510,12 @@ test "the batched slot's sem keeps the node doc and asks for answers, without th
                    "exact field named 'result'", "use no other keys", "no markdown code fences"] {
         assert phrase in sem_line, phrase;
     }
+    # Step 7b: the key rule names no key of its own; the keys Step 6b saw are the
+    # development fixtures' words, and these rules go into every batched program
+    for w in ["label", "sentiment", "email"] {
+        assert w not in BATCH_SEM_RULES.lower(), w;
+    }
+    assert "never rename 'result' or put the answer under a key of your own" in BATCH_SEM_RULES;
     # Step 6: the per-item worker's "short result of what you did and where any
     # output landed" led batched calls to report the work instead of answering
     # (Step 5b); the batched sem no longer carries it, the per-item sem still does
@@ -521,6 +546,10 @@ test "a chunk of identical answers is checked against one per-item answer before
         assert d in lines, d;
     }
     assert "_rec = _batch_recover_rows(_e);" in src;
+    # Step 7b: a recovered chunk is logged and counted (not a fallback)
+    assert "\"recovered_chunks\": 0, \"recovered_items\": 0" in src;
+    assert "_batch_log({\"event\": \"recovered\", \"node\": nid," in src;
+    assert "\"fallback_failed\": ff, \"recovered_chunks\": len(rc)});" in src;
     assert ("visit" not in block) and ("disengage" not in block), block;
 }
 

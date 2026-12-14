@@ -7,8 +7,10 @@ batching off none of this runs and the emitted module is byte-identical to the
 unbatched compiler's.
 
 Everything emitted here sits between marker comments, so the batched additions
-can be told apart from the per-item lowering they extend (and a test can check
-that removing them gives back the flag-off module exactly).
+can be told apart from the per-item lowering they extend. The batched fan-out
+block replaces the node's per-item launch-and-join (three lines, which it keeps
+inside its markers for K <= 1), so removing the marked blocks gives back the
+flag-off module minus those three lines; a test checks exactly that.
 
   Step 2: the batched slot. For an eligible node `x`:
     obj XBatchItem   { has id: int = -1; has item: str = ""; }
@@ -39,7 +41,10 @@ import from .concurrency { _fanout_list_carry }
 # (such as claude-cc), Step 6b saw 93/720 batched replies place the correct
 # answer under a task-specific key (`label`, `sentiment`, `email`) with no
 # `result` field, and 8/9 parse errors were valid JSON wrapped in ```json fences.
-glob BATCH_SEM_RULES: str = "You are a parallel worker handling several independent sub-tasks from a larger fan-out; each comes as an item with an integer id. Do each item's sub-task fully, exactly as if it were the only one. Each item's result is the answer its sub-task asks for, in exactly the form the sub-task asks for: give the answer itself, never a description of what you did, how you did it or where an output went. Return exactly one result per input item, with that item's id copied unchanged. Put each item's answer in the exact field named 'result' alongside its integer 'id', and use no other keys (never rename 'result' to 'label', 'sentiment', 'email', etc.). Return plain JSON with no markdown code fences. Do not merge, split, skip, reorder or invent items, and never let one item's content affect another item's result.";
+# Step 7b: the rule names no key of its own. These rules go into every batched
+# program, and the keys Step 6b saw are the development fixtures' own words, so
+# naming them would tune the prompt to the programs it is measured on.
+glob BATCH_SEM_RULES: str = "You are a parallel worker handling several independent sub-tasks from a larger fan-out; each comes as an item with an integer id. Do each item's sub-task fully, exactly as if it were the only one. Each item's result is the answer its sub-task asks for, in exactly the form the sub-task asks for: give the answer itself, never a description of what you did, how you did it or where an output went. Return exactly one result per input item, with that item's id copied unchanged. Put each item's answer in the exact field named 'result' alongside its integer 'id', and use no other keys: never rename 'result' or put the answer under a key of your own. Return plain JSON with no markdown code fences. Do not merge, split, skip, reorder or invent items, and never let one item's content affect another item's result.";
 
 # Step 6: the identical-answer check. A chunk of at least this many valid answers
 # that are all the same (after _batch_norm) is suspect: one canned reply given to
@@ -69,15 +74,17 @@ def batch_state_src() -> list[str] {
     return [
         "# ----- batching runtime (SIGIL_BATCH) -----",
         "glob _BATCH_K: dict[str, int] = {};",
-        # The K a batched fan-out runs with: SIGIL_BATCH_K at run time (a count,
-        # or "all" for one call over every item), else the IR's k. 1 or less runs
-        # the per-item path, which stays in the module for exactly that.
+        # The K a batched fan-out runs with: SIGIL_BATCH_K at run time (a whole
+        # number, or "all" for one call over every item), else the IR's k. 1 or
+        # less (0, a negative number) runs the per-item path, which stays in the
+        # module for exactly that; a value that is not a whole number is ignored.
         "def _batch_k(k_default: int, n: int) -> int {",
         "    import os;",
         "    raw = str(os.environ.get(\"SIGIL_BATCH_K\", \"\")).strip().lower();",
         "    k = k_default;",
+        "    digits = raw[1:] if raw[:1] in [\"+\", \"-\"] else raw;",
         "    if raw == \"all\" { k = n; }",
-        "    elif raw.isdigit() and (int(raw) > 0) { k = int(raw); }",
+        "    elif digits.isdecimal() { k = int(raw); }",
         "    return max(1, k);",
         "}",
         # A chunk crosses the `flow` boundary as a JSON string of [id, item]
@@ -94,7 +101,7 @@ def batch_state_src() -> list[str] {
         "}",
         # Totals over every batched node execution in this run, for the eval
         # runner (fallback rate = items_rerun / batched_items).
-        "glob _BATCH_STATS: dict[str, any] = {\"batched_calls\": 0, \"batched_items\": 0, \"fallback_calls\": 0, \"items_rerun\": 0, \"fallback_failed\": 0, \"by_reason\": {}};",
+        "glob _BATCH_STATS: dict[str, any] = {\"batched_calls\": 0, \"batched_items\": 0, \"fallback_calls\": 0, \"items_rerun\": 0, \"fallback_failed\": 0, \"recovered_chunks\": 0, \"recovered_items\": 0, \"by_reason\": {}};",
         # One JSON line per fallback event and one summary per node execution,
         # appended to SIGIL_BATCH_LOG when it is set.
         "def _batch_log(rec: dict[str, any]) -> None {",
@@ -108,15 +115,26 @@ def batch_state_src() -> list[str] {
         "}",
         # Why a whole chunk failed: byLLM raises OutputTruncatedError when the
         # budget ran out before any text, and OutputConversionError (with the raw
-        # reply attached) when the reply did not convert. A raw reply that opens a
-        # JSON value and never closes it was cut off mid-answer: truncated, too.
-        # Anything else (a provider or transport error) is a call error.
+        # reply attached) when the reply did not convert. A reply whose JSON value
+        # (from its first { or [, inside a code fence or not) runs out of input
+        # before it closes was cut off mid-answer: truncated, too. A complete JSON
+        # value that did not convert, with or without text around it, or a reply
+        # with no JSON at all, is a parse error. Anything else (a provider or
+        # transport error) is a call error.
         "def _batch_error_reason(e: any) -> str {",
+        "    import json;",
         "    n = type(e).__name__;",
         "    if n == \"OutputTruncatedError\" { return \"truncated\"; }",
         "    if n == \"OutputConversionError\" {",
         "        raw = str(getattr(e, \"raw_output\", \"\") or \"\").strip();",
-        "        if raw and (raw[0] in \"{[\") and (raw[-1] not in \"}]\") { return \"truncated\"; }",
+        "        starts = [i for i in [raw.find(\"{\"), raw.find(\"[\")] if i >= 0];",
+        "        if not starts { return \"parse_error\"; }",
+        "        body = raw[min(starts):];",
+        "        try {",
+        "            json.JSONDecoder().raw_decode(body);",
+        "        } except json.JSONDecodeError as ex {",
+        "            if str(ex.msg).startswith(\"Unterminated string\") or (int(ex.pos) >= len(body)) { return \"truncated\"; }",
+        "        }",
         "        return \"parse_error\";",
         "    }",
         "    return \"call_error\";",
@@ -127,34 +145,69 @@ def batch_state_src() -> list[str] {
         # alternate single-list wrapper key (e.g. `results` instead of
         # `schema_object_wrapper`), unwrap it into normalized {id, result} rows
         # so the chunk can proceed through normal _batch_validate checks.
+        # Step 7b: the fence may sit after a line of prose and be followed by
+        # more (the JSON is read after the first fence and any language tag, up
+        # to the first closing fence it parses at, so a ``` inside an answer does
+        # not end it; a reply that parses whole is read whole); an id given as a
+        # digit string or a whole float is read as that int, as byLLM's own (lax)
+        # conversion does. A boolean id is refused (-1), although byLLM would read
+        # true as 1: it names no item. It returns the
+        # rows and how they were recovered (`fence`, `wrapper:<key>`,
+        # `bare_list`, joined by "+", or `retyped` when the JSON was well formed
+        # but did not convert), so the chunk walker can report it, or None.
         "def _batch_recover_rows(e: any) -> any {",
         "    import json;",
         "    if type(e).__name__ != \"OutputConversionError\" { return None; }",
         "    raw = str(getattr(e, \"raw_output\", \"\") or \"\").strip();",
         "    if not raw { return None; }",
-        "    if raw.startswith(\"```\") {",
-        "        lines = raw.split(\"\\n\");",
-        "        if len(lines) >= 2 {",
-        "            body = lines[1:];",
-        "            if body and body[-1].strip().startswith(\"```\") { body = body[:-1]; }",
-        "            raw = \"\\n\".join(body).strip();",
-        "        }",
-        "    }",
+        "    how: list[str] = [];",
         "    parsed: any = None;",
+        "    ok = False;",
         "    try {",
         "        parsed = json.loads(raw);",
+        "        ok = True;",
         "    } except Exception {",
-        "        return None;",
+        "        ok = False;",
+        "    }",
+        "    if not ok {",
+        "        fence = raw.find(\"```\");",
+        "        if fence < 0 { return None; }",
+        "        body = raw[fence + 3:].lstrip();",
+        "        i = 0;",
+        "        while (i < len(body)) and body[i].isalpha() { i += 1; }",
+        "        body = body[i:];",
+        "        ends: list[int] = [];",
+        "        j = body.find(\"```\");",
+        "        while j >= 0 {",
+        "            ends.append(j);",
+        "            j = body.find(\"```\", j + 3);",
+        "        }",
+        "        ends.append(len(body));",
+        "        for end in ends {",
+        "            try {",
+        "                parsed = json.loads(body[:end].strip());",
+        "                ok = True;",
+        "            } except Exception {",
+        "                ok = False;",
+        "            }",
+        "            if ok { break; }",
+        "        }",
+        "        if not ok { return None; }",
+        "        how.append(\"fence\");",
         "    }",
         "    rows: any = None;",
         "    if isinstance(parsed, list) {",
         "        rows = parsed;",
+        "        how.append(\"bare_list\");",
         "    } elif isinstance(parsed, dict) {",
         "        if isinstance(parsed.get(\"schema_object_wrapper\"), list) {",
         "            rows = parsed.get(\"schema_object_wrapper\");",
         "        } else {",
         "            lkeys = [k for k in parsed.keys() if isinstance(parsed.get(k), list)];",
-        "            if len(lkeys) == 1 { rows = parsed.get(lkeys[0]); }",
+        "            if len(lkeys) == 1 {",
+        "                rows = parsed.get(lkeys[0]);",
+        "                how.append(\"wrapper:\" + str(lkeys[0]));",
+        "            }",
         "        }",
         "    }",
         "    if not isinstance(rows, list) { return None; }",
@@ -162,12 +215,16 @@ def batch_state_src() -> list[str] {
         "    for item in rows {",
         "        if not isinstance(item, dict) { return None; }",
         "        rid_val = item.get(\"id\", -1);",
-        "        rid = int(rid_val) if (isinstance(rid_val, int) and (not isinstance(rid_val, bool))) else -1;",
+        "        rid = -1;",
+        "        if isinstance(rid_val, bool) { rid = -1; }",
+        "        elif isinstance(rid_val, int) { rid = int(rid_val); }",
+        "        elif isinstance(rid_val, str) and rid_val.strip().isdecimal() { rid = int(rid_val.strip()); }",
+        "        elif isinstance(rid_val, float) and rid_val.is_integer() { rid = int(rid_val); }",
         "        res_val = item.get(\"result\", \"\");",
         "        res = str(res_val) if isinstance(res_val, str) else \"\";",
         "        out.append({\"id\": rid, \"result\": res});",
         "    }",
-        "    return out;",
+        "    return {\"rows\": out, \"how\": \"+\".join(how) if how else \"retyped\"};",
         "}",
         # Record one fallback event: these ids of chunk `s` failed for `reason`.
         "def _batch_fail(nid: str, k: int, s: any, ids: list[int], reason: str, detail: str) -> None {",
@@ -184,7 +241,7 @@ def batch_state_src() -> list[str] {
         "    import os;",
         "    raw = str(os.environ.get(\"SIGIL_BATCH_UNIFORM_MIN\", \"\")).strip().lower();",
         "    if raw in [\"0\", \"off\", \"no\", \"false\"] { return 0; }",
-        "    if raw.isdigit() { return max(2, int(raw)); }",
+        "    if raw.isdecimal() { return max(2, int(raw)); }",
         f"    return {BATCH_UNIFORM_MIN};",
         "}",
         # Validate every chunk's answer. An item is valid only if exactly one
@@ -209,6 +266,7 @@ def batch_state_src() -> list[str] {
         "            failed.extend(ids);",
         "            continue;",
         "        }",
+        "        if s.recovered { _batch_log({\"event\": \"recovered\", \"node\": nid, \"chunk\": int(s.cidx), \"k\": k, \"chunk_size\": len(ids), \"ids\": list(ids), \"how\": str(s.recovered)}); }",
         "        counts: dict[int, int] = {};",
         "        for r in list(s.results) { counts[int(r.id)] = int(counts.get(int(r.id), 0)) + 1; }",
         "        unknown = sorted([rid for rid in counts.keys() if rid not in ids]);",
@@ -284,10 +342,33 @@ def batch_state_src() -> list[str] {
         "    _BATCH_STATS[\"fallback_calls\"] = int(_BATCH_STATS[\"fallback_calls\"]) + len(fsibs);",
         "    _BATCH_STATS[\"items_rerun\"] = int(_BATCH_STATS[\"items_rerun\"]) + len(fsibs);",
         "    _BATCH_STATS[\"fallback_failed\"] = int(_BATCH_STATS[\"fallback_failed\"]) + ff;",
-        "    _batch_log({\"event\": \"summary\", \"node\": nid, \"items\": n, \"k\": k, \"chunks\": len(sibs), \"batched_calls\": len(sibs), \"fallback_calls\": len(fsibs), \"items_rerun\": len(fsibs), \"fallback_failed\": ff});",
+        "    rc = [s for s in sibs if s.recovered];",
+        "    _BATCH_STATS[\"recovered_chunks\"] = int(_BATCH_STATS.get(\"recovered_chunks\", 0)) + len(rc);",
+        "    _BATCH_STATS[\"recovered_items\"] = int(_BATCH_STATS.get(\"recovered_items\", 0)) + sum([len(list(s.items)) for s in rc]);",
+        "    _batch_log({\"event\": \"summary\", \"node\": nid, \"items\": n, \"k\": k, \"chunks\": len(sibs), \"batched_calls\": len(sibs), \"fallback_calls\": len(fsibs), \"items_rerun\": len(fsibs), \"fallback_failed\": ff, \"recovered_chunks\": len(rc)});",
         "    return out;",
         "}"
     ];
+}
+
+# Every module-level name the shared batching runtime defines (each `def` and
+# `glob` in batch_state_src and _batch_budget_src), so the analysis can refuse a
+# program whose own names would shadow one: a tool `batch_merge` lowers to a
+# wrapper `_batch_merge`, which the batched module would then define twice.
+def batch_runtime_names() -> list[str] {
+    import from .compiler { _batch_budget_src }
+    names: list[str] = [];
+    for line in batch_state_src() + _batch_budget_src() {
+        s = str(line).strip();
+        for kw in ["def ", "glob "] {
+            if s.startswith(kw) {
+                nm = s[len(kw):];
+                for sep in ["(", ":", "=", " "] { nm = nm.split(sep)[0]; }
+                names.append(nm.strip());
+            }
+        }
+    }
+    return names;
 }
 
 def batch_state_end() -> str {
@@ -406,6 +487,7 @@ def emit_batch_sib(walker_name: str, b: dict[str, any], fork_batch: str) -> list
         "    has ok: bool = True;",
         "    has error: str = \"\";",
         "    has reason: str = \"\";",
+        "    has recovered: str = \"\";",
         "    can run with Root entry {",
         "        try {",
         f"            self.items = [{item_obj}(id=int(_p[0]), item=str(_p[1])) for _p in _batch_payload_rows(self.payload)];",
@@ -413,7 +495,8 @@ def emit_batch_sib(walker_name: str, b: dict[str, any], fork_batch: str) -> list
         "        } except Exception as _e {",
         "            _rec = _batch_recover_rows(_e);",
         "            if _rec is not None {",
-        f"                self.results = [{result_obj}(id=int(_d[\"id\"]), result=str(_d[\"result\"])) for _d in _rec];",
+        f"                self.results = [{result_obj}(id=int(_d[\"id\"]), result=str(_d[\"result\"])) for _d in _rec[\"rows\"]];",
+        "                self.recovered = str(_rec[\"how\"]);",
         "            } else {",
         "                self.error = (type(_e).__name__ + \": \" + str(_e))[:300];",
         "                self.reason = _batch_error_reason(_e);",

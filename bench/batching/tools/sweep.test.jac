@@ -38,6 +38,11 @@ test "K flows end to end into the expected call count" {
     assert calls_per_run(p, 50, "8") == 7;
     assert calls_per_run(p, 50, "all") == 1;
     assert calls_per_run(p, 0, "4") == 0;
+    # as the runtime's _batch_k: 1 or less runs per-item, a non-whole number keeps the IR's k (4)
+    assert calls_per_run(p, 50, "0") == 50;
+    assert calls_per_run(p, 50, "-2") == 50;
+    assert calls_per_run(p, 50, "\u00b2") == 13;
+    assert calls_per_run(p, 50, "4.0") == 13;
     # a program with nothing to batch keeps one call per item at any K
     assert calls_per_run(_fx("neg_tools"), 20, "4") == 20;
 }

@@ -8,7 +8,8 @@
 > - **Still open:** the course's frozen program set (§3); only the two development fixtures were swept.
 > - **Step 6 (2026-12-02):** the main failure this sweep found (§8, §10.1) is addressed by a reworded batch prompt and an identical-answer check (§10). Sections 1–9 describe the Step 5b code and stay as the "before" numbers.
 > - **Step 6 live re-run (2026-12-02, §10.5–§10.7):** wrong batched answers fell from 115 to 0 in 3,000, and the descriptive answers are gone; 1 item ended wrong, through a per-item re-run. But more batched replies now put the answer under a key of their own (`label`, `sentiment`, `email`) instead of `result`. Validation catches those and re-runs them per item, so accuracy holds while the calls saved shrink: at review_sentiment K = all, 4 of 5 runs at 50 items and all 5 at 20 items used more calls than K = 1. Results: `results/sweep-live-step6/` (original data) and `results/sweep-live-runs/` (sorted data).
-> - **Audit (2026-12-02):** every figure in this report was recomputed from the raw run files by two independent reviews; the corrections are folded in (the per-call overhead is 679 tokens, not 677; the Step 5b "no answer" items did carry their answers, under a key of the model's own, §10.6).
+> - **Step 7 and 7b live re-run (2026-12-14, §11):** with the batch prompt naming the `result` field and parse recovery in place, every one of 720 batched replies used the declared shape (Step 6: 93 did not), no chunk failed, and no item was re-run (Step 6: 692). Accuracy was 1.0 in every run (Step 6b: one run at 0.98). Only the batched cells were re-run; K = 1 is reused from Step 6b. Results: `results/sweep-live-step7/`.
+> - **Audit (2026-12-02):** every figure in this report was recomputed from the raw run files by two independent reviews; the corrections are folded in (the per-call overhead is 679 tokens, not 677; the Step 5b "no answer" items whose replies the logs hold carried their answers, under a key of the model's own, §10.6).
 
 ## 1. Summary
 The pass packs the independent per-item LLM calls of a list-driven `PARALLEL` into batched calls of K items. It validates every batched answer and re-runs only the failed items through the original per-item worker.
@@ -71,7 +72,7 @@ Also found and fixed on the way (Step 0c): the existing `PARALLEL` fan-out hande
 | prompt tokens, adjusted | prompt tokens − calls × the calibrated per-call overhead (claude-cc only; 679 tokens in this sweep) |
 | accuracy (pass rate) | share of items whose output matches gold under the fixture's verifier. Sentiment: the first label word in the output. Email: the first email address in the output, lowercased. Programs without gold are scored against the K = 1 output of the same run (normalized equality, `sweep.jac` `norm`) |
 | fallback rate | items re-run per-item ÷ items batched |
-| items re-run | items that failed validation and went through the per-item worker |
+| items re-run | items that failed validation and went through the per-item worker; from Step 6 on, also the one item re-run to check a chunk of identical answers (`uniform_checked`), even when the chunk then stood |
 | item kind (`analysis.md`) | `bare` (exactly the answer), `wordy` (answer inside other text), `answer_not_first` (the answer is there but another candidate comes first), `no_answer` (no candidate at all), `wrong_answer` |
 
 ## 5. Sweep results
@@ -79,7 +80,7 @@ The full per-cell tables are in `results/sweep-live/summary.md` (raw) and `analy
 - `results/sweep-live/tokens_vs_accuracy.png`: raw prompt + completion tokens per run;
 - `results/sweep-live/latency_vs_accuracy.png`.
 
-At 50 items (means over 5 runs; Δ against K = 1):
+At 50 items (means over 5 runs; Δ against K = 1). Where two figures are given as "a / b", they are field_extract / review_sentiment:
 
 | program | K | calls | Δ prompt, raw | Δ prompt, adjusted | × completion | Δ total tokens, raw | Δ total, adjusted | Δ latency | pass rate |
 |---|---|---|---|---|---|---|---|---|---|
@@ -103,20 +104,20 @@ At 50 items (means over 5 runs; Δ against K = 1):
 ### 5.2 Tokens
 - **Prompt.**
   - **Raw:** each saved call saves its 679-token overhead, so raw prompt tokens fall at every K > 1 and every size. At 50 items: −35% to −39% at K = 2, −91% / −92% at K = all.
-  - **Adjusted:** without that overhead, K = 2 is break-even or slightly worse (+1% / +11%). Each batched call repeats the node's `doc` plus the longer batching rules, and two items can't amortize them. At 20 and 50 items, savings start at K = 4 and reach −65% to −68% at K = all (at 5 items, review_sentiment's K = 4 is still +7%).
-  - **Against the dry estimates** (+54% to +70% at K = 2): the dry sweep counted the ~177-token `response_format` schema on every batched call. claude-cc does not send that schema, so the live batched calls are cheaper. On an API that enforces structured output, the dry estimates are the better guide.
+  - **Adjusted:** without that overhead, K = 2 is break-even or slightly worse (+1% / +11%). Each batched call repeats the node's `doc` plus the longer batching rules, and two items can't amortize them. At 20 and 50 items, savings start at K = 4. At 50 items they reach −65% / −68% at K = all; at 20 items K = all saves −60% / −23%, because 2 of review_sentiment's five 20-item runs at K = all re-ran all 20 items per item (40 re-runs) (at 5 items, review_sentiment's K = 4 is still +7%).
+  - **Against the Step 5 dry estimates** (+54% to +70% at K = 2; `results/sweep-dry/` was regenerated in Step 7b, whose longer batch prompt raises them to +85% / +108%): the dry sweep counted the ~177-token `response_format` schema on every batched call. claude-cc does not send that schema, so the live batched calls are cheaper. On an API that enforces structured output, the dry estimates are the better guide.
 - **Completion** grows at every K > 1: at 50 items, ×11–12 at K = 2, falling to ×3–4 at K = all.
   - A per-item call writes about 14–19 tokens. A batched call at K = 2 writes about 310–425 tokens for two items (review_sentiment / field_extract), far more than two `{id, result}` entries of a few dozen tokens each.
   - Assuming a fixed cost per batched call plus a cost per item, the 50-item field_extract calls give roughly **330 tokens per batched call plus 50 per item** (least squares over its 230 batched calls: 331 + 52.6 per item). The 50 per item fits the wrapper plus the longer "wordy" answers (§5.4).
   - Where the fixed ~330 comes from is **not verified**. The run logs keep the first 600 characters of each reply (found after this section was written; §10.6): batched replies average 0.77 characters per completion token, where JSON text is usually 3–4, so most counted output is not in the reply text. A likely source is the model's own reasoning, which the provider counts as output.
-- **Net, adjusted:** total tokens break even around K = 8 (−2% / +3%), and batching clearly saves only at K = all (−39% / −41%). Below that, the extra completion tokens outweigh the prompt savings. Output is priced 5× input on Haiku, so in dollars no tested K breaks even: at list prices on adjusted tokens, every batched setting at 50 items costs more than K = 1, from +25% / +42% at K = all to +325% / +333% at K = 2.
+- **Net, adjusted:** total tokens break even around K = 8 (−2% / +3%), and batching clearly saves only at K = all (−41% / −39%). Below that, the extra completion tokens outweigh the prompt savings. Output is priced 5× input on Haiku, so in dollars no tested K breaks even: at list prices on adjusted tokens, every batched setting at 50 items costs more than K = 1, from +25% / +42% at K = all to +333% / +325% at K = 2.
 
 ### 5.3 Latency
 Batching does not make these programs faster.
 - **Why K = 1 is already fast:** the per-item calls run in parallel 16 at a time, each about 2–2.7 s. So K = 1 takes about 2–3 s at 5 items and 9 s at 50 items.
 - **Why batched calls are slow:** they take longer each, because they generate many more output tokens.
 - **At 5 items,** batching is 2–3× slower: +102% to +192%.
-- **At 50 items,** it ranges from −2% to +50%. K = all comes close to K = 1 (+11% / +12%), because one long call replaces about four waves of short ones.
+- **At 50 items,** it ranges from −2% to +50%. K = all comes close to K = 1 (+12% / +11%), because one long call replaces about four waves of short ones.
 - **Where batching could help:** with less parallelism (a rate-limited API, a smaller pool) or with more items than the pool can absorb in a few waves. Neither was measured.
 
 ### 5.4 Accuracy
@@ -185,26 +186,44 @@ From `analysis.md` §4, over all sizes and runs (375 items per program and K):
 - **Accuracy uses first-match verifiers.** These under-count a correct answer that follows a distractor (`answer_not_first`, 4 items). `analysis.md` reports both strict and lenient pass rates.
 
 ## 9. Reproduction
+A sweep resumes from the `sweep.csv` in its `--out` directory, skipping the cells already there. Every committed directory is complete, so re-running a command below against it does nothing: add `--fresh` (dry) or give a new `--out` (live) to run it again. The live commands are the ones that produced the committed results (`SPENDING.md`); each refuses unless `--max-calls` covers its printed estimate, which counts planned calls only (per-item fallbacks come on top).
+
 ```bash
 # dry (no model): the whole pipeline
-jac run --no-serve bench/batching/tools/sweep.jac
+jac run --no-serve bench/batching/tools/sweep.jac -- --fresh
 jac run --no-serve bench/batching/tools/summarize.jac -- bench/batching/results/sweep-dry/sweep.csv
 python3 bench/batching/tools/plots_py.py bench/batching/results/sweep-dry/sweep.csv
 
-# live (real calls; refuses unless --max-calls covers the printed estimate). Resumable: re-running
-# with the same --out skips the cells already in sweep.csv.
+# Step 5b live sweep: a 2-cell check, then the rest into the same directory
+jac run --no-serve bench/batching/tools/sweep.jac -- --live --calibrate --sizes 5 --runs 1 --ks 1 --max-calls 11 --out bench/batching/results/sweep-live
 jac run --no-serve bench/batching/tools/sweep.jac -- --live --calibrate --max-calls 1471 --out bench/batching/results/sweep-live
 jac run --no-serve bench/batching/tools/summarize.jac -- bench/batching/results/sweep-live/sweep.csv
 python3 bench/batching/tools/plots_py.py bench/batching/results/sweep-live/sweep.csv
 python3 -I bench/batching/tools/live_analysis_py.py bench/batching/results/sweep-live   # needs the local runs/ JSONs
+python3 -I bench/batching/tools/raw_replies_py.py bench/batching/results/sweep-live     # needs the local run cache
 
-# Step 6: the same sweep over the label-sorted data, where identical answers are often correct
-jac run --no-serve bench/batching/tools/sweep.jac -- --programs bench/batching/fixtures/review_sentiment.agir \
+# Step 6: the dry sweep over the label-sorted data, where identical answers are often correct
+jac run --no-serve bench/batching/tools/sweep.jac -- --fresh --programs bench/batching/fixtures/review_sentiment.agir \
     --data-dir bench/batching/fixtures/data-runs --out bench/batching/results/sweep-dry-runs
 
-# Step 6b: the live re-run (add --live --calibrate --max-calls N to each), then for each sweep directory
-python3 -I bench/batching/tools/live_analysis_py.py bench/batching/results/sweep-live-step6
-python3 -I bench/batching/tools/raw_replies_py.py bench/batching/results/sweep-live-step6   # needs the local run cache
+# Step 6b: the live re-run (a 6-cell check, the original data, the sorted data), then summarize, plots,
+# live_analysis_py.py and raw_replies_py.py for each of the two directories, as for Step 5b
+jac run --no-serve bench/batching/tools/sweep.jac -- --live --calibrate --sizes 5 --runs 1 --ks 1,4,all --max-calls 17 --out bench/batching/results/sweep-live-step6
+jac run --no-serve bench/batching/tools/sweep.jac -- --live --calibrate --max-calls 1471 --out bench/batching/results/sweep-live-step6
+jac run --no-serve bench/batching/tools/sweep.jac -- --live --calibrate --programs bench/batching/fixtures/review_sentiment.agir \
+    --data-dir bench/batching/fixtures/data-runs --max-calls 736 --out bench/batching/results/sweep-live-runs
+
+# Step 7b: the batched cells only. Seed the sweep with Step 6b's K = 1 rows and run JSONs, so the sweep skips K = 1,
+# then run it in two parts: an 8-cell check at 5 items, then the other 112 cells
+mkdir -p bench/batching/results/sweep-live-step7/runs
+awk -F, 'NR==1 || $3==1' bench/batching/results/sweep-live-step6/sweep.csv > bench/batching/results/sweep-live-step7/sweep.csv
+cp bench/batching/results/sweep-live-step6/runs/*_k1_*.json bench/batching/results/sweep-live-step7/runs/
+jac run --no-serve bench/batching/tools/sweep.jac -- --live --calibrate --sizes 5 --runs 1 --max-calls 15 --out bench/batching/results/sweep-live-step7
+jac run --no-serve bench/batching/tools/sweep.jac -- --live --calibrate --max-calls 707 --out bench/batching/results/sweep-live-step7
+jac run --no-serve bench/batching/tools/summarize.jac -- bench/batching/results/sweep-live-step7/sweep.csv
+python3 bench/batching/tools/plots_py.py bench/batching/results/sweep-live-step7/sweep.csv
+python3 -I bench/batching/tools/live_analysis_py.py bench/batching/results/sweep-live-step7
+python3 -I bench/batching/tools/raw_replies_py.py bench/batching/results/sweep-live-step7
 ```
 
 When the sweep runs from inside a Claude Code session, unset Claude Code's session variables first (`CLAUDECODE`, `CLAUDE_CODE_*`, `CLAUDE_PID`, `CLAUDE_EFFORT`), so that the `claude -p` subprocesses start as plain CLI calls on the logged-in account.
@@ -289,7 +308,7 @@ Run on 2026-12-02 on claude-cc/haiku, the same setup as Step 5b (5 runs per cell
 - One item was wrong on this data (K = 4, 5 items: "neutral" for a positive review), from the batched call; its chunk's answers were positive, positive, neutral, positive, not uniform, so the check could not see it.
 
 ### 10.6 What the raw replies show (Findings 8, 9 and 11)
-`tools/raw_replies_py.py` reads each run's call log (`obs.jsonl` in the local run cache: the first 600 characters of every reply) and classifies each batched reply by the keys of its first item (a reply wrapped in a ```` ```json ```` fence is read inside the fence). The Step 5b logs were still in the cache, so this covers both sweeps without new calls. Its count of batched replies matches the runtime's `_BATCH_STATS` in every run.
+`tools/raw_replies_py.py` reads each run's call log (`obs.jsonl` in the local run cache: the first 600 characters of every reply) and classifies each batched reply by the keys of its first item (a reply with a ```` ```json ```` fence, with or without prose before it, is read inside the fence). The Step 5b logs were still in the cache, so this covers both sweeps without new calls. Its count of batched replies matches the runtime's `_BATCH_STATS` in every run of these sweeps.
 
 | shape of a batched reply | Step 5b (720 replies) | Step 6 (720 replies) |
 |---|---|---|
@@ -304,9 +323,56 @@ Run on 2026-12-02 on claude-cc/haiku, the same setup as Step 5b (5 runs per cell
 - **Parse errors.** Of the 9 `parse_error` chunks, 8 were correct JSON wrapped in ```` ```json ```` fences, which the converter does not strip (with `max_output_retries=0` there is no second try), and 1 used the wrapper key `results` instead of `schema_object_wrapper`, which byLLM does not unwrap.
 - **Completion tokens are not the visible text.** Replies average 0.53–0.88 characters per completion token across the three sweeps, where typical tokenizers give roughly 3–4 on English and JSON text. Most of what claude-cc counts as output is not in the reply text (Finding 10); hidden reasoning is the likely cause, still not verified.
 
-### 10.7 What would fix the remaining cost (Step 7: (a) and (b) implemented; live re-run pending)
+### 10.7 What would fix the remaining cost (Step 7: (a) and (b) implemented; measured in §11)
 The remaining failures are known from the logs. They cost calls; accuracy lost one item, through a per-item re-run.
-- **(a) Name the field in the prompt** *(implemented in `batching.jac`, `BATCH_SEM_RULES`)*: explicitly instructs the model to put each item's answer in the exact `'result'` field alongside `'id'`, use no other keys, and return plain JSON without markdown fences. Targets the 93 no-`result` replies; awaits a live re-run to measure.
-- **(b) Deterministic parse-error recovery** *(implemented in `batching.jac`, `_batch_recover_rows`)*: on `OutputConversionError`, strips ```` ```json ```` fences, parses valid JSON, and unwraps bare arrays, `schema_object_wrapper`, or a single-list wrapper key (such as `results`) before failing the chunk—passing recovered items through normal `_batch_validate`. Covers all 9 `parse_error` chunks (28 items) from Step 6b.
+- **(a) Name the field in the prompt** *(implemented in `batching.jac`, `BATCH_SEM_RULES`)*: explicitly instructs the model to put each item's answer in the exact `'result'` field alongside `'id'`, use no other keys, and return plain JSON without markdown fences. Targets the 93 no-`result` replies; measured in §11 (93 → 0).
+- **(b) Deterministic parse-error recovery** *(implemented in `batching.jac`, `_batch_recover_rows`)*: on `OutputConversionError`, strips ```` ```json ```` fences, parses valid JSON, and unwraps bare arrays, `schema_object_wrapper`, or a single-list wrapper key (such as `results`) before failing the chunk, passing recovered items through normal `_batch_validate`. Covers all 9 `parse_error` chunks (28 items) from Step 6b.
 - **(c) Accept the answer under another key** *(not done)*: a larger change, because a reply that converts (with `result` defaulted) no longer carries its raw text; it needs the batched slot to return the raw reply and the runtime to parse it. It would also have recovered Step 5b's `no_answer` items.
-- (b) is covered by offline mock scenarios (`batch_fallback.jac`: `fenced_json`, `wrapper_results`, `fenced_missing`); (a) needs another live run to measure on real model replies.
+- (b) is covered by offline mock scenarios (`batch_fallback.jac`: `fenced_json`, `wrapper_results`, `fenced_missing`, and since Step 7b `fenced_prose`, `fenced_inline`, `fenced_str_ids`, `fenced_renamed`). Both (a) and (b) were measured live in §11.
+
+## 11. Step 7 and 7b: Finding 11 fixed, live re-run
+
+### 11.1 What changed
+- **Step 7 (PR #13, merged):** (a) and (b) of §10.7. The batch prompt now says: "Put each item's answer in the exact field named 'result' alongside its integer 'id', and use no other keys. Return plain JSON with no markdown code fences." When a batched reply fails to convert, `_batch_recover_rows` reads its JSON from inside a code fence or under another wrapper key, and the chunk's items are validated one by one as usual.
+- **Step 7b (this follow-up, before the live run):**
+  - **The key rule names no key of its own.** Step 7's rule also listed `'label'`, `'sentiment'` and `'email'`. Those are the two development fixtures' own words, and the rule goes into every batched program, so it would have tuned the prompt to the programs it is measured on. The rule now ends: "never rename 'result' or put the answer under a key of your own".
+  - **Recovered chunks are counted.** A recovered chunk writes a `recovered` record to the batch log, with how it was recovered (`fence`, `wrapper:<key>`, ...). `_BATCH_STATS` counts `recovered_chunks` and `recovered_items`, and `analysis.md` has a "chunks recovered" column.
+  - **Sturdier recovery.** It handles prose before or after the fence and a fence on one line. An id given as a digit string is read as that number, as byLLM's own conversion does. Mock scenarios cover each case, plus a fenced reply with the answer under another key, which is recovered and then fails validation as `ill_typed`, as it should.
+
+### 11.2 The run
+Run on 2026-12-14 on claude-cc/haiku, the same setup as Step 6b: both programs, original data, sizes 5/20/50, K = 2, 4, 8 and all, 5 runs per cell (120 runs). K = 1 was not re-run. Steps 7 and 7b do not change the per-item path, so the 30 K = 1 runs of Step 6b (2026-12-02) were copied into the new sweep as its baseline. 722 calls (720 in runs, 2 calibration), 0 errors (`SPENDING.md`).
+
+### 11.3 Results (batched cells, 3,000 items)
+
+| | Step 6b | Step 7b |
+|---|---|---|
+| batched replies in the declared `{"id", "result"}` shape (raw_replies.md) | 627 of 720 | **720 of 720** |
+| replies with no `result` (answer under a key of its own) | 93 | **0** |
+| `parse_error` chunks | 9 (8 fenced, 1 `results` wrapper) | **0** |
+| chunks recovered by parse recovery | (did not exist) | 1 (fenced, 2 items) |
+| items re-run per item (fallback calls) | 692 | **0** |
+| calls in the batched cells | 1,412 | **720** (exactly the planned count) |
+| wrong items in the final output | 1 (from a per-item re-run) | **0** |
+| batched runs below 1.0 | 1 of 120 | **0 of 120** |
+| identical-answer check fired | never | never |
+| prompt tokens, batched cells | 1,457,481 | 923,975 (−37%) |
+| completion tokens, batched cells | 256,406 | 261,901 (+2%) |
+
+**Calls per run at 50 items (mean of 5 runs; K = 1 is 50):**
+
+| program | K = 2 | K = 4 | K = 8 | K = all |
+|---|---|---|---|---|
+| field_extract, Step 6b → Step 7b | 26.2 → 25.0 | 17.8 → 13.0 | 9.0 → 7.0 | 1.0 → 1.0 |
+| review_sentiment, Step 6b → Step 7b | 30.6 → 25.0 | 25.0 → 13.0 | 29.4 → 7.0 | 41.0 → **1.0** |
+
+- **Every batched run now makes exactly ⌈N/K⌉ calls**, the floor the design allows. review_sentiment at K = all, which in Step 6b used more calls than K = 1 in 9 of 10 runs at 20 and 50 items, now takes 1 call.
+- **Every item is a bare, correct answer** (`analysis.md` §3: 0 `wordy`, 0 `no_answer`, 0 wrong). Under the §7 rule, accuracy falls at no K for either program.
+- **Parse recovery fired once** (field_extract, 50 items, K = 2, run 3: a fenced reply). It saved 2 per-item calls. With fences this rare in this run, (b) is a safety net here more than a saving.
+- **Latency at 50 items**, batched cells against the reused K = 1 (10.4 s / 9.9 s): field_extract 6.0 / 3.5 / 3.8 / 7.9 s and review_sentiment 5.3 / 3.3 / 3.1 / 5.8 s at K = 2 / 4 / 8 / all, so every batched K is faster. In Step 6b, review_sentiment at K = all took 15.9 s.
+- **Tokens at 50 items**, overhead-adjusted prompt tokens against K = 1: +29% / +42% at K = 2, −17% / −13% at K = 4, −40% / −40% at K = 8, −64% / −67% at K = all (field_extract / review_sentiment). Completion tokens are still 2–10× K = 1's. At list prices (output 5× input, as in §5.2) only review_sentiment at K = all costs less than K = 1 (−9%); field_extract at K = all is +13%, and every smaller K costs more.
+
+### 11.4 Caveats
+- **The prompt change is not the only difference.** Step 6b ran on 2026-12-02 and Step 7b on 2026-12-14, through the `haiku` alias and the installed `claude` CLI, either of which may have changed in between, so the drop from 93 to 0 replies without `result` cannot be credited to (a) alone. Separating the two would take a same-day run of the Step 6 prompt. Model drift is out of scope for this project, so that control was not run.
+- **The K = 1 baseline is 12 days older** than the batched cells. Its outputs and tokens do not depend on the day, but its latency does, so the latency comparison above is across days.
+- **Only the original data was re-run.** The sorted-data sweep (`results/sweep-live-runs/`), which measures what the identical-answer check costs when identical answers are correct, was not repeated. With Finding 11 gone, §10.5 expects that check to cost close to 115 calls there.
+- **Two synthetic fixtures**, as before (§3, §8).

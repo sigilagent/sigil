@@ -121,7 +121,9 @@ packed into batched calls. A candidate has:
 - a list-typed read carry as its fan-out source;
 - a worker with no autonomy tools;
 - no G6_PAR false-parallelism issue;
-- a text, list or `any` write carry.
+- a text, list or `any` write carry, or none;
+- generated names that clash with nothing in the program (`name_collision`
+  otherwise), the batching runtime's own helpers (`_batch_*`) included.
 
 G6_PAR reports every `PARALLEL` as an advisory `G6_PAR-BATCH` line (in
 `par_report`, never a finding): either a candidate, with its list carry, worker
@@ -131,8 +133,9 @@ slot and types, or the reason it is not one.
 SIGIL_BATCH=1   # compile time: record each PARALLEL's decision on the IR as `batch:`
 ```
 
-- **Off (the default):** the analysis does not run and no `batch:` field is read,
-  so the emitted module is byte-identical to the unbatched compiler's.
+- **Off (the default):** the batching pre-pass does not run and no `batch:` field
+  is read, so the emitted module is byte-identical to the unbatched compiler's.
+  (The advisory `G6_PAR-BATCH` lines above are reported either way.)
 - **On:** the decision is recorded on the instruction, and every candidate gains
   a batched slot next to its per-item worker:
   `<node>_batch_worker(items: list[<X>BatchItem]) -> list[<X>BatchResult]`.
@@ -157,7 +160,8 @@ SIGIL_BATCH=1   # compile time: record each PARALLEL's decision on the IR as `ba
   SIGIL_BATCH_K=1     # run time: the per-item path (still in the artifact)
   ```
 
-  Unset, the IR's `batch.k` applies (default 4).
+  Unset, the IR's `batch.k` applies (default 4). `0` or a negative number also
+  takes the per-item path; a value that is not a whole number is ignored.
 - **Every batched answer is validated.** An item counts only if exactly one
   result carries its id and that result is non-empty. Failed items are re-run,
   concurrently, through the original per-item worker; the rest of the chunk keeps
@@ -166,16 +170,21 @@ SIGIL_BATCH=1   # compile time: record each PARALLEL's decision on the IR as `ba
     `ill_typed` (empty), and `unknown_id` (a result for an id the chunk did not
     have: logged, nothing re-run).
   - **Whole-chunk reasons**, where every item of the chunk is re-run: `call_error`,
-    `truncated` (the output budget ran out, before or during the answer) and
-    `parse_error`. Before failing a chunk with `parse_error`, the runtime runs
-    deterministic parse recovery (`_batch_recover_rows`) on `OutputConversionError`
-    to strip markdown code fences and unwrap valid JSON arrays or single-list
-    wrapper keys (such as `results`); recovered chunks still go through full
-    per-item validation above.
+    `truncated` (no text came back, or the reply's JSON runs out before it
+    closes: the output budget ran out, before or during the answer) and
+    `parse_error` (no JSON, or complete JSON that does not convert). Before failing
+    a chunk with `parse_error` or `truncated`, the runtime runs deterministic parse
+    recovery (`_batch_recover_rows`) on `OutputConversionError`. It reads a reply
+    that is JSON as a whole, or else the JSON inside a markdown code fence (prose
+    around the fence and a language tag are skipped, and a ```` ``` ```` inside an
+    answer does not end the fence), and unwraps a bare JSON array or a
+    single-list wrapper key (such as `results`). An id given as a digit string
+    counts as that number; a boolean id counts as no id. Recovered chunks still go through the full per-item validation above,
+    and each one is logged as a `recovered` record, which is not a fallback.
   - **Identical answers.** A chunk whose valid answers are all the same (ignoring
     case, spacing and edge punctuation), with at least 3 of them, is suspect: a
     single canned reply given to every item passes the checks above. Its first
-    item is re-run through the per-item worker. If that answer agrees, the chunk
+    valid item is re-run through the per-item worker. If that answer agrees, the chunk
     stands (`uniform_checked`: one extra call). If not, every item of the chunk
     is re-run (`uniform`). The minimum is set at run time:
 
@@ -183,12 +192,13 @@ SIGIL_BATCH=1   # compile time: record each PARALLEL's decision on the IR as `ba
     SIGIL_BATCH_UNIFORM_MIN=5     # run time: only check chunks of 5 or more identical answers
     SIGIL_BATCH_UNIFORM_MIN=0     # run time: no identical-answer check
     ```
-- **The fallback log.** Every fallback event and one summary per batched node go
-  to a JSON-lines log, and a batched module keeps the run's totals in its
-  `_BATCH_STATS` global:
+- **The fallback log.** Every fallback event, every recovered chunk and one
+  summary per batched node go to a JSON-lines log. A batched module keeps the
+  run's totals in its `_BATCH_STATS` global, including `recovered_chunks` and
+  `recovered_items`:
 
   ```bash
-  SIGIL_BATCH_LOG=batch.jsonl   # run time: one JSON line per fallback event and per batched node
+  SIGIL_BATCH_LOG=batch.jsonl   # run time: one JSON line per fallback event, per recovered chunk and per batched node
   ```
 - **The batched slot's output budget** is the per-item budget scaled by K:
   `min(K × (per_item + 24) + 64, cap)`. It follows `SIGIL_SLOT_BUDGET` (`0` leaves

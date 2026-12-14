@@ -221,7 +221,8 @@ def section_fallback(runs):
     for d in runs:
         key = (d["_program"], str(d["k"]))
         b = d.get("batch") or {}
-        for f in ("batched_calls", "batched_items", "fallback_calls", "items_rerun", "fallback_failed"):
+        for f in ("batched_calls", "batched_items", "fallback_calls", "items_rerun", "fallback_failed",
+                  "recovered_chunks", "recovered_items"):
             st_sum[key][f] += int((b.get("stats") or {}).get(f) or 0)
         for e in b.get("fallback_events") or []:
             events[key] += 1
@@ -232,20 +233,24 @@ def section_fallback(runs):
            "`uniform_checked` is the one item re-run to check a chunk of identical answers that then stood, "
            "`uniform` every item of such a chunk when the check disagreed). "
            "`items re-run`, `batched calls` and `fallback calls` are the runtime's own counters (`_BATCH_STATS`). "
-           "`calls given back` is fallback calls ÷ batched calls: the share of the batched path's calls spent on fallbacks.", ""]
-    if not reasons:
+           "`calls given back` is fallback calls ÷ batched calls: the share of the batched path's calls spent on fallbacks. "
+           "`chunks recovered` (Step 7b) counts replies that failed to convert but held well-formed JSON (in a code fence, "
+           "under another wrapper key, ...), which parse recovery unpacked so their items were validated one by one instead "
+           "of failing the whole chunk as `parse_error`; runs from before Step 7b have no such counter and show 0.", ""]
+    if not reasons and not any(s["recovered_chunks"] for s in st_sum.values()):
         return out + ["No fallbacks.", ""]
-    out.append("| program | K | items batched | fallback events | " + " | ".join(reasons)
-               + " | items re-run | re-run failed | batched calls | fallback calls | calls given back |")
-    out.append("|---|---|---|---|" + "---|" * len(reasons) + "---|---|---|---|---|")
+    out.append("| program | K | items batched | fallback events" + "".join(" | " + r for r in reasons)
+               + " | items re-run | re-run failed | batched calls | fallback calls | calls given back | chunks recovered |")
+    out.append("|---|---|---|---|" + "---|" * len(reasons) + "---|---|---|---|---|---|")
     for key in sorted(st_sum, key=lambda pk: (pk[0], k_order(pk[1]))):
         if key[1] == "1":
             continue
         c, s = by[key], st_sum[key]
         given = (s["fallback_calls"] / s["batched_calls"]) if s["batched_calls"] else 0.0
-        out.append("| %s | %s | %d | %d | %s | %d | %d | %d | %d | %.0f%% |" % (
-            key[0], key[1], s["batched_items"], events[key], " | ".join(str(c[r]) for r in reasons),
-            s["items_rerun"], s["fallback_failed"], s["batched_calls"], s["fallback_calls"], 100.0 * given))
+        out.append("| %s | %s | %d | %d%s | %d | %d | %d | %d | %.0f%% | %d |" % (
+            key[0], key[1], s["batched_items"], events[key], "".join(" | " + str(c[r]) for r in reasons),
+            s["items_rerun"], s["fallback_failed"], s["batched_calls"], s["fallback_calls"], 100.0 * given,
+            s["recovered_chunks"]))
     out.append("")
     return out
 

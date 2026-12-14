@@ -1,6 +1,6 @@
---- off/review_sentiment.jac	2026-12-01 21:47:07.320642525 -0500
-+++ on/review_sentiment.jac	2026-12-01 21:47:09.010602212 -0500
-@@ -1854,6 +1854,65 @@
+--- off/review_sentiment.jac	2026-12-14 11:48:24.965251643 -0500
++++ on/review_sentiment.jac	2026-12-14 11:48:26.798208025 -0500
+@@ -1854,6 +1854,250 @@
  # ===== COGNITIVE SLOTS (SELECT / EXTRACT / MUTATE / GENERATE / DELEGATE) =====
  def label_reviews_worker(task: str) -> str by llm(max_tokens=2500);
  sem label_reviews_worker = "Classify the sentiment of this one customer review. Answer with exactly one word: positive, negative or neutral. You are ONE parallel worker handling a single sub-task from a larger fan-out. Do just this sub-task fully and return a short result of what you did and where any output landed.";
@@ -10,8 +10,9 @@
 +    import os;
 +    raw = str(os.environ.get("SIGIL_BATCH_K", "")).strip().lower();
 +    k = k_default;
++    digits = raw[1:] if raw[:1] in ["+", "-"] else raw;
 +    if raw == "all" { k = n; }
-+    elif raw.isdigit() and (int(raw) > 0) { k = int(raw); }
++    elif digits.isdecimal() { k = int(raw); }
 +    return max(1, k);
 +}
 +def _batch_payload(rows: list[list[any]]) -> str {
@@ -22,26 +23,210 @@
 +    import json;
 +    return list(json.loads(payload));
 +}
-+def _batch_unpack_strict(nid: str, n: int, sibs: list[any]) -> list[str] {
-+    out: list[str] = [""] * n;
-+    for s in sibs {
-+        if not s.ok {
-+            raise RuntimeError("batched PARALLEL " + nid + ": chunk " + str(s.cidx) + " failed: " + str(s.error));
++glob _BATCH_STATS: dict[str, any] = {"batched_calls": 0, "batched_items": 0, "fallback_calls": 0, "items_rerun": 0, "fallback_failed": 0, "recovered_chunks": 0, "recovered_items": 0, "by_reason": {}};
++def _batch_log(rec: dict[str, any]) -> None {
++    import os;
++    import json;
++    import time;
++    path = str(os.environ.get("SIGIL_BATCH_LOG", "")).strip();
++    if not path { return; }
++    rec["ts"] = round(time.time(), 3);
++    with open(path, "a", encoding="utf-8") as fh { fh.write(json.dumps(rec) + "\n"); }
++}
++def _batch_error_reason(e: any) -> str {
++    import json;
++    n = type(e).__name__;
++    if n == "OutputTruncatedError" { return "truncated"; }
++    if n == "OutputConversionError" {
++        raw = str(getattr(e, "raw_output", "") or "").strip();
++        starts = [i for i in [raw.find("{"), raw.find("[")] if i >= 0];
++        if not starts { return "parse_error"; }
++        body = raw[min(starts):];
++        try {
++            json.JSONDecoder().raw_decode(body);
++        } except json.JSONDecodeError as ex {
++            if str(ex.msg).startswith("Unterminated string") or (int(ex.pos) >= len(body)) { return "truncated"; }
 +        }
-+        want = sorted([int(it.id) for it in list(s.items)]);
-+        got = sorted([int(r.id) for r in list(s.results)]);
-+        if got != want {
-+            raise RuntimeError("batched PARALLEL " + nid + ": chunk " + str(s.cidx) + " answered ids " + str(got) + " for items " + str(want) + " (missing, duplicate or unknown ids)");
-+        }
-+        for r in list(s.results) { out[int(r.id)] = str(r.result); }
++        return "parse_error";
 +    }
++    return "call_error";
++}
++def _batch_recover_rows(e: any) -> any {
++    import json;
++    if type(e).__name__ != "OutputConversionError" { return None; }
++    raw = str(getattr(e, "raw_output", "") or "").strip();
++    if not raw { return None; }
++    how: list[str] = [];
++    parsed: any = None;
++    ok = False;
++    try {
++        parsed = json.loads(raw);
++        ok = True;
++    } except Exception {
++        ok = False;
++    }
++    if not ok {
++        fence = raw.find("```");
++        if fence < 0 { return None; }
++        body = raw[fence + 3:].lstrip();
++        i = 0;
++        while (i < len(body)) and body[i].isalpha() { i += 1; }
++        body = body[i:];
++        ends: list[int] = [];
++        j = body.find("```");
++        while j >= 0 {
++            ends.append(j);
++            j = body.find("```", j + 3);
++        }
++        ends.append(len(body));
++        for end in ends {
++            try {
++                parsed = json.loads(body[:end].strip());
++                ok = True;
++            } except Exception {
++                ok = False;
++            }
++            if ok { break; }
++        }
++        if not ok { return None; }
++        how.append("fence");
++    }
++    rows: any = None;
++    if isinstance(parsed, list) {
++        rows = parsed;
++        how.append("bare_list");
++    } elif isinstance(parsed, dict) {
++        if isinstance(parsed.get("schema_object_wrapper"), list) {
++            rows = parsed.get("schema_object_wrapper");
++        } else {
++            lkeys = [k for k in parsed.keys() if isinstance(parsed.get(k), list)];
++            if len(lkeys) == 1 {
++                rows = parsed.get(lkeys[0]);
++                how.append("wrapper:" + str(lkeys[0]));
++            }
++        }
++    }
++    if not isinstance(rows, list) { return None; }
++    out: list[dict[str, any]] = [];
++    for item in rows {
++        if not isinstance(item, dict) { return None; }
++        rid_val = item.get("id", -1);
++        rid = -1;
++        if isinstance(rid_val, bool) { rid = -1; }
++        elif isinstance(rid_val, int) { rid = int(rid_val); }
++        elif isinstance(rid_val, str) and rid_val.strip().isdecimal() { rid = int(rid_val.strip()); }
++        elif isinstance(rid_val, float) and rid_val.is_integer() { rid = int(rid_val); }
++        res_val = item.get("result", "");
++        res = str(res_val) if isinstance(res_val, str) else "";
++        out.append({"id": rid, "result": res});
++    }
++    return {"rows": out, "how": "+".join(how) if how else "retyped"};
++}
++def _batch_fail(nid: str, k: int, s: any, ids: list[int], reason: str, detail: str) -> None {
++    tally = _BATCH_STATS["by_reason"];
++    tally[reason] = int(tally.get(reason, 0)) + len(ids);
++    _batch_log({"event": "fallback", "node": nid, "chunk": int(s.cidx), "k": k, "chunk_size": len(list(s.items)), "ids": list(ids), "reason": reason, "detail": detail[:300]});
++}
++def _batch_norm(s: any) -> str {
++    return " ".join(str(s).lower().split()).strip(" .,;:!'\"");
++}
++def _batch_uniform_min() -> int {
++    import os;
++    raw = str(os.environ.get("SIGIL_BATCH_UNIFORM_MIN", "")).strip().lower();
++    if raw in ["0", "off", "no", "false"] { return 0; }
++    if raw.isdecimal() { return max(2, int(raw)); }
++    return 3;
++}
++def _batch_validate(nid: str, k: int, sibs: list[any]) -> dict[str, any] {
++    ok: dict[int, str] = {};
++    failed: list[int] = [];
++    suspect: list[dict[str, any]] = [];
++    umin = _batch_uniform_min();
++    for s in sibs {
++        ids = [int(it.id) for it in list(s.items)];
++        if not s.ok {
++            _batch_fail(nid, k, s, ids, str(s.reason or "call_error"), str(s.error));
++            failed.extend(ids);
++            continue;
++        }
++        if s.recovered { _batch_log({"event": "recovered", "node": nid, "chunk": int(s.cidx), "k": k, "chunk_size": len(ids), "ids": list(ids), "how": str(s.recovered)}); }
++        counts: dict[int, int] = {};
++        for r in list(s.results) { counts[int(r.id)] = int(counts.get(int(r.id), 0)) + 1; }
++        unknown = sorted([rid for rid in counts.keys() if rid not in ids]);
++        if unknown { _batch_fail(nid, k, s, unknown, "unknown_id", "result ids that are not items of this chunk"); }
++        missing: list[int] = [];
++        dup: list[int] = [];
++        ill: list[int] = [];
++        for iid in ids {
++            c = int(counts.get(iid, 0));
++            if c == 0 { missing.append(iid); }
++            elif c > 1 { dup.append(iid); }
++            else {
++                r = [x for x in list(s.results) if int(x.id) == iid][0];
++                if isinstance(r.result, str) and r.result.strip() { ok[iid] = str(r.result); }
++                else { ill.append(iid); }
++            }
++        }
++        if missing { _batch_fail(nid, k, s, missing, "missing", "no result carried these ids"); }
++        if dup { _batch_fail(nid, k, s, dup, "duplicate", "several results carried these ids; every copy was dropped"); }
++        if ill { _batch_fail(nid, k, s, ill, "ill_typed", "the result was empty or not a string"); }
++        failed.extend(missing);
++        failed.extend(dup);
++        failed.extend(ill);
++        vids = [iid for iid in ids if iid in ok];
++        if (umin > 0) and (len(vids) >= umin) and (len(set([_batch_norm(ok[iid]) for iid in vids])) == 1) {
++            suspect.append({"chunk": int(s.cidx), "ids": vids, "probe": vids[0], "answer": ok[vids[0]]});
++        }
++    }
++    return {"ok": ok, "failed": sorted(failed), "suspect": suspect};
++}
++def _batch_check(nid: str, k: int, sibs: list[any], v: dict[str, any], psibs: list[any]) -> dict[str, any] {
++    ok: dict[int, str] = dict(v["ok"]);
++    failed: list[int] = list(v["failed"]);
++    got: dict[int, any] = {};
++    for p in psibs { got[int(p.idx)] = p; }
++    for u in list(v["suspect"]) {
++        s = [x for x in sibs if int(x.cidx) == int(u["chunk"])][0];
++        ids = [int(i) for i in list(u["ids"])];
++        pid = int(u["probe"]);
++        p = got.get(pid);
++        heard = str(p.result) if p is not None else "nothing";
++        if (p is not None) and bool(p.ok) and (_batch_norm(p.result) == _batch_norm(u["answer"])) {
++            _batch_fail(nid, k, s, [pid], "uniform_checked", "all " + str(len(ids)) + " answers were identical; the per-item answer for item " + str(pid) + " agreed, so they stand");
++        } else {
++            _batch_fail(nid, k, s, ids, "uniform", "all " + str(len(ids)) + " answers were " + repr(str(u["answer"])[:80]) + "; the per-item answer for item " + str(pid) + " was " + repr(heard[:80]) + ", so every item is re-run");
++            for iid in ids {
++                ok.pop(iid, None);
++                if iid != pid { failed.append(iid); }
++            }
++        }
++    }
++    return {"ok": ok, "failed": sorted(failed), "suspect": list(v["suspect"])};
++}
++def _batch_merge(nid: str, n: int, k: int, sibs: list[any], v: dict[str, any], fsibs: list[any]) -> list[str] {
++    out: list[str] = [""] * n;
++    for (i, r) in dict(v["ok"]).items() { out[int(i)] = str(r); }
++    ff = 0;
++    for s in fsibs {
++        out[int(s.idx)] = str(s.result);
++        if not s.ok { ff += 1; }
++    }
++    _BATCH_STATS["batched_calls"] = int(_BATCH_STATS["batched_calls"]) + len(sibs);
++    _BATCH_STATS["batched_items"] = int(_BATCH_STATS["batched_items"]) + n;
++    _BATCH_STATS["fallback_calls"] = int(_BATCH_STATS["fallback_calls"]) + len(fsibs);
++    _BATCH_STATS["items_rerun"] = int(_BATCH_STATS["items_rerun"]) + len(fsibs);
++    _BATCH_STATS["fallback_failed"] = int(_BATCH_STATS["fallback_failed"]) + ff;
++    rc = [s for s in sibs if s.recovered];
++    _BATCH_STATS["recovered_chunks"] = int(_BATCH_STATS.get("recovered_chunks", 0)) + len(rc);
++    _BATCH_STATS["recovered_items"] = int(_BATCH_STATS.get("recovered_items", 0)) + sum([len(list(s.items)) for s in rc]);
++    _batch_log({"event": "summary", "node": nid, "items": n, "k": k, "chunks": len(sibs), "batched_calls": len(sibs), "fallback_calls": len(fsibs), "items_rerun": len(fsibs), "fallback_failed": ff, "recovered_chunks": len(rc)});
 +    return out;
 +}
 +def _batch_budget(k: int, per_item: int) -> int {
 +    import os;
 +    cap = 16384;
 +    raw = str(os.environ.get("SIGIL_BATCH_MAX_TOKENS", "")).strip();
-+    if raw.isdigit() and (int(raw) > 0) { cap = int(raw); }
++    if raw.isdecimal() and (int(raw) > 0) { cap = int(raw); }
 +    return min(max(1, k) * (per_item + 24) + 64, cap);
 +}
 +# ----- end batching runtime -----
@@ -59,14 +244,14 @@
 +}
 +sem LabelReviewsBatchResult = "The result for exactly one item.";
 +sem LabelReviewsBatchResult.id = "The id of the item this result answers.";
-+sem LabelReviewsBatchResult.result = "The result for that item alone.";
++sem LabelReviewsBatchResult.result = "The answer for that item alone, in the form its sub-task asks for; never a description of the work.";
 +def label_reviews_batch_worker(items: list[LabelReviewsBatchItem]) -> list[LabelReviewsBatchResult] by llm(max_tokens=_batch_budget(_BATCH_K.get("label_reviews", 4), 2500), max_output_retries=0);
-+sem label_reviews_batch_worker = "Classify the sentiment of this one customer review. Answer with exactly one word: positive, negative or neutral. You are a parallel worker handling several independent sub-tasks from a larger fan-out; each comes as an item with an integer id. Do each item's sub-task fully, exactly as if it were the only one, and give a short result of what you did and where any output landed. Return exactly one result per input item, with that item's id copied unchanged. Do not merge, split, skip, reorder or invent items, and never let one item's content affect another item's result.";
++sem label_reviews_batch_worker = "Classify the sentiment of this one customer review. Answer with exactly one word: positive, negative or neutral. You are a parallel worker handling several independent sub-tasks from a larger fan-out; each comes as an item with an integer id. Do each item's sub-task fully, exactly as if it were the only one. Each item's result is the answer its sub-task asks for, in exactly the form the sub-task asks for: give the answer itself, never a description of what you did, how you did it or where an output went. Return exactly one result per input item, with that item's id copied unchanged. Put each item's answer in the exact field named 'result' alongside its integer 'id', and use no other keys: never rename 'result' or put the answer under a key of your own. Return plain JSON with no markdown code fences. Do not merge, split, skip, reorder or invent items, and never let one item's content affect another item's result.";
 +# ----- end batched slot label_reviews -----
  
  # ===== NODES =====
  node LabelReviews {}
-@@ -1872,9 +1931,28 @@
+@@ -1872,9 +2116,35 @@
          _progress("label_reviews");
          # PARALLEL label_reviews: fan out workers concurrently (isolation: shared_read; siblings write-isolated by idx, worktree isolation deferred to host runtime)
          _tasks = [str(_x) for _x in self.reviews];
@@ -91,14 +276,21 @@
 +            if _cur { _chunks.append(_batch_payload(_cur)); }
 +            _bfuts = [_fork_batch_label_reviews(_c, _ci) for (_ci, _c) in enumerate(_chunks)];
 +            _bsibs = [wait _f for _f in _bfuts];
-+            _results = _batch_unpack_strict("label_reviews", len(_tasks), _bsibs);
++            _bv = _batch_validate("label_reviews", _bk, _bsibs);
++            _pids = [int(_u["probe"]) for _u in list(_bv["suspect"])];
++            _pfuts = [_fork_sib_label_reviews(_tasks[_pi], _pi) for _pi in _pids];
++            _psibs = [wait _f for _f in _pfuts];
++            _bv = _batch_check("label_reviews", _bk, _bsibs, _bv, _psibs);
++            _ffuts = [_fork_sib_label_reviews(_tasks[_fi], _fi) for _fi in list(_bv["failed"])];
++            _fsibs = [wait _f for _f in _ffuts];
++            _results = _batch_merge("label_reviews", len(_tasks), _bk, _bsibs, _bv, _psibs + _fsibs);
 +        }
 +        self.labels = list(_as_list_carry(_results));
 +        # ----- end batched fan-out -----
          visit [-->][?:SaveLabels];
      }
  
-@@ -1910,6 +1988,30 @@
+@@ -1910,6 +2180,39 @@
  def _fork_sib_label_reviews(t: str, i: int) -> any {
      return flow (root spawn ReviewSentimentLabelReviewsSib(task=t, idx=i));
  }
@@ -111,13 +303,22 @@
 +    has results: list[LabelReviewsBatchResult] = [];
 +    has ok: bool = True;
 +    has error: str = "";
++    has reason: str = "";
++    has recovered: str = "";
 +    can run with Root entry {
 +        try {
 +            self.items = [LabelReviewsBatchItem(id=int(_p[0]), item=str(_p[1])) for _p in _batch_payload_rows(self.payload)];
 +            self.results = list(label_reviews_batch_worker(self.items));
 +        } except Exception as _e {
-+            self.error = str(_e)[:300];
-+            self.ok = False;
++            _rec = _batch_recover_rows(_e);
++            if _rec is not None {
++                self.results = [LabelReviewsBatchResult(id=int(_d["id"]), result=str(_d["result"])) for _d in _rec["rows"]];
++                self.recovered = str(_rec["how"]);
++            } else {
++                self.error = (type(_e).__name__ + ": " + str(_e))[:300];
++                self.reason = _batch_error_reason(_e);
++                self.ok = False;
++            }
 +        }
 +    }
 +}

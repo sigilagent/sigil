@@ -17,7 +17,8 @@ Project: a SIGIL compiler pass that packs the independent per-item LLM calls of 
 | 5b | Live sweep on claude-cc/haiku (1,620 calls + 2 calibration), failure analysis, report filled | merged (PR #10) |
 | 6 | Fix Finding 8: batch `sem` asks for answers, identical-answer check; label-sorted test data | merged (PR #11) |
 | 6b | Live re-run of Step 6 (3,459 calls + 3 calibration), raw-reply analysis, Findings 9 and 11, plot label placement; audit of every reported figure | merged (PR #12) |
-| 7 | Address Finding 11: explicit `'id'`/`'result'` keys and no markdown fences in `BATCH_SEM_RULES` (Option A); deterministic parse-error recovery `_batch_recover_rows` for fenced JSON and single-list wrappers (Option B) | in progress (`larscheck`) |
+| 7 | Address Finding 11: explicit `'id'`/`'result'` keys and no markdown fences in `BATCH_SEM_RULES` (Option A); deterministic parse-error recovery `_batch_recover_rows` for fenced JSON and single-list wrappers (Option B) | merged (PR #13) |
+| 7b | Follow-up to PR #13: generic key rule, recovered chunks logged and counted, sturdier recovery, stale outputs regenerated; live re-run of the batched cells (Finding 11); pre-submission audit and its fixes | this PR |
 
 Branches are named `chris-step-<N>-<slug>`. The `chris/step-<N>-…` form is impossible because git can't create `chris/…` while a branch named `chris` exists.
 
@@ -33,8 +34,8 @@ Run under a scrubbed environment so nothing can reach a model: API keys unset, `
 | CI chat smoke | `printf '/exit\n' \| jac run --no-serve src/main.jac -- chat` | rc=0 |
 | Mechanical annexes (not in CI) | `jac test src/compiler/mechanical/*.test.jac` | 36 passed, **2 errors (pre-existing, Finding 2)** |
 | Batching golden (new) | `jac test bench/batching/tools/golden.test.jac` | 3 passed |
-| Batching regressions (0c + 1–4 + 6, on the CI line) | `jac test src/batching_tests.jac` | 25 passed |
-| Fallback scenario (new, 4; Step 6 cases added, in CI) | `jac run --no-serve src/compiler/mechanical/scenarios/batch_fallback.jac` | ok |
+| Batching regressions (0c + 1–4 + 6 + 7b, on the CI line) | `jac test src/batching_tests.jac` | 26 passed |
+| Fallback scenario (new, 4; Step 6, 7 and 7b cases added, in CI) | `jac run --no-serve src/compiler/mechanical/scenarios/batch_fallback.jac` | ok |
 | Batched fan-out scenario (new, 3, in CI) | `jac run --no-serve src/compiler/mechanical/scenarios/batch_fanout.jac` | ok |
 | Batched-slot scenario (new, 2, in CI) | `jac run --no-serve src/compiler/mechanical/scenarios/batch_slot.jac` | ok |
 | Batch-field gate scenario (new, 1, in CI) | `jac run --no-serve src/compiler/mechanical/scenarios/batch_field_gate.jac` | ok |
@@ -81,16 +82,17 @@ Run under a scrubbed environment so nothing can reach a model: API keys unset, `
    - **Outcome:** every re-run succeeded.
    - **Cause: VERIFIED in 6b.** Raw replies are recorded after all: `sigil_observe` keeps the first 600 characters of each reply in the run's `obs.jsonl`, in the local run cache (`~/.cache/sigil-batching/runs/`). `tools/raw_replies_py.py` reads them. Every whole-chunk `ill_typed` event in Step 5b (25) and Step 6 (93) is a reply whose items have no `result` key: the answer is under `label`, `sentiment` or `email` (`{"id": 0, "label": "positive"}`). Conversion fills the default `result: ""` and validation catches it, as designed.
 10. **Batched calls produce many more completion tokens than their visible answers explain.**
-   - **Size:** about 330 per batched call plus 52 per item (least squares over the 230 field_extract batched calls at 50 items), against 14–19 per per-item call.
+   - **Size:** about 330 per batched call plus 52.6 per item (least squares over the 230 field_extract batched calls at 50 items), against 14–19 per per-item call.
    - **Cause: not verified.** A likely one is reasoning tokens counted as output.
    - **New evidence (6b, `raw_replies.md` §3):** replies average 0.53–0.88 characters per completion token across the three live sweeps, where typical tokenizers give roughly 3–4 on English and JSON text. Most counted output is not in the reply text. `reasoning_tokens` is reported as 0, so claude-cc does not split it out.
    - **Effect:** with the 679-token overhead subtracted, batching only breaks even on total tokens around K = 8.
 11. **After Step 6, more batched replies use a key of their own instead of `result`, and each such chunk is re-run per item** (live, 6b).
-   - **Size:** batched replies with no `result` rose from 25 of 720 (Step 5b) to 93 of 720 (Step 6) on the original data, and were 89 of 360 on the sorted data. Items re-run went from 150 to 692. At review_sentiment K = all and 50 items, 4 of 5 runs took 51 calls (one more than K = 1) and one took 1 (12 of 15 replies had no `result`).
+   - **Size:** batched replies with no `result` rose from 25 of 720 (Step 5b) to 93 of 720 (Step 6) on the original data, and were 89 of 360 on the sorted data. Items re-run went from 150 to 692. At review_sentiment K = all and 50 items, 4 of 5 runs took 51 calls (one more than K = 1) and one took 1. At K = all, 12 of its 15 batched replies over the three sizes had no `result`.
    - **Likely why** (inferred from the two samples): in Step 5b, 131 replies carried `result` plus keys of their own; in 82 the answer was under `label`/`sentiment`/`email` and a report in `result`, which passed validation and was scored `wordy` or wrong (Finding 8). With no report asked for, the same habit gives `{"id", "label"}`, which fails validation.
    - **Effect:** mostly cost, worst for review_sentiment at large K. All 692 re-runs ran without error and 691 gave the gold answer; the other turned a correct batched answer (under `label`) into a wrong per-item one (Finding 8, live result).
    - **Also:** 9 chunks (28 items) failed to parse: 8 (24 items) were correct JSON wrapped in ```` ```json ```` fences, and 1 used the wrapper key `results`, which byLLM does not unwrap.
-   - **Fixes (REPORT §10.7, Step 7 on `larscheck`):** (a) `BATCH_SEM_RULES` now explicitly requires the exact `'id'` and `'result'` keys and plain JSON with no markdown code fences; (b) `_batch_recover_rows` deterministically strips markdown fences and unwraps bare arrays or single-list wrappers (such as `results`) on `OutputConversionError` before falling back, passing recovered items through normal `_batch_validate`. (b) is covered by mock scenarios in `batch_fallback.jac`; (a) awaits a live re-run to measure the reduction in `no-result` fallbacks. (c), accepting an answer under another key, is not done.
+   - **Fixes (REPORT §10.7, Step 7 on `larscheck`):** (a) `BATCH_SEM_RULES` now explicitly requires the exact `'id'` and `'result'` keys and plain JSON with no markdown code fences; (b) `_batch_recover_rows` deterministically strips markdown fences and unwraps bare arrays or single-list wrappers (such as `results`) on `OutputConversionError` before falling back, passing recovered items through normal `_batch_validate`. (b) is covered by mock scenarios in `batch_fallback.jac`. (c), accepting an answer under another key, is not done.
+   - **Status: FIXED on the development fixtures (Step 7b live re-run, 2026-12-14).** All 720 batched replies used `{"id", "result"}` (Step 6b: 93 did not), no chunk failed, and nothing was re-run (Step 6b: 692). Parse recovery fired once (one fenced chunk). Caveat: the two runs are 12 days apart through the `haiku` alias, so model or CLI drift cannot be ruled out. Model drift is out of scope, so no same-day control was run (REPORT §11.4).
 
 ## Design decisions (approved plan, condensed)
 
@@ -140,7 +142,7 @@ Run under a scrubbed environment so nothing can reach a model: API keys unset, `
   - `eligible: false` is kept (`source: author`; the reason is kept or defaults to `author_opt_out`).
   - A `k` hint (int ≥ 1) is applied only to a node the analysis accepts.
   - `eligible: true` on a rejected node becomes `author_rejected: <analysis reason>`.
-  - Re-annotating an annotated IR keeps the decision.
+  - Re-annotating an annotated IR keeps the decision (eligibility and k); its `source` becomes `author`.
 - **Verified:**
   - An annotated IR passes `compile_gate` (with `jac check`), G4 and G6_PAR (scenario `batch_field_gate.jac`), and passes `./sigil gate`.
   - With batching off, a `batch:` field changes nothing in the lowering.
@@ -193,7 +195,7 @@ Run under a scrubbed environment so nothing can reach a model: API keys unset, `
   - batched calls equal ceil(N/K), and K = 1 makes N per-item calls;
   - 64 items at K = 2 is 32 chunks, more than the pool;
   - strict unpacking fails loudly on a dropped, duplicate or unknown id and on an unparseable chunk (which reports "1 attempt(s) (0 retries)").
-- **Dry-run trade-off at K = 4** (estimates: gpt-4o-mini tokenizer over the messages **plus** the `response_format` schema). The runner now counts the schema; without it the batched prompt estimate was flattering.
+- **Dry-run trade-off at K = 4** (estimates: gpt-4o-mini tokenizer over the messages **plus** the `response_format` schema). The runner now counts the schema; without it the batched prompt estimate was flattering. These are the Step 3 numbers: `results/dryrun-batch-k4/` was regenerated in Step 7b, and the longer batch prompt of Steps 6 and 7 raises its batched prompt estimates (review_sentiment at 50 items: 7,620; field_extract: 8,267).
 
   | fixture | N | calls 1→4 | prompt tok | completion tok |
   |---|---|---|---|---|
@@ -271,7 +273,7 @@ Run under a scrubbed environment so nothing can reach a model: API keys unset, `
   - **Runtime:** it runs under the system `python3`, which has matplotlib 3.10.7. jac's bundled runtime has no matplotlib, and adding it to `jac.toml` would make it a Sigil dependency.
   - **Encoding:** K is ordinal, so it is drawn with one blue ramp (the reference palette's steps 250 → 700, the documented ordinal floor on a light surface), with direct "K=…" labels (merged when dots coincide) and one legend.
   - **Not validated:** the dataviz validator (`validate_palette.js`) could not be run, because there is no Node/bun on the machine. The ramp is the reference instance's documented ordinal ramp.
-- **Dry sweep** (`results/sweep-dry/`): 150 cells, 0 errors, **1470 model calls, exactly the predicted count**. Accuracy and fallback are trivially 1.0 / 0 (mock). Token estimates (messages + schema) at 50 items, prompt tokens relative to K = 1:
+- **Dry sweep** (`results/sweep-dry/`): 150 cells, 0 errors, **1470 model calls, exactly the predicted count**. Accuracy and fallback are trivially 1.0 / 0 (mock). Token estimates (messages + schema) at 50 items, prompt tokens relative to K = 1, as of Step 5 (the committed `results/sweep-dry/` was regenerated in Step 7b with the longer batch prompt: +108% / +85% at K = 2, +19% / +9% at K = 4, −25% / −30% at K = 8, −70% / −69% at K = all, so break-even moved to between K = 4 and K = 8):
 
   | K | review_sentiment | field_extract |
   |---|---|---|
@@ -282,7 +284,7 @@ Run under a scrubbed environment so nothing can reach a model: API keys unset, `
 
   **K = 2 costs more prompt tokens than per-item**, even though it halves the calls. Each batched call carries the longer batch `sem` plus the ~177-token result schema, which two items cannot amortize. Break-even is around K = 4. Completion tokens rise at every K > 1 (the `{id, result}` wrapper). These are estimates; the live sweep measures real ones.
 - **`REPORT.md`:** a skeleton with the sections the PDF asks for (method, setup, metrics, sweep results, fallback rate, where accuracy falls, threats, reproduction). Live-sweep numbers are placeholders.
-- **Live sweep:** planned here and run in Step 5b (below): `jac run --no-serve bench/batching/tools/sweep.jac -- --live --calibrate --max-calls 1471`.
+- **Live sweep:** planned here and run in Step 5b (below): `jac run --no-serve bench/batching/tools/sweep.jac -- --live --calibrate --max-calls 1471 --out bench/batching/results/sweep-live` (with `--out`, an interrupted sweep resumes; without it each live call writes a new timestamped directory).
   - It makes 1470 calls plus 1 calibration call on claude-cc/haiku, plus retries and fallbacks.
   - Per program: K = 1: 375, K = 2: 190, K = 4: 100, K = 8: 55, all: 15.
 
@@ -299,12 +301,12 @@ Run under a scrubbed environment so nothing can reach a model: API keys unset, `
 - **Results:** `REPORT.md` §1–§8, `results/sweep-live/analysis.md`, `summary.md` and the two figures. In short:
   - **Calls** fall to 0.29 per item.
   - **Prompt tokens, adjusted** (overhead subtracted): break-even at K = 2, −65% to −68% at K = all.
-  - **Completion tokens** rise 3–11×.
+  - **Completion tokens** rise 3–12×.
   - **Latency:** no gain, because per-item calls already run 16 at a time.
   - **Accuracy** falls at K = 2 for field_extract (3 items in 250) and at K = all for review_sentiment (2 blank 50-item chunks). See Findings 8–10.
 - **New tool:** `tools/live_analysis_py.py` writes `analysis.md`.
   - It classifies every item by what the verifier saw. Its answer extraction mirrors `run_one.jac` `extract_answer`, and it reports any item where the two disagree (0 in this sweep).
-  - It reads the per-run JSONs in `results/sweep-live/runs/`. They stay local and gitignored, as for the dry sweep (772 KB), and they are the only copy of the raw outputs.
+  - It reads the per-run JSONs in `results/sweep-live/runs/`. They stay local and gitignored, as for the dry sweep (772 KB); each run's outputs are also in its workdir in the local run cache (`outputs.json`), and `obs.jsonl` there keeps the first 600 characters of every reply.
 - **Plot fix:** `plots_py.py` now alternates label sides in left-to-right order, not K order. Two live panels had overlapping labels. The dry figures were re-rendered with the fix.
 
 ## Step 6 as built (answers, not reports of the work)
@@ -344,7 +346,7 @@ Run under a scrubbed environment so nothing can reach a model: API keys unset, `
   - Same environment as Step 5b: Claude Code's session variables and `ANTHROPIC_API_KEY` unset.
 - **Totals:** 3,462 calls (2,162 + 1,297 in runs, 3 calibration), 0 errors. Above the ~2,500 estimate because of Finding 11's fallbacks: 692 items re-run on the original data (664 `ill_typed`, 28 `parse_error`), and 488 re-runs (476 + 12) plus 74 identical-answer checks on the sorted data. The sweep's `--max-calls` guard counts planned calls only, not fallbacks.
 - **Results:** REPORT §10.5–§10.7. Fix 1 removed the reports (115 → 0 wrong batched answers; 1 wrong item through a per-item re-run); Fix 2 never fired on the original data and cost 74 agreeing checks on the sorted data (of 115 uniform chunks; 41 failed validation first or were not uniform); more replies now drop `result` (Finding 11).
-- **New tool:** `tools/raw_replies_py.py <sweep_dir>` writes `raw_replies.md`: the shape of each batched reply per program and K, the shape behind each whole-chunk `ill_typed` event, and reply characters against completion tokens. It reads the run logs from the local cache, which is not committed; for Step 5b they were still there. A reply in a ```` ```json ```` fence is read inside the fence, so its count of batched replies matches `_BATCH_STATS` in every run.
+- **New tool:** `tools/raw_replies_py.py <sweep_dir>` writes `raw_replies.md`: the shape of each batched reply per program and K, the shape behind each whole-chunk `ill_typed` event, and reply characters against completion tokens. It reads the run logs from the local cache, which is not committed; for Step 5b they were still there. A reply in a ```` ```json ```` fence is read inside the fence, so its count of batched replies matches `_BATCH_STATS` in every run of these sweeps.
 - **Audit:** at the user's request, two independent reviews recomputed every figure in REPORT §1–§10, NOTES Findings 8–11 and SPENDING from the raw files. Corrections folded in: the overhead is 679 tokens, not 677; a few counts, ranges and over-strong statements in REPORT §1–§8; the Step 5b `no_answer` items did carry their answers (Finding 8); the one Step 6 wrong item came from a per-item re-run; 8 of the 9 Step 6 parse errors were fences, not 9; the 6-cell check made 25 calls, not 16.
 - **Plot fix:** `plots_py.py` places each label on whichever side (above/below) is free of other labels, between two layout passes so the panels make room for labels near their right edge. The position-alternating rule from 5b collided when a dot at another height sat between two neighbours (a sorted-data panel), and an intermediate version that moved edge labels left of their dot collided too. All ten figures were re-rendered and checked by eye.
 
@@ -359,7 +361,82 @@ Run under a scrubbed environment so nothing can reach a model: API keys unset, `
   - Reconstructs `list[<X>BatchResult]` (defaulting non-int `id` to `-1` and non-str `result` to `""`) and leaves `self.ok = True`, so recovered chunks still pass through full `_batch_validate` and `_batch_check`.
   - Genuinely unparseable prose, truncated JSON, and non-conversion errors return `None` and fall through to the existing `parse_error` / `truncated` / `call_error` fallback path unchanged.
   - Added 3 mock recovery modes in `src/compiler/mechanical/scenarios/batch_fallback.jac` (`fenced_json`, `wrapper_results`, `fenced_missing`) and emission assertions in `src/batching_tests.jac`.
-- **Not done yet:** a live re-run to measure how much Option A reduces the 93 `no-result` fallbacks on real model replies.
+- **Not done yet:** a live re-run to measure how much Option A reduces the 93 `no-result` fallbacks on real model replies. Done in Step 7b (below).
+
+## Step 7b as built (follow-up to PR #13, live re-run)
+
+- **Requested by the user** after PR #13 merged ("fix these yourself and then do a live run"), 2026-12-14. Branch `chris-step-7b-finding11-live`. The review points it addresses:
+  1. **Recovery was silent.** The chunk walker now keeps how it was recovered (`has recovered: str`: `fence`, `wrapper:<key>`, `bare_list`, joined by `+`, or `retyped` for well-formed JSON that did not convert). `_batch_validate` logs `{"event": "recovered", node, chunk, k, chunk_size, ids, how}`. `_batch_merge` adds `recovered_chunks`/`recovered_items` to `_BATCH_STATS` and `recovered_chunks` to the summary record. `run_one` keeps `recovered_events`, and `live_analysis_py.py` §4 has a "chunks recovered" column (0 for runs from before Step 7b).
+  2. **The key rule named the fixtures' keys** (`'label'`, `'sentiment'`, `'email'`). It now reads "never rename 'result' or put the answer under a key of your own", and a test asserts that none of those words is in `BATCH_SEM_RULES`.
+  3. **Stale committed outputs**, regenerated: `results/review_sentiment.batched-vs-unbatched.diff` (from Step 3) and `results/dryrun-batch-k4/` (from Step 4), and `results/sweep-dry/` and `results/sweep-dry-runs/` (from Step 6b), whose batched prompt-token estimates depend on the batch prompt. In all 225 dry cells the calls, accuracy and fallbacks are unchanged and the K = 1 prompt estimates are identical; the batched prompt-token estimates moved (the new rule's length per batched call), and latency moved in every row, as it does on any re-run.
+  4. **Recovery edge cases.** The JSON is read between the first fence and the next one, after any language tag, so prose around the fence and a one-line fence are handled. An id given as a digit string or a whole float is read as that int, matching byLLM's lax pydantic conversion.
+- **Tests (no model calls):** `batch_fallback.jac` has 4 new modes (`fenced_prose`, `fenced_inline`, `fenced_str_ids`, `fenced_renamed`; 17 in all, 22 after the pre-submission audit), and every mode now checks the recovered records, both counters and the summary field. `fenced_renamed` (the Step 6b reply shape: fenced, answer under `label`) is recovered and then fails validation as `ill_typed` for every item, as it should. `src/batching_tests.jac` 25 passed, lowering and report suites 63 passed, bench tool tests 13 passed, 5 scenarios ok, golden byte-identical for 13 programs.
+- **Replay check before the run:** the recovery logic, run over 15 live replies kept in the run cache from 2026-12-02 (13 fenced, 1 under a `results` wrapper, and 1 bare list that byLLM had already converted), recovers all of them. The 9 from the main Step 6b sweep (28 items) all become valid rows. 2 from the sorted-data sweep use `sentiment` and still fall back, correctly.
+- **The live run** (approved by the user in the same message; `SPENDING.md`):
+  - **Scope:** batched cells only (K = 2, 4, 8, all) of the Step 6b main sweep, `results/sweep-live-step7/`. The 30 K = 1 rows and their run JSONs were copied from `results/sweep-live-step6/`: Steps 7/7b do not change the per-item path, and the sweep skips cells already in its CSV.
+  - **Two parts, one directory:** an 8-cell check at 5 items (`--sizes 5 --runs 1 --max-calls 15`, 14 calls + 1 calibration, 2 min 50 s including compile), then the other 112 cells (`--max-calls 707`, 706 calls + 1 calibration, 12 min 38 s).
+  - **Totals:** 722 calls, 0 errors, 0 fallbacks: exactly the planned count.
+- **Results:** REPORT §11. 720/720 replies in the declared shape, 0 `parse_error`, 1 recovered chunk, 0 items re-run, accuracy 1.0 in all 120 batched runs, calls per run exactly ⌈N/K⌉. review_sentiment at K = all went from 41.0 calls per run at 50 items to 1.
+- **Not done:** the sorted-data sweep. A same-day control with the Step 6 prompt, which would separate the prompt's effect from model drift, is out of scope.
+
+## Pre-submission audit (Step 7b)
+
+Before submission, four independent reviews re-checked the project, and the full offline suite was re-run:
+- every Step 5b number, recomputed from the raw run files;
+- every Step 6–7b number, and the PR description;
+- the code against its documentation;
+- the paper's Implementation Details section, the demo script and the figures.
+
+No headline result changed. What they found and what was done:
+
+- **Runtime fixes.** No recorded run took any of these paths: no live run logged `truncated` or set K ≤ 0, and no reply in the run cache holds a ``` inside an answer.
+  1. **A tool named like a runtime helper broke the batched build.** A tool `batch_merge` lowers to a wrapper `_batch_merge`, which the batched module also defines.
+     - `name_collision` now covers every name the batching runtime defines (`batch_runtime_names()`, read from the emitted runtime itself), plus each node's chunk launcher.
+     - Test: `src/batching_tests.jac`.
+  2. **`truncated` vs `parse_error`.** The old rule was: the raw reply starts with `{`/`[` and does not end with `}`/`]`.
+     - It logged a complete JSON reply followed by prose as `truncated`, and a cut-off fenced reply as `parse_error`.
+     - A reply is now `truncated` when its JSON, read from its first `{` or `[`, runs out of input before it closes.
+     - Only the logged reason changes: those items fell back either way.
+     - Scenario modes: `truncated_brace`, `truncated_fenced`, `json_then_prose`.
+  3. **`SIGIL_BATCH_K=0` or a negative value was ignored.** The IR's k applied, although the comment said "1 or less runs the per-item path".
+     - It now runs per-item, and the eval runner's call estimate agrees.
+     - `batch_fanout.jac` checks 0, −2 and +5, plus three values that are not whole numbers.
+  4. **A superscript digit crashed the run.** `"²".isdigit()` is true, but `int("²")` fails. The K parser, the identical-answer minimum, the budget cap and recovery now use `isdecimal()`.
+  5. **Recovery and triple backticks.** A ``` inside an answer ended the fence early, or was taken for a fence in an unfenced reply.
+     - Recovery now reads a reply that parses whole as it is; otherwise it tries each closing fence in turn.
+     - Scenario modes: `fenced_backticks`, `wrapper_backticks`.
+
+  The fallback scenario now has 22 modes, including 9 parse recoveries. Against the old runtime, it fails at `truncated_brace`, and `batch_fanout.jac` fails at K = 0.
+- **Bench tool fixes:**
+  - **`sweep.jac` scored a failed cell as accuracy 1.0.** A cell whose child process failed was recorded that way; no committed sweep has such a row, since every row is scored against gold.
+    - Such a cell is now not recorded, so the next run retries it, and the sweep exits 1.
+    - A sweep also refuses to resume a CSV of the other mode (dry or live).
+  - **`raw_replies_py.py` found no runs for `sweep-live-step7`.** Its run-cache workdirs name the temporary worktree the sweep ran in.
+    - Workdirs are now also matched by the trailing `results/<sweep>/runs` path.
+    - A fence after prose is read the way the runtime reads it.
+    - All four `raw_replies.md` files regenerate byte-identically.
+  - **`run_one.jac` lost the `SIGIL_BATCH` flag.** It wrote the key `batch` twice; the flag is now `batch_flag`.
+- **Regenerated:**
+  - `analysis.md` for `sweep-live`, `sweep-live-step6` and `sweep-live-runs`: this adds the "chunks recovered" column (all 0); no number changes.
+  - `results/dryrun/` and `results/dryrun-batch-k4/`: they gain the `batch_flag` key (and `results/dryrun/` the Step 7b `recovered_events` field), and the batched module hash changes. Calls, outputs and token estimates are identical.
+  - The batched-vs-unbatched diff, which now shows the new runtime.
+  - Not regenerated: `sweep-dry/` and `sweep-dry-runs/`. Re-run just before these fixes, they changed only in their latency column. The fixes do not touch the batched prompt: the K = 4 dry run's token estimates are identical. `extract_concurrency.txt` regenerates unchanged.
+- **Corrected text:**
+  - The Step 7b API-equivalent cost is ≈ $0.15 ($0.1546), not $0.16.
+  - REPORT §9 now lists the commands that produced each committed directory, and says how to re-run one: a complete directory resumes to nothing.
+  - Stale or wrong statements were corrected in REPORT §1, §4, §5, §10 and §11, in NOTES, in README and in `skill-compilation.md`. The PR lists them.
+- **Offline suite at the audit commit**, run under CI's env with a temporary `SIGIL_HOME`:
+  - CI line: 504 passed;
+  - AI compiler: 236 passed;
+  - the 7 AI scenarios and the 5 batching scenarios: all ok;
+  - mechanical annexes: 36 passed, plus the 2 known errors (Finding 2);
+  - bench tools: 13 passed;
+  - golden: 13/13 byte-identical;
+  - chat smoke: ok.
+
+  Two sweep probes also behaved as intended:
+  - with a child that always fails, no cell is recorded and the sweep exits 1;
+  - `--live` onto the dry `sweep-dry/` CSV is refused.
 
 ## Bench layout
 
@@ -373,4 +450,4 @@ See `README.md`. `fixtures/` holds the dev programs and their data, `golden/flag
 4. Which group is the parallelization group, and on which branch? They lower the same `PARALLEL` and are affected by Finding 1.
 5. Where is the course staff's frozen program set (needed in Step 5)? Still unknown: the live sweep covers the two development fixtures only.
 6. ~~Fix the descriptive-answer failure mode (Finding 8)?~~ Yes: (a) and (b) in Step 6. Fix 1 is confirmed live in 6b. Fix 2's cost was measured live; its catching of canned chunks is shown only by the mock scenarios, since no canned chunk occurred live. (c), program-supplied answer checks, is not planned: it needs a new IR field.
-7. Step 7 (a) and (b) for Finding 11 are implemented on `larscheck` (`055d0b2`, `643b758`); a live re-run is still needed to measure how much (a) reduces `no-result` fallbacks.
+7. ~~Step 7 for Finding 11?~~ Done: (a) and (b) in PR #13, the follow-up and live re-run in Step 7b (REPORT §11). A same-day control of the Step 6 prompt, to rule out model drift, is out of scope.
