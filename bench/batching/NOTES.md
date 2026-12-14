@@ -92,7 +92,7 @@ Run under a scrubbed environment so nothing can reach a model: API keys unset, `
    - **Effect:** mostly cost, worst for review_sentiment at large K. All 692 re-runs ran without error and 691 gave the gold answer; the other turned a correct batched answer (under `label`) into a wrong per-item one (Finding 8, live result).
    - **Also:** 9 chunks (28 items) failed to parse: 8 (24 items) were correct JSON wrapped in ```` ```json ```` fences, and 1 used the wrapper key `results`, which byLLM does not unwrap.
    - **Fixes (REPORT §10.7, Step 7 on `larscheck`):** (a) `BATCH_SEM_RULES` now explicitly requires the exact `'id'` and `'result'` keys and plain JSON with no markdown code fences; (b) `_batch_recover_rows` deterministically strips markdown fences and unwraps bare arrays or single-list wrappers (such as `results`) on `OutputConversionError` before falling back, passing recovered items through normal `_batch_validate`. (b) is covered by mock scenarios in `batch_fallback.jac`. (c), accepting an answer under another key, is not done.
-   - **Status: FIXED on the development fixtures (Step 7b live re-run, 2026-12-14).** All 720 batched replies used `{"id", "result"}` (Step 6b: 93 did not), no chunk failed, and nothing was re-run (Step 6b: 692). Parse recovery fired once (one fenced chunk). Caveat: the two runs are 12 days apart through the `haiku` alias, so model or CLI drift cannot be ruled out without a same-day control of the Step 6 prompt (REPORT §11.4).
+   - **Status: FIXED on the development fixtures (Step 7b live re-run, 2026-12-14).** All 720 batched replies used `{"id", "result"}` (Step 6b: 93 did not), no chunk failed, and nothing was re-run (Step 6b: 692). Parse recovery fired once (one fenced chunk). Caveat: the two runs are 12 days apart through the `haiku` alias, so model or CLI drift cannot be ruled out. Model drift is out of scope, so no same-day control was run (REPORT §11.4).
 
 ## Design decisions (approved plan, condensed)
 
@@ -377,7 +377,7 @@ Run under a scrubbed environment so nothing can reach a model: API keys unset, `
   - **Two parts, one directory:** an 8-cell check at 5 items (`--sizes 5 --runs 1 --max-calls 15`, 14 calls + 1 calibration, 2 min 50 s including compile), then the other 112 cells (`--max-calls 707`, 706 calls + 1 calibration, 12 min 38 s).
   - **Totals:** 722 calls, 0 errors, 0 fallbacks: exactly the planned count.
 - **Results:** REPORT §11. 720/720 replies in the declared shape, 0 `parse_error`, 1 recovered chunk, 0 items re-run, accuracy 1.0 in all 120 batched runs, calls per run exactly ⌈N/K⌉. review_sentiment at K = all went from 41.0 calls per run at 50 items to 1.
-- **Not done:** a same-day control with the Step 6 prompt (separates the prompt's effect from model drift; about 70 batched calls plus 478 re-runs at Step 6b's rate); the sorted-data sweep.
+- **Not done:** the sorted-data sweep. A same-day control with the Step 6 prompt, which would separate the prompt's effect from model drift, is out of scope.
 
 ## Bench layout
 
@@ -391,4 +391,4 @@ See `README.md`. `fixtures/` holds the dev programs and their data, `golden/flag
 4. Which group is the parallelization group, and on which branch? They lower the same `PARALLEL` and are affected by Finding 1.
 5. Where is the course staff's frozen program set (needed in Step 5)? Still unknown: the live sweep covers the two development fixtures only.
 6. ~~Fix the descriptive-answer failure mode (Finding 8)?~~ Yes: (a) and (b) in Step 6. Fix 1 is confirmed live in 6b. Fix 2's cost was measured live; its catching of canned chunks is shown only by the mock scenarios, since no canned chunk occurred live. (c), program-supplied answer checks, is not planned: it needs a new IR field.
-7. ~~Step 7 for Finding 11?~~ Done: (a) and (b) in PR #13, the follow-up and live re-run in Step 7b (REPORT §11). Open: a same-day control of the Step 6 prompt, to rule out model drift.
+7. ~~Step 7 for Finding 11?~~ Done: (a) and (b) in PR #13, the follow-up and live re-run in Step 7b (REPORT §11). A same-day control of the Step 6 prompt, to rule out model drift, is out of scope.

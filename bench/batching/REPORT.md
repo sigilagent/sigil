@@ -206,6 +206,18 @@ jac run --no-serve bench/batching/tools/sweep.jac -- --programs bench/batching/f
 # Step 6b: the live re-run (add --live --calibrate --max-calls N to each), then for each sweep directory
 python3 -I bench/batching/tools/live_analysis_py.py bench/batching/results/sweep-live-step6
 python3 -I bench/batching/tools/raw_replies_py.py bench/batching/results/sweep-live-step6   # needs the local run cache
+
+# Step 7b: the batched cells only. Seed the sweep with Step 6b's K = 1 rows and run JSONs, so the sweep skips K = 1,
+# then run it in two parts: an 8-cell check at 5 items, then the other 112 cells
+mkdir -p bench/batching/results/sweep-live-step7/runs
+awk -F, 'NR==1 || $3==1' bench/batching/results/sweep-live-step6/sweep.csv > bench/batching/results/sweep-live-step7/sweep.csv
+cp bench/batching/results/sweep-live-step6/runs/*_k1_*.json bench/batching/results/sweep-live-step7/runs/
+jac run --no-serve bench/batching/tools/sweep.jac -- --live --calibrate --sizes 5 --runs 1 --max-calls 15 --out bench/batching/results/sweep-live-step7
+jac run --no-serve bench/batching/tools/sweep.jac -- --live --calibrate --max-calls 707 --out bench/batching/results/sweep-live-step7
+jac run --no-serve bench/batching/tools/summarize.jac -- bench/batching/results/sweep-live-step7/sweep.csv
+python3 bench/batching/tools/plots_py.py bench/batching/results/sweep-live-step7/sweep.csv
+python3 -I bench/batching/tools/live_analysis_py.py bench/batching/results/sweep-live-step7
+python3 -I bench/batching/tools/raw_replies_py.py bench/batching/results/sweep-live-step7
 ```
 
 When the sweep runs from inside a Claude Code session, unset Claude Code's session variables first (`CLAUDECODE`, `CLAUDE_CODE_*`, `CLAUDE_PID`, `CLAUDE_EFFORT`), so that the `claude -p` subprocesses start as plain CLI calls on the logged-in account.
@@ -307,7 +319,7 @@ Run on 2026-12-02 on claude-cc/haiku, the same setup as Step 5b (5 runs per cell
 
 ### 10.7 What would fix the remaining cost (Step 7: (a) and (b) implemented; measured in §11)
 The remaining failures are known from the logs. They cost calls; accuracy lost one item, through a per-item re-run.
-- **(a) Name the field in the prompt** *(implemented in `batching.jac`, `BATCH_SEM_RULES`)*: explicitly instructs the model to put each item's answer in the exact `'result'` field alongside `'id'`, use no other keys, and return plain JSON without markdown fences. Targets the 93 no-`result` replies; awaits a live re-run to measure.
+- **(a) Name the field in the prompt** *(implemented in `batching.jac`, `BATCH_SEM_RULES`)*: explicitly instructs the model to put each item's answer in the exact `'result'` field alongside `'id'`, use no other keys, and return plain JSON without markdown fences. Targets the 93 no-`result` replies; measured in §11 (93 → 0).
 - **(b) Deterministic parse-error recovery** *(implemented in `batching.jac`, `_batch_recover_rows`)*: on `OutputConversionError`, strips ```` ```json ```` fences, parses valid JSON, and unwraps bare arrays, `schema_object_wrapper`, or a single-list wrapper key (such as `results`) before failing the chunk, passing recovered items through normal `_batch_validate`. Covers all 9 `parse_error` chunks (28 items) from Step 6b.
 - **(c) Accept the answer under another key** *(not done)*: a larger change, because a reply that converts (with `result` defaulted) no longer carries its raw text; it needs the batched slot to return the raw reply and the runtime to parse it. It would also have recovered Step 5b's `no_answer` items.
 - (b) is covered by offline mock scenarios (`batch_fallback.jac`: `fenced_json`, `wrapper_results`, `fenced_missing`, and since Step 7b `fenced_prose`, `fenced_inline`, `fenced_str_ids`, `fenced_renamed`). Both (a) and (b) were measured live in §11.
@@ -354,7 +366,7 @@ Run on 2026-12-14 on claude-cc/haiku, the same setup as Step 6b: both programs, 
 - **Tokens at 50 items**, overhead-adjusted prompt tokens against K = 1: +29% / +42% at K = 2, −17% / −13% at K = 4, −40% / −40% at K = 8, −64% / −67% at K = all (field_extract / review_sentiment). Completion tokens are still 2–10× K = 1's. At list prices (output 5× input, as in §5.2) only review_sentiment at K = all costs less than K = 1 (−9%); field_extract at K = all is +13%, and every smaller K costs more.
 
 ### 11.4 Caveats
-- **The prompt change is not the only difference.** Step 6b ran on 2026-12-02 and Step 7b on 2026-12-14, through the `haiku` alias and the installed `claude` CLI, either of which may have changed in between. Without a same-day run of the Step 6 prompt, the drop from 93 to 0 replies without `result` cannot be credited to (a) alone. A same-day control would settle it: the Step 6 prompt on review_sentiment at K = 8 and all (sizes 5/20/50, 5 runs), where Step 6b saw 21 of 55 and 12 of 15 such replies. That is 70 batched calls, plus the per-item re-runs the old prompt's failures trigger (478 at Step 6b's rate).
+- **The prompt change is not the only difference.** Step 6b ran on 2026-12-02 and Step 7b on 2026-12-14, through the `haiku` alias and the installed `claude` CLI, either of which may have changed in between, so the drop from 93 to 0 replies without `result` cannot be credited to (a) alone. Separating the two would take a same-day run of the Step 6 prompt. Model drift is out of scope for this project, so that control was not run.
 - **The K = 1 baseline is 12 days older** than the batched cells. Its outputs and tokens do not depend on the day, but its latency does, so the latency comparison above is across days.
 - **Only the original data was re-run.** The sorted-data sweep (`results/sweep-live-runs/`), which measures what the identical-answer check costs when identical answers are correct, was not repeated. With Finding 11 gone, §10.5 expects that check to cost close to 115 calls there.
 - **Two synthetic fixtures**, as before (§3, §8).
