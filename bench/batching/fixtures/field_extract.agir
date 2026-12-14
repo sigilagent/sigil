@@ -1,0 +1,56 @@
+---
+name: field_extract
+description: Use when a list of short customer records needs the customer's own email address pulled out of each one, saved in input order.
+---
+# Batching development fixture (positive case): a list-driven PARALLEL whose
+# worker extracts ONE field from ONE record per call. Many records also carry a
+# company address (support@, billing@, noreply@...), so an answer that bleeds
+# between items or picks the wrong address is caught by the gold check.
+# Inputs come through run(..., params={"records": [...]}); results go to outputs.json.
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+
+tools:
+  save_outputs:
+    sig: "(values) -> path"
+    surface: ACT·artifact
+    doc: "Write the per-item outputs, in input order, as a JSON list to outputs.json in the working directory. Return the path."
+    body: |
+      def save_outputs(values: list) -> str:
+          import json
+          path = "outputs.json"
+          with open(path, "w", encoding="utf-8") as f:
+              json.dump([str(v) for v in (values or [])], f, ensure_ascii=False, indent=1)
+          return path
+
+walker:
+  name: FieldExtract
+  carries:
+    records:      { type: list[str], role: input, doc: "Short customer records, one string per record." }
+    emails:       { type: list[str], produced_by: extract_emails, doc: "The customer's email address from each record, in input order." }
+    outputs_file: { type: str, produced_by: save_emails }
+
+nodes:
+  - id: extract_emails
+    type: PARALLEL
+    reads: [records]
+    writes: [emails]
+    concurrency: { isolation: shared_read }
+    doc: "From this one customer record, extract the customer's own email address. Ignore company addresses such as support, sales, billing or no-reply. Answer with the email address only, in lowercase."
+
+  - id: save_emails
+    type: ACT
+    op: save_outputs
+    tool: save_outputs
+    reads: [emails]
+    writes: [outputs_file]
+
+  - id: done
+    type: RETURN
+    reads: [outputs_file]
+
+edges:
+  - {from: extract_emails, to: save_emails, modality: mandatory}
+  - {from: save_emails,    to: done,        modality: mandatory}

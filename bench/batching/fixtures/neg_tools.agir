@@ -1,0 +1,68 @@
+---
+name: neg_tools
+description: Use when a list of glossary terms needs a one-sentence definition each, looked up in the team glossary, saved in input order.
+---
+# Batching development fixture (NEGATIVE case): a list-driven PARALLEL whose
+# worker has an autonomy tool. A tool-using worker runs a ReAct loop per item and
+# may have side effects, so its iterations cannot be proven independent and packed
+# into one request. Detection must reject it (has_tools).
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+
+tools:
+  lookup_glossary:
+    sig: "(term) -> str"
+    surface: SENSE
+    doc: "Return the team glossary entry for a term, or an empty string if there is none."
+    body: |
+      def lookup_glossary(term: str) -> str:
+          entries = {
+              "carry": "A named, typed slot that holds one value in a compiled program.",
+              "slot": "A typed hole a language model fills at run time.",
+              "walker": "The agent that moves through the program graph node by node.",
+          }
+          return entries.get((term or "").strip().lower(), "")
+  save_outputs:
+    sig: "(values) -> path"
+    surface: ACT·artifact
+    doc: "Write the per-item outputs, in input order, as a JSON list to outputs.json in the working directory. Return the path."
+    body: |
+      def save_outputs(values: list) -> str:
+          import json
+          path = "outputs.json"
+          with open(path, "w", encoding="utf-8") as f:
+              json.dump([str(v) for v in (values or [])], f, ensure_ascii=False, indent=1)
+          return path
+
+walker:
+  name: NegTools
+  carries:
+    terms:        { type: list[str], role: input, doc: "Glossary terms to define, one per entry." }
+    definitions:  { type: list[str], produced_by: define_terms, doc: "One definition per term, in input order." }
+    outputs_file: { type: str, produced_by: save_definitions }
+
+nodes:
+  - id: define_terms
+    type: PARALLEL
+    reads: [terms]
+    writes: [definitions]
+    concurrency: { isolation: shared_read }
+    autonomy: { tools: [lookup_glossary] }
+    doc: "Define this one glossary term in a single sentence. Look it up in the team glossary first and prefer that wording."
+
+  - id: save_definitions
+    type: ACT
+    op: save_outputs
+    tool: save_outputs
+    reads: [definitions]
+    writes: [outputs_file]
+
+  - id: done
+    type: RETURN
+    reads: [outputs_file]
+
+edges:
+  - {from: define_terms,     to: save_definitions, modality: mandatory}
+  - {from: save_definitions, to: done,             modality: mandatory}

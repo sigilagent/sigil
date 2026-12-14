@@ -1,0 +1,140 @@
+{
+ "live": false,
+ "model": "KeyedMock (dry)",
+ "sizes": [
+  5,
+  20,
+  50
+ ],
+ "runs": 1,
+ "expected_calls": 150,
+ "calibration_prompt_tokens_per_call": 0,
+ "runs_detail": [
+  {
+   "fixture": "review_sentiment",
+   "size": 5,
+   "run": 0,
+   "calls": 5,
+   "distinct_inputs_by_slot": {
+    "label_reviews_worker": 5
+   },
+   "prompt_tokens": 662,
+   "completion_tokens": 5,
+   "tokens_estimated": true,
+   "prompt_tokens_adjusted": null,
+   "latency_s": 2.561,
+   "accuracy": 1.0,
+   "worker_errors": 0,
+   "items_rerun": 0,
+   "fallback_rate": 0.0,
+   "fallback_calls": null,
+   "batched_calls": null,
+   "error": ""
+  },
+  {
+   "fixture": "review_sentiment",
+   "size": 20,
+   "run": 0,
+   "calls": 20,
+   "distinct_inputs_by_slot": {
+    "label_reviews_worker": 20
+   },
+   "prompt_tokens": 2580,
+   "completion_tokens": 20,
+   "tokens_estimated": true,
+   "prompt_tokens_adjusted": null,
+   "latency_s": 2.524,
+   "accuracy": 1.0,
+   "worker_errors": 0,
+   "items_rerun": 0,
+   "fallback_rate": 0.0,
+   "fallback_calls": null,
+   "batched_calls": null,
+   "error": ""
+  },
+  {
+   "fixture": "review_sentiment",
+   "size": 50,
+   "run": 0,
+   "calls": 50,
+   "distinct_inputs_by_slot": {
+    "label_reviews_worker": 50
+   },
+   "prompt_tokens": 6393,
+   "completion_tokens": 50,
+   "tokens_estimated": true,
+   "prompt_tokens_adjusted": null,
+   "latency_s": 2.635,
+   "accuracy": 1.0,
+   "worker_errors": 0,
+   "items_rerun": 0,
+   "fallback_rate": 0.0,
+   "fallback_calls": null,
+   "batched_calls": null,
+   "error": ""
+  },
+  {
+   "fixture": "field_extract",
+   "size": 5,
+   "run": 0,
+   "calls": 5,
+   "distinct_inputs_by_slot": {
+    "extract_emails_worker": 5
+   },
+   "prompt_tokens": 786,
+   "completion_tokens": 39,
+   "tokens_estimated": true,
+   "prompt_tokens_adjusted": null,
+   "latency_s": 2.557,
+   "accuracy": 1.0,
+   "worker_errors": 0,
+   "items_rerun": 0,
+   "fallback_rate": 0.0,
+   "fallback_calls": null,
+   "batched_calls": null,
+   "error": ""
+  },
+  {
+   "fixture": "field_extract",
+   "size": 20,
+   "run": 0,
+   "calls": 20,
+   "distinct_inputs_by_slot": {
+    "extract_emails_worker": 20
+   },
+   "prompt_tokens": 3107,
+   "completion_tokens": 154,
+   "tokens_estimated": true,
+   "prompt_tokens_adjusted": null,
+   "latency_s": 2.514,
+   "accuracy": 1.0,
+   "worker_errors": 0,
+   "items_rerun": 0,
+   "fallback_rate": 0.0,
+   "fallback_calls": null,
+   "batched_calls": null,
+   "error": ""
+  },
+  {
+   "fixture": "field_extract",
+   "size": 50,
+   "run": 0,
+   "calls": 50,
+   "distinct_inputs_by_slot": {
+    "extract_emails_worker": 50
+   },
+   "prompt_tokens": 7622,
+   "completion_tokens": 390,
+   "tokens_estimated": true,
+   "prompt_tokens_adjusted": null,
+   "latency_s": 2.622,
+   "accuracy": 1.0,
+   "worker_errors": 0,
+   "items_rerun": 0,
+   "fallback_rate": 0.0,
+   "fallback_calls": null,
+   "batched_calls": null,
+   "error": ""
+  }
+ ]
+}

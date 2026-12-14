@@ -125,11 +125,11 @@ jobs:
         run: printf '/exit\n' | jac run --no-serve src/main.jac -- chat
 
       # The agent lives in the src/ package. `src/*.test.jac` picks up every annex
-      # test (present and future) automatically; report_fix_tests.jac and
-      # lowering_fix_tests.jac are standalone regression suites (non-annex names),
-      # so they are named explicitly.
+      # test (present and future) automatically; report_fix_tests.jac,
+      # lowering_fix_tests.jac and batching_tests.jac are standalone regression
+      # suites (non-annex names), so they are named explicitly.
       - name: Run test suite
-        run: jac test src/*.test.jac src/report_fix_tests.jac src/lowering_fix_tests.jac
+        run: jac test src/*.test.jac src/report_fix_tests.jac src/lowering_fix_tests.jac src/batching_tests.jac
       # SEPARATE process on purpose: loading these annexes in the same jac test
       # invocation as another src module resets the by-llm slot's __globals__
       # (py3.14 lazy-annotation eval then dies with NameError on the slot's own
@@ -149,6 +149,17 @@ jobs:
           jac run --no-serve src/compiler/ai/scenarios/lift_direct.jac
           jac run --no-serve src/compiler/ai/scenarios/runtime_budget.jac
           jac run --no-serve src/compiler/ai/scenarios/raise2_canonicalize.jac
+      # A lowered PARALLEL run end to end: every sibling must receive its own item
+      # (the fan-out once late-bound its comprehension variables in `flow`); and an
+      # IR carrying the batching analysis's `batch:` fields must gate exactly as
+      # before (AIS 12.2). Own processes: both load modules with by-llm slots.
+      - name: Run mechanical-lowering scenarios
+        run: |
+          jac run --no-serve src/compiler/mechanical/scenarios/fanout_binding.jac
+          jac run --no-serve src/compiler/mechanical/scenarios/batch_field_gate.jac
+          jac run --no-serve src/compiler/mechanical/scenarios/batch_slot.jac
+          jac run --no-serve src/compiler/mechanical/scenarios/batch_fanout.jac
+          jac run --no-serve src/compiler/mechanical/scenarios/batch_fallback.jac
 
   # What a user actually gets: install.sh, then the `sigil` launcher on PATH. The
   # job above drives src/main.jac directly, so it never touches the installer,

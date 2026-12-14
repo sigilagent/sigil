@@ -1,0 +1,24 @@
+{
+  "hashes": {
+    "bench/batching/fixtures/field_extract.agir": "482383a62de57e50d987cb70936c1b47b71f6ce1459892a1633f4e730de87cae",
+    "bench/batching/fixtures/neg_fixed_branch.agir": "53e0b8c8536fb7d230555082b9fb06723710db4f2ad3290057cdd6bf5da0e9e6",
+    "bench/batching/fixtures/neg_tools.agir": "22d9d22e4716190f014e1ffee908382450da4eddf3957482d864ac542a086451",
+    "bench/batching/fixtures/review_sentiment.agir": "b5fc930d96a6ab8ae3d877ac9703f3c466569637f0eafbf2e1a793664dd50fd1",
+    "docs/reference/agir-cookbook/bug_report.agir": "df087bc1d89075a25acbe82f19a3024a51bb2f02d65dc88dce6ebd2e3cd022a0",
+    "docs/reference/agir-cookbook/confirm_delete.agir": "45ffe2702aa7c4b600048e8141745b9db2134ff839d77a92bf027ab06c2bdd07",
+    "docs/reference/agir-cookbook/contact_to_csv.agir": "d5157432a628c32d50d435e4b1e6a55ead5f797931d4bb7610fb50e4eda3e840",
+    "docs/reference/agir-cookbook/doc_tldr.agir": "989a957326f53ab6d6114eebef97d8addacf998f4b2612c07f65772d16dab766",
+    "docs/reference/agir-cookbook/grep_summary.agir": "9a62b47835fae7fedd305ca0b4a16b0003b5ae861a0ae80d994e5c2dec4bfd2a",
+    "docs/reference/agir-cookbook/md_to_text.agir": "f3813520c5600899676fe8014a17cf0b084742519625a409a9cf7ae0b3ec9222",
+    "docs/reference/agir-cookbook/word_frequency.agir": "765b00a16adfa6d16e66ce4b58861a1fcc8467e4c3bc4f93a0b7cf322b3b830e",
+    "examples/csv-clean/csv-clean.agir": "1f99667ae8da8cc9dc0b4f06e390e7ccf307289e519c00f607e26ce1d3a822f7",
+    "examples/writing-plans/writing-plans.agir": "1aa2ac2ea888a626a587a5e3efb00fc884642b070376761e29dd72083e6b5ffc"
+  },
+  "note": "sha256 of transpile_ir(<file>, <stem>) with SIGIL_BATCH*/SIGIL_SLOT_BUDGET unset; recorded from chris",
+  "recorded_at_commit": "0a5a173",
+  "toolchain": {
+    "jac": "jac 0.40.2  (Linux x86_64)",
+    "python": "3.14.6",
+    "pyyaml": "6.0.4"
+  }
+}

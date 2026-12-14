@@ -1,0 +1,38 @@
+---
+name: neg_fixed_branch
+description: Use when a launch plan needs three fixed perspectives (risks, benefits, open questions) gathered side by side and merged into one note.
+---
+# Batching development fixture (NEGATIVE case): a fixed-branch PARALLEL. The
+# fan-out source is the literal concurrency.spawn list (AIS spec 4.4.4, source 2),
+# not a list-typed carry, so the branches are different sub-tasks rather than
+# iterations of one loop. Detection must reject it (not_list_source).
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+
+walker:
+  name: NegFixedBranch
+  carries:
+    task:  { type: str, role: input, doc: "The launch being planned." }
+    notes: { type: str, produced_by: gather_views, doc: "The three perspectives, joined into one note." }
+
+nodes:
+  - id: gather_views
+    type: PARALLEL
+    reads: [task]
+    writes: [notes]
+    concurrency:
+      isolation: shared_read
+      spawn:
+        - "List three risks of shipping a product launch on a Friday afternoon."
+        - "List three benefits of shipping a product launch on a Friday afternoon."
+        - "List three questions the team should answer before a Friday-afternoon launch."
+    doc: "Answer this one planning prompt in three short bullet points."
+
+  - id: done
+    type: RETURN
+    reads: [notes]
+
+edges:
+  - {from: gather_views, to: done, modality: mandatory}

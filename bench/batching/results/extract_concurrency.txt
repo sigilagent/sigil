@@ -1,0 +1,295 @@
+## bug_report  [cookbook]  docs/reference/agir-cookbook/bug_report.agir
+extract_concurrency: {
+  "batch": [],
+  "dlp": [],
+  "issues": [],
+  "opportunities": [],
+  "stages": [
+    [
+      "extract_fields"
+    ],
+    [
+      "render"
+    ],
+    [
+      "save"
+    ]
+  ]
+}
+PARALLEL nodes: []
+
+## confirm_delete  [cookbook]  docs/reference/agir-cookbook/confirm_delete.agir
+extract_concurrency: {
+  "batch": [],
+  "dlp": [],
+  "issues": [],
+  "opportunities": [],
+  "stages": [
+    [
+      "extract_pattern"
+    ],
+    [
+      "list_files"
+    ],
+    [
+      "delete_matched"
+    ]
+  ]
+}
+PARALLEL nodes: []
+
+## contact_to_csv  [cookbook]  docs/reference/agir-cookbook/contact_to_csv.agir
+extract_concurrency: {
+  "batch": [],
+  "dlp": [],
+  "issues": [],
+  "opportunities": [
+    "G6_PAR: nodes [build_row, extract_path] are sequential in the CFG but share no data dependency \u2014 parallelizable stage (flow/wait); (concurrency declared none)"
+  ],
+  "stages": [
+    [
+      "extract_contact"
+    ],
+    [
+      "build_row",
+      "extract_path"
+    ],
+    [
+      "append_row"
+    ]
+  ]
+}
+PARALLEL nodes: []
+
+## doc_tldr  [cookbook]  docs/reference/agir-cookbook/doc_tldr.agir
+extract_concurrency: {
+  "batch": [],
+  "dlp": [],
+  "issues": [],
+  "opportunities": [],
+  "stages": [
+    [
+      "read_doc"
+    ],
+    [
+      "make_tldr"
+    ],
+    [
+      "write_out"
+    ]
+  ]
+}
+PARALLEL nodes: []
+
+## grep_summary  [cookbook]  docs/reference/agir-cookbook/grep_summary.agir
+extract_concurrency: {
+  "batch": [],
+  "dlp": [],
+  "issues": [],
+  "opportunities": [
+    "G6_PAR: nodes [extract_path, extract_pattern] are sequential in the CFG but share no data dependency \u2014 parallelizable stage (flow/wait); (concurrency declared none)"
+  ],
+  "stages": [
+    [
+      "extract_path",
+      "extract_pattern"
+    ],
+    [
+      "search_matches"
+    ],
+    [
+      "summarize"
+    ],
+    [
+      "save_summary"
+    ]
+  ]
+}
+PARALLEL nodes: []
+
+## md_to_text  [cookbook]  docs/reference/agir-cookbook/md_to_text.agir
+extract_concurrency: {
+  "batch": [],
+  "dlp": [],
+  "issues": [],
+  "opportunities": [],
+  "stages": [
+    [
+      "read_md"
+    ],
+    [
+      "convert"
+    ],
+    [
+      "write_out"
+    ]
+  ]
+}
+PARALLEL nodes: []
+
+## word_frequency  [cookbook]  docs/reference/agir-cookbook/word_frequency.agir
+extract_concurrency: {
+  "batch": [],
+  "dlp": [],
+  "issues": [],
+  "opportunities": [],
+  "stages": [
+    [
+      "read_input"
+    ],
+    [
+      "compute"
+    ],
+    [
+      "write_output"
+    ]
+  ]
+}
+PARALLEL nodes: []
+
+## csv-clean  [example]  examples/csv-clean/csv-clean.agir
+extract_concurrency: {
+  "batch": [
+    "G6_PAR-BATCH: PARALLEL 'spawn_verifications' is not batchable: not_list_source: the fan-out source is the task text (a degenerate fan-out of one), not a list-typed read carry"
+  ],
+  "dlp": [
+    "G6_PAR-DLP: carry 'proposed_headers' (list) feeds tool-backed code node 'apply_header_rename' \u2014 item-parallel map candidate (language-level parallelism, no harness support needed)",
+    "G6_PAR-DLP: carry 'proposed_headers' (list) feeds tool-backed code node 'write_cleaned_csv' \u2014 item-parallel map candidate (language-level parallelism, no harness support needed)",
+    "G6_PAR-DLP: carry 'proposed_headers' (list) feeds tool-backed code node 'verify_headers_match_proposed_order' \u2014 item-parallel map candidate (language-level parallelism, no harness support needed)",
+    "G6_PAR-DLP: carry 'written_headers' (list) feeds tool-backed code node 'check_parses_with_header' \u2014 item-parallel map candidate (language-level parallelism, no harness support needed)",
+    "G6_PAR-DLP: carry 'written_headers' (list) feeds tool-backed code node 'verify_header_regex' \u2014 item-parallel map candidate (language-level parallelism, no harness support needed)",
+    "G6_PAR-DLP: carry 'written_headers' (list) feeds tool-backed code node 'verify_header_uniqueness' \u2014 item-parallel map candidate (language-level parallelism, no harness support needed)",
+    "G6_PAR-DLP: carry 'written_headers' (list) feeds tool-backed code node 'verify_headers_match_proposed_order' \u2014 item-parallel map candidate (language-level parallelism, no harness support needed)"
+  ],
+  "issues": [],
+  "opportunities": [],
+  "stages": [
+    [
+      "read_input_csv"
+    ],
+    [
+      "decide_column_meanings"
+    ],
+    [
+      "apply_header_rename"
+    ],
+    [
+      "drop_empty_rows"
+    ],
+    [
+      "write_cleaned_csv"
+    ],
+    [
+      "re_read_output_csv"
+    ],
+    [
+      "check_parses_with_header"
+    ],
+    [
+      "verify_header_regex"
+    ],
+    [
+      "verify_header_uniqueness"
+    ],
+    [
+      "verify_column_count_equal"
+    ],
+    [
+      "verify_row_count_equals_input_minus_empty"
+    ],
+    [
+      "verify_headers_match_proposed_order"
+    ],
+    [
+      "fix_output"
+    ]
+  ]
+}
+PARALLEL nodes: [{"id": "spawn_verifications", "reads": [], "writes": [], "spawn_list": false, "has_autonomy_tools": false}]
+
+## writing-plans  [example]  examples/writing-plans/writing-plans.agir
+extract_concurrency: {
+  "batch": [],
+  "dlp": [],
+  "issues": [],
+  "opportunities": [
+    "G6_PAR: nodes [verify, save] are sequential in the CFG but share no data dependency \u2014 parallelizable stage (flow/wait); (concurrency declared none)"
+  ],
+  "stages": [
+    [
+      "draft_header"
+    ],
+    [
+      "write_tasks"
+    ],
+    [
+      "assemble"
+    ],
+    [
+      "verify",
+      "save"
+    ]
+  ]
+}
+PARALLEL nodes: []
+
+## field_extract  [fixture]  bench/batching/fixtures/field_extract.agir
+extract_concurrency: {
+  "batch": [
+    "G6_PAR-BATCH: PARALLEL 'extract_emails' is batchable: fans out over 'records' (list of str); per-item worker extract_emails_worker(task: str) -> str; batched slot extract_emails_batch_worker(items: list[ExtractEmailsBatchItem]) -> list[ExtractEmailsBatchResult]; join=list, k=4 (analysis)"
+  ],
+  "dlp": [],
+  "issues": [],
+  "opportunities": [],
+  "stages": [
+    [
+      "save_emails"
+    ]
+  ]
+}
+PARALLEL nodes: [{"id": "extract_emails", "reads": ["records"], "writes": ["emails"], "spawn_list": false, "has_autonomy_tools": false}]
+
+## neg_fixed_branch  [fixture]  bench/batching/fixtures/neg_fixed_branch.agir
+extract_concurrency: {
+  "batch": [
+    "G6_PAR-BATCH: PARALLEL 'gather_views' is not batchable: not_list_source: the fan-out source is the literal concurrency.spawn list (fixed branches, each a different sub-task), not a list-typed read carry"
+  ],
+  "dlp": [],
+  "issues": [],
+  "opportunities": [],
+  "stages": []
+}
+PARALLEL nodes: [{"id": "gather_views", "reads": ["task"], "writes": ["notes"], "spawn_list": true, "has_autonomy_tools": false}]
+
+## neg_tools  [fixture]  bench/batching/fixtures/neg_tools.agir
+extract_concurrency: {
+  "batch": [
+    "G6_PAR-BATCH: PARALLEL 'define_terms' is not batchable: has_tools: the worker runs a tool loop (lookup_glossary), so its iterations may have side effects and are not proven independent"
+  ],
+  "dlp": [],
+  "issues": [],
+  "opportunities": [],
+  "stages": [
+    [
+      "save_definitions"
+    ]
+  ]
+}
+PARALLEL nodes: [{"id": "define_terms", "reads": ["terms"], "writes": ["definitions"], "spawn_list": false, "has_autonomy_tools": true}]
+
+## review_sentiment  [fixture]  bench/batching/fixtures/review_sentiment.agir
+extract_concurrency: {
+  "batch": [
+    "G6_PAR-BATCH: PARALLEL 'label_reviews' is batchable: fans out over 'reviews' (list of str); per-item worker label_reviews_worker(task: str) -> str; batched slot label_reviews_batch_worker(items: list[LabelReviewsBatchItem]) -> list[LabelReviewsBatchResult]; join=list, k=4 (analysis)"
+  ],
+  "dlp": [],
+  "issues": [],
+  "opportunities": [],
+  "stages": [
+    [
+      "save_labels"
+    ]
+  ]
+}
+PARALLEL nodes: [{"id": "label_reviews", "reads": ["reviews"], "writes": ["labels"], "spawn_list": false, "has_autonomy_tools": false}]
+

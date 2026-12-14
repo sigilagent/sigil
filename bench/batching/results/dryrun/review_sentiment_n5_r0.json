@@ -1,0 +1,100 @@
+{
+ "fixture": "review_sentiment",
+ "size": 5,
+ "run": 0,
+ "mode": "dry",
+ "model": "KeyedMock (dry)",
+ "batch_flag": "",
+ "k": "",
+ "lowered_sha12": "b5fc930d96a6",
+ "cpu_count": 12,
+ "calls": {
+  "total": 5,
+  "by_slot": {
+   "label_reviews_worker": 5
+  },
+  "distinct_args_by_slot": {
+   "label_reviews_worker": 5
+  },
+  "arg_log": [
+   {
+    "slot": "label_reviews_worker",
+    "thread": 138013782832832,
+    "args": {
+     "task": "'[r01] Arrived two days early and the blender crushes ice like nothing. Best kit"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 138013757654720,
+    "args": {
+     "task": "'[r04] Oh great, another charger that stops working after a week. Exactly what I"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 138013766047424,
+    "args": {
+     "task": "\"[r03] It's a phone case. It fits the phone and comes in the color shown.\""
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 138013774440128,
+    "args": {
+     "task": "'[r02] The zipper broke the first time I used the bag. Returned it.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 138013539563200,
+    "args": {
+     "task": "\"[r05] Comfortable enough to wear all day at the warehouse, and my feet don't ac"
+    }
+   }
+  ]
+ },
+ "tokens": {
+  "estimated": true,
+  "prompt": 662,
+  "completion": 5
+ },
+ "latency_s": 2.561,
+ "accuracy": 1.0,
+ "worker_errors": 0,
+ "correct": [
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "outputs": [
+  "positive",
+  "negative",
+  "neutral",
+  "negative",
+  "positive"
+ ],
+ "gold": [
+  "positive",
+  "negative",
+  "neutral",
+  "negative",
+  "positive"
+ ],
+ "nodes": [
+  "label_reviews",
+  "save_labels",
+  "done"
+ ],
+ "batch": {
+  "stats": {},
+  "fallback_events": [],
+  "recovered_events": [],
+  "items_rerun": 0,
+  "fallback_rate": 0.0
+ },
+ "report": "ReviewSentiment | outputs_file=outputs.json | labels=['positive', 'negative', 'neutral', 'negative', 'positive']",
+ "error": ""
+}

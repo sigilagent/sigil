@@ -1,0 +1,300 @@
+{
+ "fixture": "review_sentiment",
+ "size": 50,
+ "run": 0,
+ "mode": "dry",
+ "model": "KeyedMock (dry)",
+ "batch_flag": "1",
+ "k": "4",
+ "lowered_sha12": "a60e25770478",
+ "cpu_count": 12,
+ "calls": {
+  "total": 13,
+  "by_slot": {
+   "label_reviews_batch_worker": 13
+  },
+  "distinct_args_by_slot": {
+   "label_reviews_batch_worker": 13
+  },
+  "arg_log": [
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 127874967271104,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=0, item='[r01] Arrived two days early and the blender "
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 127874950485696,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=8, item='[r09] Does what it says. Nothing more, nothin"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 127874195519168,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=40, item='[r41] Wrong size sent, and return shipping c"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 127874732390080,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=12, item='[r13] Half the screws were missing and the i"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 127874958878400,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=4, item=\"[r05] Comfortable enough to wear all day at t"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 127874723997376,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=16, item='[r17] Worth every penny. The knife is still "
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 127874715604672,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=20, item=\"[r21] Stopped charging after the update and "
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 127874690426560,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=32, item=\"[r33] The manual is available as a PDF on th"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 127874707211968,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=24, item='[r25] Fast shipping, nice packaging, and the"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 127874682033856,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=36, item='[r37] The travel mug keeps coffee hot for ho"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 127874187126464,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=44, item='[r45] Sturdy, quiet and easy to clean. Exact"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 127874178733760,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=48, item='[r49] Same model number as the one sold in s"
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 127874698819264,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=28, item='[r29] I use it twice a week for meal prep.')"
+    }
+   }
+  ]
+ },
+ "tokens": {
+  "estimated": true,
+  "prompt": 7620,
+  "completion": 626
+ },
+ "latency_s": 2.481,
+ "accuracy": 1.0,
+ "worker_errors": 0,
+ "correct": [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "outputs": [
+  "positive",
+  "negative",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "negative",
+  "neutral",
+  "positive",
+  "negative",
+  "neutral",
+  "positive",
+  "negative",
+  "neutral",
+  "positive",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative"
+ ],
+ "gold": [
+  "positive",
+  "negative",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "negative",
+  "neutral",
+  "positive",
+  "negative",
+  "neutral",
+  "positive",
+  "negative",
+  "neutral",
+  "positive",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative"
+ ],
+ "nodes": [
+  "label_reviews",
+  "save_labels",
+  "done"
+ ],
+ "batch": {
+  "stats": {
+   "batched_calls": 13,
+   "batched_items": 50,
+   "fallback_calls": 0,
+   "items_rerun": 0,
+   "fallback_failed": 0,
+   "recovered_chunks": 0,
+   "recovered_items": 0,
+   "by_reason": {}
+  },
+  "fallback_events": [],
+  "recovered_events": [],
+  "items_rerun": 0,
+  "fallback_rate": 0.0
+ },
+ "report": "ReviewSentiment | outputs_file=outputs.json | labels=['positive', 'negative', 'neutral', 'negative', 'positive', 'neutral', 'negative', 'positive', 'neutral', 'negative', 'positive', 'neutral', 'negative', 'positive', 'neutral', 'negative', 'positive', 'neutral', 'negative', 'positive', 'negative', 'positive', 'neutral', 'negative', 'positive', 'neutr",
+ "error": ""
+}

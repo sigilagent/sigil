@@ -1,0 +1,15 @@
+{
+ "mode": "calibrate",
+ "model": "claude-cc/haiku",
+ "latency_s": 2.582,
+ "obs": {
+  "calls": 1,
+  "errors": 0,
+  "prompt_tokens": 679,
+  "completion_tokens": 4,
+  "cache_read_tokens": 677,
+  "cache_creation_tokens": 0,
+  "duration_ms": 2580.1
+ },
+ "error": ""
+}

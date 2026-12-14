@@ -1,0 +1,250 @@
+{
+ "fixture": "field_extract",
+ "size": 20,
+ "run": 0,
+ "mode": "dry",
+ "model": "KeyedMock (dry)",
+ "batch_flag": "",
+ "k": "",
+ "lowered_sha12": "482383a62de5",
+ "cpu_count": 12,
+ "calls": {
+  "total": 20,
+  "by_slot": {
+   "extract_emails_worker": 20
+  },
+  "distinct_args_by_slot": {
+   "extract_emails_worker": 20
+  },
+  "arg_log": [
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135871147796160,
+    "args": {
+     "task": "'[c05] From: lena.k@posteo.de. Subject: damaged item. Hi, my order arrived broke"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135871114225344,
+    "args": {
+     "task": "'[c09] Subscription renewed for kim.minji@naver.com. Receipt sent from receipts@"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135871131010752,
+    "args": {
+     "task": "'[c07] Warranty claim filed by Aisha Bello. Reply to aisha.bello@outlook.com wit"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135870610925248,
+    "args": {
+     "task": "'[c12] The customer, Hiro Tanaka, can be reached at hiro.tanaka@docomo.ne.jp aft"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135870577354432,
+    "args": {
+     "task": "'[c16] Survey reply from jonas.weber@web.de; automated copy sent to noreply@surv"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135871105832640,
+    "args": {
+     "task": "'[c10] Chat transcript: customer gave rafael.souza@uol.com.br as the best way to"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135871384778432,
+    "args": {
+     "task": "'[c01] Order #4471 for Dana Whitfield shipped Tuesday. Customer contact: dana.wh"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135871122618048,
+    "args": {
+     "task": "'[c08] Callback requested. Name: Sven Lund. Email: SVEN.LUND@telia.se. Assigned "
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135871367993024,
+    "args": {
+     "task": "'[c03] Ticket 2209: refund request from priya.raman@fastmail.com; cc billing@sho"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135870594139840,
+    "args": {
+     "task": "'[c14] Delivery failed for order #8812. Contact recipient Ahmed Saleh at ahmed.s"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135870585747136,
+    "args": {
+     "task": "'[c15] Account locked after three attempts. Owner: Clara.Moreau@orange.fr.'"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135871131010752,
+    "args": {
+     "task": "'[c19] Gift card purchased by Chen Wei for a friend; buyer email chen.wei@qq.com"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135871139403456,
+    "args": {
+     "task": "\"[c06] Please send the invoice for Tomas Novak's order to the customer at tnovak"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135870602532544,
+    "args": {
+     "task": "\"[c13] Feedback form: 'Great service!' submitted by ewa.nowak@wp.pl.\""
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135870619317952,
+    "args": {
+     "task": "'[c11] Return label created for Grace Okafor (grace.okafor@yahoo.co.uk). Questio"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135871156188864,
+    "args": {
+     "task": "'[c04] New account: Olu Adebayo, Lagos. Primary email Olu.Adebayo@Gmail.com, pho"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135871376385728,
+    "args": {
+     "task": "'[c02] Marcus Ito (marcus.ito88@mailbox.org) asked to change the delivery addres"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135871147796160,
+    "args": {
+     "task": "'[c17] Bulk order inquiry from Fatima Zahra, fatima.zahra@menara.ma, 40 units.'"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135871114225344,
+    "args": {
+     "task": "\"[c18] Password reset requested for liam.oconnor@eircom.net. If this wasn't you,"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 135870610925248,
+    "args": {
+     "task": "'[c20] Complaint escalated: customer sofia.rossi@libero.it reports a late delive"
+    }
+   }
+  ]
+ },
+ "tokens": {
+  "estimated": true,
+  "prompt": 3107,
+  "completion": 154
+ },
+ "latency_s": 2.514,
+ "accuracy": 1.0,
+ "worker_errors": 0,
+ "correct": [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "outputs": [
+  "dana.whitfield@northwind.io",
+  "marcus.ito88@mailbox.org",
+  "priya.raman@fastmail.com",
+  "olu.adebayo@gmail.com",
+  "lena.k@posteo.de",
+  "tnovak@seznam.cz",
+  "aisha.bello@outlook.com",
+  "sven.lund@telia.se",
+  "kim.minji@naver.com",
+  "rafael.souza@uol.com.br",
+  "grace.okafor@yahoo.co.uk",
+  "hiro.tanaka@docomo.ne.jp",
+  "ewa.nowak@wp.pl",
+  "ahmed.saleh@hotmail.com",
+  "clara.moreau@orange.fr",
+  "jonas.weber@web.de",
+  "fatima.zahra@menara.ma",
+  "liam.oconnor@eircom.net",
+  "chen.wei@qq.com",
+  "sofia.rossi@libero.it"
+ ],
+ "gold": [
+  "dana.whitfield@northwind.io",
+  "marcus.ito88@mailbox.org",
+  "priya.raman@fastmail.com",
+  "olu.adebayo@gmail.com",
+  "lena.k@posteo.de",
+  "tnovak@seznam.cz",
+  "aisha.bello@outlook.com",
+  "sven.lund@telia.se",
+  "kim.minji@naver.com",
+  "rafael.souza@uol.com.br",
+  "grace.okafor@yahoo.co.uk",
+  "hiro.tanaka@docomo.ne.jp",
+  "ewa.nowak@wp.pl",
+  "ahmed.saleh@hotmail.com",
+  "clara.moreau@orange.fr",
+  "jonas.weber@web.de",
+  "fatima.zahra@menara.ma",
+  "liam.oconnor@eircom.net",
+  "chen.wei@qq.com",
+  "sofia.rossi@libero.it"
+ ],
+ "nodes": [
+  "extract_emails",
+  "save_emails",
+  "done"
+ ],
+ "batch": {
+  "stats": {},
+  "fallback_events": [],
+  "recovered_events": [],
+  "items_rerun": 0,
+  "fallback_rate": 0.0
+ },
+ "report": "FieldExtract | outputs_file=outputs.json | emails=['dana.whitfield@northwind.io', 'marcus.ito88@mailbox.org', 'priya.raman@fastmail.com', 'olu.adebayo@gmail.com', 'lena.k@posteo.de', 'tnovak@seznam.cz', 'aisha.bello@outlook.com', 'sven.lund@telia.se', 'kim.minji@naver.com', 'rafael.souza@uol.com.br', 'grace.okafor@yahoo.co.uk', 'hiro.tanaka@docomo.",
+ "error": ""
+}

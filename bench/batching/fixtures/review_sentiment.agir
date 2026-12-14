@@ -1,0 +1,55 @@
+---
+name: review_sentiment
+description: Use when a list of customer reviews needs one sentiment label each (positive, negative or neutral), saved in input order.
+---
+# Batching development fixture (positive case): a list-driven PARALLEL whose
+# worker labels ONE review per call. N reviews cost N worker calls unbatched.
+# Inputs come through run(..., params={"reviews": [...]}); the labels are saved to
+# outputs.json in the working directory so the eval runner can score them.
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+
+tools:
+  save_outputs:
+    sig: "(values) -> path"
+    surface: ACT·artifact
+    doc: "Write the per-item outputs, in input order, as a JSON list to outputs.json in the working directory. Return the path."
+    body: |
+      def save_outputs(values: list) -> str:
+          import json
+          path = "outputs.json"
+          with open(path, "w", encoding="utf-8") as f:
+              json.dump([str(v) for v in (values or [])], f, ensure_ascii=False, indent=1)
+          return path
+
+walker:
+  name: ReviewSentiment
+  carries:
+    reviews:      { type: list[str], role: input, doc: "The customer reviews to label, one string per review." }
+    labels:       { type: list[str], produced_by: label_reviews, doc: "One sentiment label per review, in input order." }
+    outputs_file: { type: str, produced_by: save_labels }
+
+nodes:
+  - id: label_reviews
+    type: PARALLEL
+    reads: [reviews]
+    writes: [labels]
+    concurrency: { isolation: shared_read }
+    doc: "Classify the sentiment of this one customer review. Answer with exactly one word: positive, negative or neutral."
+
+  - id: save_labels
+    type: ACT
+    op: save_outputs
+    tool: save_outputs
+    reads: [labels]
+    writes: [outputs_file]
+
+  - id: done
+    type: RETURN
+    reads: [outputs_file]
+
+edges:
+  - {from: label_reviews, to: save_labels, modality: mandatory}
+  - {from: save_labels,   to: done,        modality: mandatory}

@@ -452,7 +452,7 @@ def gate_concurrency(ir_text: str) -> dict[str, any] {
         ir = _load_ir(ir_text);
         return extract_concurrency(ir);
     } except Exception {
-        return {"stages": [], "opportunities": [], "issues": [], "dlp": []};
+        return {"stages": [], "opportunities": [], "issues": [], "dlp": [], "batch": []};
     }
 }
 

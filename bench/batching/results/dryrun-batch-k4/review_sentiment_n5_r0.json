@@ -1,0 +1,88 @@
+{
+ "fixture": "review_sentiment",
+ "size": 5,
+ "run": 0,
+ "mode": "dry",
+ "model": "KeyedMock (dry)",
+ "batch_flag": "1",
+ "k": "4",
+ "lowered_sha12": "a60e25770478",
+ "cpu_count": 12,
+ "calls": {
+  "total": 2,
+  "by_slot": {
+   "label_reviews_batch_worker": 2
+  },
+  "distinct_args_by_slot": {
+   "label_reviews_batch_worker": 2
+  },
+  "arg_log": [
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 126742616340160,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=0, item='[r01] Arrived two days early and the blender "
+    }
+   },
+   {
+    "slot": "label_reviews_batch_worker",
+    "thread": 126742607947456,
+    "args": {
+     "items": "[LabelReviewsBatchItem(id=4, item=\"[r05] Comfortable enough to wear all day at t"
+    }
+   }
+  ]
+ },
+ "tokens": {
+  "estimated": true,
+  "prompt": 1132,
+  "completion": 64
+ },
+ "latency_s": 2.633,
+ "accuracy": 1.0,
+ "worker_errors": 0,
+ "correct": [
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "outputs": [
+  "positive",
+  "negative",
+  "neutral",
+  "negative",
+  "positive"
+ ],
+ "gold": [
+  "positive",
+  "negative",
+  "neutral",
+  "negative",
+  "positive"
+ ],
+ "nodes": [
+  "label_reviews",
+  "save_labels",
+  "done"
+ ],
+ "batch": {
+  "stats": {
+   "batched_calls": 2,
+   "batched_items": 5,
+   "fallback_calls": 0,
+   "items_rerun": 0,
+   "fallback_failed": 0,
+   "recovered_chunks": 0,
+   "recovered_items": 0,
+   "by_reason": {}
+  },
+  "fallback_events": [],
+  "recovered_events": [],
+  "items_rerun": 0,
+  "fallback_rate": 0.0
+ },
+ "report": "ReviewSentiment | outputs_file=outputs.json | labels=['positive', 'negative', 'neutral', 'negative', 'positive']",
+ "error": ""
+}

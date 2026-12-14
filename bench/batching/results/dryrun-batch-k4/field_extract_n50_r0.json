@@ -1,0 +1,300 @@
+{
+ "fixture": "field_extract",
+ "size": 50,
+ "run": 0,
+ "mode": "dry",
+ "model": "KeyedMock (dry)",
+ "batch_flag": "1",
+ "k": "4",
+ "lowered_sha12": "f69f41f0678a",
+ "cpu_count": 12,
+ "calls": {
+  "total": 13,
+  "by_slot": {
+   "extract_emails_batch_worker": 13
+  },
+  "distinct_args_by_slot": {
+   "extract_emails_batch_worker": 13
+  },
+  "arg_log": [
+   {
+    "slot": "extract_emails_batch_worker",
+    "thread": 127590692026048,
+    "args": {
+     "items": "[ExtractEmailsBatchItem(id=0, item='[c01] Order #4471 for Dana Whitfield shipped"
+    }
+   },
+   {
+    "slot": "extract_emails_batch_worker",
+    "thread": 127589922371264,
+    "args": {
+     "items": "[ExtractEmailsBatchItem(id=40, item='[c41] Refund approved for Emma Johansson (e"
+    }
+   },
+   {
+    "slot": "extract_emails_batch_worker",
+    "thread": 127590425671360,
+    "args": {
+     "items": "[ExtractEmailsBatchItem(id=28, item='[c29] Trial extended for 14 days for user a"
+    }
+   },
+   {
+    "slot": "extract_emails_batch_worker",
+    "thread": 127590459242176,
+    "args": {
+     "items": "[ExtractEmailsBatchItem(id=12, item=\"[c13] Feedback form: 'Great service!' submi"
+    }
+   },
+   {
+    "slot": "extract_emails_batch_worker",
+    "thread": 127590408885952,
+    "args": {
+     "items": "[ExtractEmailsBatchItem(id=36, item='[c37] Recall notice acknowledged by kwame.m"
+    }
+   },
+   {
+    "slot": "extract_emails_batch_worker",
+    "thread": 127589913978560,
+    "args": {
+     "items": "[ExtractEmailsBatchItem(id=44, item='[c45] Event tickets for Kofi Boateng were s"
+    }
+   },
+   {
+    "slot": "extract_emails_batch_worker",
+    "thread": 127590417278656,
+    "args": {
+     "items": "[ExtractEmailsBatchItem(id=32, item='[c33] Duplicate account merged into igor.pe"
+    }
+   },
+   {
+    "slot": "extract_emails_batch_worker",
+    "thread": 127590450849472,
+    "args": {
+     "items": "[ExtractEmailsBatchItem(id=16, item='[c17] Bulk order inquiry from Fatima Zahra,"
+    }
+   },
+   {
+    "slot": "extract_emails_batch_worker",
+    "thread": 127590442456768,
+    "args": {
+     "items": "[ExtractEmailsBatchItem(id=20, item='[c21] Ana Pereira wants a size exchange. He"
+    }
+   },
+   {
+    "slot": "extract_emails_batch_worker",
+    "thread": 127589905585856,
+    "args": {
+     "items": "[ExtractEmailsBatchItem(id=48, item='[c49] Invoice dispute opened by Pablo Ruiz,"
+    }
+   },
+   {
+    "slot": "extract_emails_batch_worker",
+    "thread": 127590683633344,
+    "args": {
+     "items": "[ExtractEmailsBatchItem(id=4, item='[c05] From: lena.k@posteo.de. Subject: damag"
+    }
+   },
+   {
+    "slot": "extract_emails_batch_worker",
+    "thread": 127590434064064,
+    "args": {
+     "items": "[ExtractEmailsBatchItem(id=24, item=\"[c25] Billing dispute from omar.haddad@inbo"
+    }
+   },
+   {
+    "slot": "extract_emails_batch_worker",
+    "thread": 127590675240640,
+    "args": {
+     "items": "[ExtractEmailsBatchItem(id=8, item='[c09] Subscription renewed for kim.minji@nav"
+    }
+   }
+  ]
+ },
+ "tokens": {
+  "estimated": true,
+  "prompt": 8267,
+  "completion": 966
+ },
+ "latency_s": 2.491,
+ "accuracy": 1.0,
+ "worker_errors": 0,
+ "correct": [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "outputs": [
+  "dana.whitfield@northwind.io",
+  "marcus.ito88@mailbox.org",
+  "priya.raman@fastmail.com",
+  "olu.adebayo@gmail.com",
+  "lena.k@posteo.de",
+  "tnovak@seznam.cz",
+  "aisha.bello@outlook.com",
+  "sven.lund@telia.se",
+  "kim.minji@naver.com",
+  "rafael.souza@uol.com.br",
+  "grace.okafor@yahoo.co.uk",
+  "hiro.tanaka@docomo.ne.jp",
+  "ewa.nowak@wp.pl",
+  "ahmed.saleh@hotmail.com",
+  "clara.moreau@orange.fr",
+  "jonas.weber@web.de",
+  "fatima.zahra@menara.ma",
+  "liam.oconnor@eircom.net",
+  "chen.wei@qq.com",
+  "sofia.rossi@libero.it",
+  "ana.pereira@sapo.pt",
+  "peter.hansen@mail.dk",
+  "nguyen.lan@vnn.vn",
+  "isabel.cruz@prodigy.net.mx",
+  "omar.haddad@inbox.lv",
+  "mei.lin@163.com",
+  "jake.miller@comcast.net",
+  "elif.yilmaz@yandex.com.tr",
+  "arjun.mehta@rediffmail.com",
+  "noah.schmidt@gmx.at",
+  "zara.khan@btinternet.com",
+  "lucia.fdez@telefonica.net",
+  "igor.petrov@mail.ru",
+  "maya.cohen@walla.co.il",
+  "ben.carter@icloud.com",
+  "hana.svoboda@centrum.cz",
+  "kwame.mensah@ghana.com",
+  "sara.lindqvist@bredband.net",
+  "luca.bianchi@tiscali.it",
+  "tariq.aziz@ptcl.net.pk",
+  "emma.johansson@spray.se",
+  "diego.torres@entel.cl",
+  "ines.duarte@netcabo.pt",
+  "yuki.sato@softbank.jp",
+  "kofi.boateng@africaonline.com",
+  "nora.berg@online.no",
+  "rohan.das@sify.com",
+  "julia.wagner@t-online.de",
+  "pablo.ruiz@movistar.es",
+  "amara.diallo@orange.sn"
+ ],
+ "gold": [
+  "dana.whitfield@northwind.io",
+  "marcus.ito88@mailbox.org",
+  "priya.raman@fastmail.com",
+  "olu.adebayo@gmail.com",
+  "lena.k@posteo.de",
+  "tnovak@seznam.cz",
+  "aisha.bello@outlook.com",
+  "sven.lund@telia.se",
+  "kim.minji@naver.com",
+  "rafael.souza@uol.com.br",
+  "grace.okafor@yahoo.co.uk",
+  "hiro.tanaka@docomo.ne.jp",
+  "ewa.nowak@wp.pl",
+  "ahmed.saleh@hotmail.com",
+  "clara.moreau@orange.fr",
+  "jonas.weber@web.de",
+  "fatima.zahra@menara.ma",
+  "liam.oconnor@eircom.net",
+  "chen.wei@qq.com",
+  "sofia.rossi@libero.it",
+  "ana.pereira@sapo.pt",
+  "peter.hansen@mail.dk",
+  "nguyen.lan@vnn.vn",
+  "isabel.cruz@prodigy.net.mx",
+  "omar.haddad@inbox.lv",
+  "mei.lin@163.com",
+  "jake.miller@comcast.net",
+  "elif.yilmaz@yandex.com.tr",
+  "arjun.mehta@rediffmail.com",
+  "noah.schmidt@gmx.at",
+  "zara.khan@btinternet.com",
+  "lucia.fdez@telefonica.net",
+  "igor.petrov@mail.ru",
+  "maya.cohen@walla.co.il",
+  "ben.carter@icloud.com",
+  "hana.svoboda@centrum.cz",
+  "kwame.mensah@ghana.com",
+  "sara.lindqvist@bredband.net",
+  "luca.bianchi@tiscali.it",
+  "tariq.aziz@ptcl.net.pk",
+  "emma.johansson@spray.se",
+  "diego.torres@entel.cl",
+  "ines.duarte@netcabo.pt",
+  "yuki.sato@softbank.jp",
+  "kofi.boateng@africaonline.com",
+  "nora.berg@online.no",
+  "rohan.das@sify.com",
+  "julia.wagner@t-online.de",
+  "pablo.ruiz@movistar.es",
+  "amara.diallo@orange.sn"
+ ],
+ "nodes": [
+  "extract_emails",
+  "save_emails",
+  "done"
+ ],
+ "batch": {
+  "stats": {
+   "batched_calls": 13,
+   "batched_items": 50,
+   "fallback_calls": 0,
+   "items_rerun": 0,
+   "fallback_failed": 0,
+   "recovered_chunks": 0,
+   "recovered_items": 0,
+   "by_reason": {}
+  },
+  "fallback_events": [],
+  "recovered_events": [],
+  "items_rerun": 0,
+  "fallback_rate": 0.0
+ },
+ "report": "FieldExtract | outputs_file=outputs.json | emails=['dana.whitfield@northwind.io', 'marcus.ito88@mailbox.org', 'priya.raman@fastmail.com', 'olu.adebayo@gmail.com', 'lena.k@posteo.de', 'tnovak@seznam.cz', 'aisha.bello@outlook.com', 'sven.lund@telia.se', 'kim.minji@naver.com', 'rafael.souza@uol.com.br', 'grace.okafor@yahoo.co.uk', 'hiro.tanaka@docomo.",
+ "error": ""
+}

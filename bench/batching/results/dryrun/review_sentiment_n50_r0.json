@@ -1,0 +1,550 @@
+{
+ "fixture": "review_sentiment",
+ "size": 50,
+ "run": 0,
+ "mode": "dry",
+ "model": "KeyedMock (dry)",
+ "batch_flag": "",
+ "k": "",
+ "lowered_sha12": "b5fc930d96a6",
+ "cpu_count": 12,
+ "calls": {
+  "total": 50,
+  "by_slot": {
+   "label_reviews_worker": 50
+  },
+  "distinct_args_by_slot": {
+   "label_reviews_worker": 50
+  },
+  "arg_log": [
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164593120960,
+    "args": {
+     "task": "'[r01] Arrived two days early and the blender crushes ice like nothing. Best kit"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132163525670592,
+    "args": {
+     "task": "'[r15] Ordered the medium; it is a medium.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164576335552,
+    "args": {
+     "task": "\"[r03] It's a phone case. It fits the phone and comes in the color shown.\""
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164584728256,
+    "args": {
+     "task": "'[r02] The zipper broke the first time I used the bag. Returned it.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164567942848,
+    "args": {
+     "task": "'[r04] Oh great, another charger that stops working after a week. Exactly what I"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164062541504,
+    "args": {
+     "task": "'[r08] The kids have played with this puzzle every evening since it arrived.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164542764736,
+    "args": {
+     "task": "'[r07] Customer service hung up on me twice and never issued the refund.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164037363392,
+    "args": {
+     "task": "'[r11] Setup took five minutes and the picture is stunning.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164054148800,
+    "args": {
+     "task": "'[r09] Does what it says. Nothing more, nothing less.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164020577984,
+    "args": {
+     "task": "'[r13] Half the screws were missing and the instructions were in the wrong langu"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164012185280,
+    "args": {
+     "task": "'[r14] I was skeptical, but this vacuum actually picks up dog hair from the rug."
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164028970688,
+    "args": {
+     "task": "'[r12] I bought this as a replacement for an identical lamp. Same as the old one"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132163517277888,
+    "args": {
+     "task": "'[r16] Paint started peeling off the mug after two washes.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164045756096,
+    "args": {
+     "task": "'[r10] Smells like burnt plastic every time it heats up. I stopped using it.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164559550144,
+    "args": {
+     "task": "\"[r05] Comfortable enough to wear all day at the warehouse, and my feet don't ac"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164551157440,
+    "args": {
+     "task": "\"[r06] Delivered on the date promised. Haven't opened the box yet.\""
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132163525670592,
+    "args": {
+     "task": "'[r18] Package came in a plain brown box with a receipt inside.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164593120960,
+    "args": {
+     "task": "'[r17] Worth every penny. The knife is still razor sharp after a month.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164567942848,
+    "args": {
+     "task": "\"[r21] Stopped charging after the update and support says it's out of warranty.\""
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164037363392,
+    "args": {
+     "task": "'[r24] The chair wobbles no matter how much I tighten it.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132163517277888,
+    "args": {
+     "task": "'[r29] I use it twice a week for meal prep.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164020577984,
+    "args": {
+     "task": "'[r26] This is the 2023 version of the router; the 2024 version has an extra por"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164576335552,
+    "args": {
+     "task": "\"[r19] Love how the 'waterproof' watch fogged up in the shower. Truly impressive"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164584728256,
+    "args": {
+     "task": "'[r20] My grandmother can finally read her texts thanks to the bigger font on th"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164551157440,
+    "args": {
+     "task": "'[r32] Description said cotton; the label says 100% polyester.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164028970688,
+    "args": {
+     "task": "'[r28] Our toddler sleeps through the night with this white-noise machine.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164542764736,
+    "args": {
+     "task": "'[r23] Color is slightly different from the photo, which is normal for monitors."
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164045756096,
+    "args": {
+     "task": "'[r30] Way too loud. The fan sounds like a jet engine even on the lowest setting"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164559550144,
+    "args": {
+     "task": "'[r31] The backpack has survived three trips through airports without a scratch."
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164062541504,
+    "args": {
+     "task": "'[r22] The tent stayed completely dry through a night of heavy rain.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132163525670592,
+    "args": {
+     "task": "\"[r33] The manual is available as a PDF on the manufacturer's site.\""
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164012185280,
+    "args": {
+     "task": "'[r27] Arrived cracked and the replacement arrived cracked too.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164054148800,
+    "args": {
+     "task": "'[r25] Fast shipping, nice packaging, and the tea tastes fantastic.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164593120960,
+    "args": {
+     "task": "\"[r34] Honestly the best headphones I've owned, and I've owned a lot.\""
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164567942848,
+    "args": {
+     "task": "'[r35] Gave me a rash on the first day. Do not recommend for sensitive skin.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164020577984,
+    "args": {
+     "task": "'[r38] The app crashes every time I try to pair the scale.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132163517277888,
+    "args": {
+     "task": "'[r37] The travel mug keeps coffee hot for hours and never leaks in my bag.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164542764736,
+    "args": {
+     "task": "'[r43] I received it yesterday and will update after a month of use.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164584728256,
+    "args": {
+     "task": "'[r40] Great value for the price, and it looks more expensive than it was.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164551157440,
+    "args": {
+     "task": "'[r41] Wrong size sent, and return shipping costs more than the item.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164576335552,
+    "args": {
+     "task": "'[r39] Weighs about two kilograms.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164037363392,
+    "args": {
+     "task": "'[r36] Batteries not included, as stated in the listing.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164045756096,
+    "args": {
+     "task": "'[r44] Flimsy plastic hinge snapped within an hour.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164559550144,
+    "args": {
+     "task": "'[r45] Sturdy, quiet and easy to clean. Exactly what I hoped for.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164028970688,
+    "args": {
+     "task": "'[r42] My plants have never looked healthier since I started using this grow lig"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164593120960,
+    "args": {
+     "task": "'[r50] Battery swelled after three months. Unsafe.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132163525670592,
+    "args": {
+     "task": "'[r47] Nothing like the pictures. Cheap fabric and crooked seams.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164062541504,
+    "args": {
+     "task": "'[r46] It comes in four colors; I picked gray.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164054148800,
+    "args": {
+     "task": "'[r49] Same model number as the one sold in stores.'"
+    }
+   },
+   {
+    "slot": "label_reviews_worker",
+    "thread": 132164012185280,
+    "args": {
+     "task": "'[r48] Customer support replaced the faulty part within a day. Impressed.'"
+    }
+   }
+  ]
+ },
+ "tokens": {
+  "estimated": true,
+  "prompt": 6393,
+  "completion": 50
+ },
+ "latency_s": 2.635,
+ "accuracy": 1.0,
+ "worker_errors": 0,
+ "correct": [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "outputs": [
+  "positive",
+  "negative",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "negative",
+  "neutral",
+  "positive",
+  "negative",
+  "neutral",
+  "positive",
+  "negative",
+  "neutral",
+  "positive",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative"
+ ],
+ "gold": [
+  "positive",
+  "negative",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "negative",
+  "neutral",
+  "positive",
+  "negative",
+  "neutral",
+  "positive",
+  "negative",
+  "neutral",
+  "positive",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative",
+  "positive",
+  "neutral",
+  "negative"
+ ],
+ "nodes": [
+  "label_reviews",
+  "save_labels",
+  "done"
+ ],
+ "batch": {
+  "stats": {},
+  "fallback_events": [],
+  "recovered_events": [],
+  "items_rerun": 0,
+  "fallback_rate": 0.0
+ },
+ "report": "ReviewSentiment | outputs_file=outputs.json | labels=['positive', 'negative', 'neutral', 'negative', 'positive', 'neutral', 'negative', 'positive', 'neutral', 'negative', 'positive', 'neutral', 'negative', 'positive', 'neutral', 'negative', 'positive', 'neutral', 'negative', 'positive', 'negative', 'positive', 'neutral', 'negative', 'positive', 'neutr",
+ "error": ""
+}

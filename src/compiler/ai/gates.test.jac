@@ -883,3 +883,43 @@ test "G4_INPUT flags a file location the caller cannot name, and clears once lif
     }, sort_keys=False));
     assert gate_input_provenance(lifted) == [];
 }
+
+# G6_PAR and batching: the batching analysis rides gate_concurrency as an extra
+# ADVISORY key. lift.jac copies it into par_report next to the opportunities and
+# DLP candidates; only `issues` ever become findings, so a batching decision can
+# never fail a compile.
+glob _BATCH_GATE_IR: str = """---
+name: batch_gate
+description: Label every review in a list, one worker call each.
+---
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+walker:
+  name: BatchGate
+  carries:
+    reviews: { type: list[str], role: input }
+    labels:  { type: list[str], produced_by: label_reviews }
+nodes:
+  - id: label_reviews
+    type: PARALLEL
+    reads: [reviews]
+    writes: [labels]
+    concurrency: { isolation: shared_read }
+    doc: "Label this one review."
+  - id: done
+    type: RETURN
+    reads: [labels]
+edges:
+  - {from: label_reviews, to: done, modality: mandatory}
+""";
+
+test "G6_PAR reports batching decisions as advisory lines, never as issues" {
+    rep = gate_concurrency(_BATCH_GATE_IR);
+    assert rep["issues"] == [], rep["issues"];
+    assert len(rep["batch"]) == 1, rep["batch"];
+    assert rep["batch"][0].startswith("G6_PAR-BATCH: PARALLEL 'label_reviews' is batchable: fans out over 'reviews'"), rep["batch"];
+    fixed = gate_concurrency(_BATCH_GATE_IR.replace("    reads: [reviews]\n    writes: [labels]", "    reads: []\n    writes: [labels]"));
+    assert fixed["issues"] == [] and fixed["batch"][0].startswith("G6_PAR-BATCH: PARALLEL 'label_reviews' is not batchable: not_list_source:"), fixed;
+}

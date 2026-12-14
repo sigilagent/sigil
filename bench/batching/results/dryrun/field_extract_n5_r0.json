@@ -1,0 +1,100 @@
+{
+ "fixture": "field_extract",
+ "size": 5,
+ "run": 0,
+ "mode": "dry",
+ "model": "KeyedMock (dry)",
+ "batch_flag": "",
+ "k": "",
+ "lowered_sha12": "482383a62de5",
+ "cpu_count": 12,
+ "calls": {
+  "total": 5,
+  "by_slot": {
+   "extract_emails_worker": 5
+  },
+  "distinct_args_by_slot": {
+   "extract_emails_worker": 5
+  },
+  "arg_log": [
+   {
+    "slot": "extract_emails_worker",
+    "thread": 139072509044416,
+    "args": {
+     "task": "'[c03] Ticket 2209: refund request from priya.raman@fastmail.com; cc billing@sho"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 139072492259008,
+    "args": {
+     "task": "'[c05] From: lena.k@posteo.de. Subject: damaged item. Hi, my order arrived broke"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 139072517437120,
+    "args": {
+     "task": "'[c02] Marcus Ito (marcus.ito88@mailbox.org) asked to change the delivery addres"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 139072500651712,
+    "args": {
+     "task": "'[c04] New account: Olu Adebayo, Lagos. Primary email Olu.Adebayo@Gmail.com, pho"
+    }
+   },
+   {
+    "slot": "extract_emails_worker",
+    "thread": 139072601323200,
+    "args": {
+     "task": "'[c01] Order #4471 for Dana Whitfield shipped Tuesday. Customer contact: dana.wh"
+    }
+   }
+  ]
+ },
+ "tokens": {
+  "estimated": true,
+  "prompt": 786,
+  "completion": 39
+ },
+ "latency_s": 2.557,
+ "accuracy": 1.0,
+ "worker_errors": 0,
+ "correct": [
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "outputs": [
+  "dana.whitfield@northwind.io",
+  "marcus.ito88@mailbox.org",
+  "priya.raman@fastmail.com",
+  "olu.adebayo@gmail.com",
+  "lena.k@posteo.de"
+ ],
+ "gold": [
+  "dana.whitfield@northwind.io",
+  "marcus.ito88@mailbox.org",
+  "priya.raman@fastmail.com",
+  "olu.adebayo@gmail.com",
+  "lena.k@posteo.de"
+ ],
+ "nodes": [
+  "extract_emails",
+  "save_emails",
+  "done"
+ ],
+ "batch": {
+  "stats": {},
+  "fallback_events": [],
+  "recovered_events": [],
+  "items_rerun": 0,
+  "fallback_rate": 0.0
+ },
+ "report": "FieldExtract | outputs_file=outputs.json | emails=['dana.whitfield@northwind.io', 'marcus.ito88@mailbox.org', 'priya.raman@fastmail.com', 'olu.adebayo@gmail.com', 'lena.k@posteo.de']",
+ "error": ""
+}
