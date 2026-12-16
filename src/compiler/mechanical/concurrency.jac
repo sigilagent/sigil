@@ -21,6 +21,10 @@ extract_concurrency(ir) -> {
                                   read-shared/write-isolated is the law, A.6)
   "dlp":           [str]          list-typed carry feeding one tool-backed
                                   code node: an item-parallel map candidate
+  "batch":         [str]          one line per PARALLEL: a list-driven fan-out
+                                  whose per-item worker calls can be batched
+                                  (list carry, worker, types), or why not —
+                                  advisory (see batch_candidates below)
 }
 
 Deterministic, judgment-free — it belongs to the MECHANICAL half. The ai gate
@@ -189,6 +193,62 @@ def _pack_stages(seg: list[any], deps: dict[str, any], memo: dict[str, any]) -> 
     return stages;
 }
 
+# FALSE parallelism: [[PARALLEL node id, G6_PAR issue text], ...]. A PARALLEL
+# with >=2 CFG branches whose branches pass a carry between them (one branch
+# writes what another reads) is not read-shared/write-isolated (A.6). Kept apart
+# from extract_concurrency so the batching analysis can ask "does G6_PAR report
+# this node?" by id instead of parsing the issue text.
+def _false_parallel(ir: any) -> list[any] {
+    out: list[any] = [];
+    nodes = _nodes(ir);
+    by_id: dict[str, any] = {};
+    for n in nodes { by_id[str(_dct(n).get("id", ""))] = n; }
+    succ: dict[str, any] = {};
+    for e in _edges(ir) {
+        f = str(_dct(e).get("from", ""));
+        succ[f] = _lst(succ.get(f)) + [str(_dct(e).get("to", ""))];
+    }
+    for n in nodes {
+        if _ntype(n) != "PARALLEL" { continue; }
+        sid = str(_dct(n).get("id", ""));
+        branches = _slist(succ.get(sid));
+        if len(branches) < 2 { continue; }
+        reach: dict[str, any] = {};
+        for b in branches { reach[b] = _reach(b, succ); }
+        # nodes visible from more than one branch are the JOIN suffix — shared
+        # by construction, excluded from the cross-branch test
+        shared: list[any] = [];
+        for b in branches {
+            for x in _lst(reach.get(b)) {
+                cnt = 0;
+                for b2 in branches { if x in _lst(reach.get(b2)) { cnt += 1; } }
+                if (cnt > 1) and (x not in shared) { shared.append(x); }
+            }
+        }
+        for i in range(len(branches)) {
+            for j in range(len(branches)) {
+                if i == j { continue; }
+                a_nodes = [x for x in _lst(reach.get(branches[i])) if x not in shared];
+                b_nodes = [x for x in _lst(reach.get(branches[j])) if x not in shared];
+                for an in a_nodes {
+                    aw = _slist(_dct(by_id.get(str(an))).get("writes"));
+                    for bn in b_nodes {
+                        for rd in _slist(_dct(by_id.get(str(bn))).get("reads")) {
+                            if rd in aw {
+                                out.append([sid, "G6_PAR: PARALLEL '" + sid + "' branches share moving data — '" + str(rd)
+                                    + "' is written in branch '" + str(branches[i]) + "' (node '" + str(an)
+                                    + "') and read in branch '" + str(branches[j]) + "' (node '" + str(bn)
+                                    + "'). False parallelism: hoist the carry to the orchestrator or serialize the branches (A.6 read-shared/write-isolated)."]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return out;
+}
+
 def extract_concurrency(ir: any) -> dict[str, any] {
     nodes = _nodes(ir);
     by_id: dict[str, any] = {};
@@ -222,49 +282,7 @@ def extract_concurrency(ir: any) -> dict[str, any] {
     }
 
     # ---- TLP check: a declared SPAWN must be genuinely independent ----------
-    succ: dict[str, any] = {};
-    for e in _edges(ir) {
-        f = str(_dct(e).get("from", ""));
-        succ[f] = _lst(succ.get(f)) + [str(_dct(e).get("to", ""))];
-    }
-    for n in nodes {
-        if _ntype(n) != "PARALLEL" { continue; }
-        sid = str(_dct(n).get("id", ""));
-        branches = _slist(succ.get(sid));
-        if len(branches) < 2 { continue; }
-        reach: dict[str, any] = {};
-        for b in branches { reach[b] = _reach(b, succ); }
-        # nodes visible from more than one branch are the JOIN suffix — shared
-        # by construction, excluded from the cross-branch test
-        shared: list[any] = [];
-        for b in branches {
-            for x in _lst(reach.get(b)) {
-                cnt = 0;
-                for b2 in branches { if x in _lst(reach.get(b2)) { cnt += 1; } }
-                if (cnt > 1) and (x not in shared) { shared.append(x); }
-            }
-        }
-        for i in range(len(branches)) {
-            for j in range(len(branches)) {
-                if i == j { continue; }
-                a_nodes = [x for x in _lst(reach.get(branches[i])) if x not in shared];
-                b_nodes = [x for x in _lst(reach.get(branches[j])) if x not in shared];
-                for an in a_nodes {
-                    aw = _slist(_dct(by_id.get(str(an))).get("writes"));
-                    for bn in b_nodes {
-                        for rd in _slist(_dct(by_id.get(str(bn))).get("reads")) {
-                            if rd in aw {
-                                issues.append("G6_PAR: PARALLEL '" + sid + "' branches share moving data — '" + str(rd)
-                                    + "' is written in branch '" + str(branches[i]) + "' (node '" + str(an)
-                                    + "') and read in branch '" + str(branches[j]) + "' (node '" + str(bn)
-                                    + "'). False parallelism: hoist the carry to the orchestrator or serialize the branches (A.6 read-shared/write-isolated).");
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    for fp in _false_parallel(ir) { issues.append(str(_lst(fp)[1])); }
 
     # ---- DLP: list-typed carry into a single tool-backed code node ----------
     served: list[any] = [];
@@ -287,5 +305,230 @@ def extract_concurrency(ir: any) -> dict[str, any] {
         }
     }
 
-    return {"stages": stages, "opportunities": opportunities, "issues": issues, "dlp": dlp};
+    return {"stages": stages, "opportunities": opportunities, "issues": issues, "dlp": dlp,
+            "batch": batch_report(batch_candidates(ir))};
+}
+
+# ===========================================================================
+# BATCHING — which list-driven PARALLEL fan-outs may pack their per-item worker
+# calls into batched slot calls (one call per chunk of K items).
+#
+# A list-driven PARALLEL lowers to one worker call per item, each re-sending the
+# same prompt. Packing K items into one call is only sound when the iterations
+# are provably independent, which on this IR is structural: each sibling receives
+# only its own item (`task`) and the worker reads no carry; the worker must not
+# run a tool loop (side effects, per-item state); and G6_PAR must not report the
+# node as false parallelism. The decision is recorded on the instruction as a
+# `batch:` field (AIS 12.2: an unknown instruction field must be ignored, so an
+# implementation that knows nothing of batching still runs the program
+# unbatched). The lowering never decides: it only reads the field.
+#
+#   eligible: {eligible: true, k, list_carry, worker, batch_worker, item_obj,
+#              result_obj, item_type: str, element_type, result_type: str,
+#              join: text|list|raw|none, source: analysis|author}
+#   rejected: {eligible: false, reason: "<code>: <detail>", source}
+#
+# Reason codes: not_list_source, has_tools, g6_par_issue, unsupported_join,
+# name_collision, author_opt_out, author_rejected.
+# ===========================================================================
+
+glob BATCH_K_DEFAULT: int = 4;
+
+def _truthy(v: any) -> bool {
+    return (v is True) or (str(v).strip().lower() in ["true", "yes", "1", "on"]);
+}
+
+def _falsy(v: any) -> bool {
+    return (v is False) or (str(v).strip().lower() in ["false", "no", "0", "off"]);
+}
+
+# The fan-out source, resolved by the LOWERING's own rule (compiler.jac,
+# PARALLEL branch): the first `reads` operand that is a declared carry whose type
+# string starts with "list". A different rule here would batch a carry the
+# lowering does not fan out over.
+def _fanout_list_carry(n: any, carries: dict[str, any]) -> str {
+    for r in _slist(_dct(n).get("reads")) {
+        if (r in carries) and str(_dct(carries.get(r)).get("type") or "").strip().startswith("list") { return r; }
+    }
+    return "";
+}
+
+# How the lowering joins sibling results into writes[0]. Only the three forms
+# whose batched equivalent is exact are accepted: "text" ("\n\n".join for a carry
+# the lowering types `str`), "list" (a list carry), "raw" (an `any` carry).
+# Anything else (dict, numbers, declared types, unions) returns "".
+def _batch_join(type_str: str) -> str {
+    t = str(type_str).strip();
+    if (t in ["str", "path"]) or t.startswith("enum{") { return "text"; }
+    if t.startswith("list") { return "list"; }
+    if t == "any" { return "raw"; }
+    return "";
+}
+
+def _element_type(type_str: str) -> str {
+    t = str(type_str).strip();
+    if t.startswith("list[") and t.endswith("]") { return t[5:-1].strip(); }
+    return "any";
+}
+
+# The names the batched lowering emits for node `nid`, derived with the
+# compiler's own identifier helpers so the analysis and the lowering cannot
+# disagree. Imported here, not at module level: compiler.jac imports this
+# module for its batching pre-pass.
+def batch_names(nid: str) -> dict[str, str] {
+    import from .compiler { _safe, _camel }
+    s = str(_safe(nid));
+    c = str(_camel(nid));
+    return {"worker": s + "_worker", "batch_worker": s + "_batch_worker",
+            "item_obj": c + "BatchItem", "result_obj": c + "BatchResult"};
+}
+
+# Every module-level name the lowering already emits that a batch name could
+# shadow: slots and archetypes of every node, every PARALLEL worker, tools and
+# their wrappers, carries, declared types, compiler-generated objects.
+def _taken_names(ir: any) -> list[str] {
+    import from .compiler { _safe, _camel }
+    names: list[str] = [];
+    for n in _nodes(ir) {
+        nid = str(_dct(n).get("id", ""));
+        c = str(_camel(nid));
+        names.extend([str(_safe(nid)), c, c + "Nd", c + "Item", c + "Out"]);
+        if _ntype(n) == "PARALLEL" { names.append(str(_safe(nid)) + "_worker"); }
+    }
+    for t in _dct(_dct(ir).get("tools")).keys() { names.extend([str(_safe(t)), "_" + str(_safe(t))]); }
+    for cname in _dct(_dct(_dct(ir).get("walker")).get("carries")).keys() { names.append(str(_safe(cname))); }
+    for ty in _dct(_dct(ir).get("types")).keys() { names.append(str(ty)); }
+    return names;
+}
+
+def _reject(code: str, detail: str) -> dict[str, any] {
+    return {"eligible": False, "reason": code + ": " + detail, "source": "analysis"};
+}
+
+# The analysis verdict for one PARALLEL node, ignoring any authored `batch:`.
+def _batch_verdict(ir: any, n: any, issue_nodes: list[str], k: int) -> dict[str, any] {
+    nid = str(_dct(n).get("id", ""));
+    carries = _dct(_dct(_dct(ir).get("walker")).get("carries"));
+    list_carry = _fanout_list_carry(n, carries);
+    if not list_carry {
+        spawn_list = _dct(_dct(n).get("concurrency")).get("spawn");
+        src = "the literal concurrency.spawn list (fixed branches, each a different sub-task)"
+              if (isinstance(spawn_list, list) and spawn_list) else "the task text (a degenerate fan-out of one)";
+        return _reject("not_list_source", "the fan-out source is " + src + ", not a list-typed read carry");
+    }
+    import from ...sigil_ais { real_tools }
+    tools = real_tools(_dct(n).get("autonomy"));
+    if tools {
+        return _reject("has_tools", "the worker runs a tool loop (" + ", ".join(tools)
+                       + "), so its iterations may have side effects and are not proven independent");
+    }
+    if nid in issue_nodes {
+        return _reject("g6_par_issue", "G6_PAR reports false parallelism on this node");
+    }
+    writes = _slist(_dct(n).get("writes"));
+    agg = writes[0] if writes else "";
+    join = "none";
+    if agg and (agg in carries) {
+        wtype = str(_dct(carries.get(agg)).get("type") or "");
+        join = _batch_join(wtype);
+        if not join {
+            return _reject("unsupported_join", "the write carry '" + agg + "' is typed '" + wtype
+                           + "'; only text, list or any joins have an exact batched equivalent");
+        }
+    }
+    ltype = str(_dct(carries.get(list_carry)).get("type") or "");
+    names = batch_names(nid);
+    return {"eligible": True, "k": int(k), "list_carry": list_carry,
+            "worker": names["worker"], "batch_worker": names["batch_worker"],
+            "item_obj": names["item_obj"], "result_obj": names["result_obj"],
+            "item_type": "str", "element_type": _element_type(ltype), "result_type": "str",
+            "join": join, "source": "analysis"};
+}
+
+# [{node, decision}] for every PARALLEL node, in IR order. Pure: the IR is not
+# modified (annotate_batch writes the decisions back). An authored `batch:`
+# with eligible false is kept (the author opted out); an authored eligible true
+# or a `k` hint is honoured only when the analysis agrees, otherwise the node is
+# rejected as author_rejected with the analysis reason.
+def batch_candidates(ir: any, k_default: int = BATCH_K_DEFAULT) -> list[dict[str, any]] {
+    issue_nodes = [str(_lst(fp)[0]) for fp in _false_parallel(ir)];
+    out: list[dict[str, any]] = [];
+    for n in _nodes(ir) {
+        if _ntype(n) != "PARALLEL" { continue; }
+        nid = str(_dct(n).get("id", ""));
+        authored = _dct(n).get("batch");
+        if isinstance(authored, dict) and _falsy(authored.get("eligible")) {
+            d: dict[str, any] = {"eligible": False, "source": "author",
+                                 "reason": str(authored.get("reason") or "author_opt_out: marked not batchable in the IR")};
+            out.append({"node": nid, "decision": d});
+            continue;
+        }
+        v = _batch_verdict(ir, n, issue_nodes, k_default);
+        if isinstance(authored, dict) {
+            if v["eligible"] {
+                hint = authored.get("k");
+                if (isinstance(hint, int) and (not isinstance(hint, bool)) and (hint >= 1)) { v["k"] = int(hint); }
+                v["source"] = "author";
+            } elif _truthy(authored.get("eligible")) {
+                v = {"eligible": False, "reason": "author_rejected: " + str(v["reason"]), "source": "analysis"};
+            }
+        }
+        out.append({"node": nid, "decision": v});
+    }
+    # two eligible nodes, or an eligible node and an existing name, must not
+    # emit the same module-level name; neither may the shared batching runtime
+    # (its helpers, and each node's chunk launcher _fork_batch_<node>)
+    import from .batching { batch_runtime_names }
+    import from .compiler { _safe }
+    taken = _taken_names(ir);
+    runtime_clash = [m for m in batch_runtime_names() if m in taken];
+    seen: list[str] = [];
+    for c in out {
+        d2 = _dct(c["decision"]);
+        if not d2.get("eligible") { continue; }
+        mine = [str(d2["batch_worker"]), str(d2["item_obj"]), str(d2["result_obj"]), "_fork_batch_" + str(_safe(str(c["node"])))];
+        clash = [m for m in mine if (m in taken) or (m in seen)] + runtime_clash;
+        if clash {
+            c["decision"] = _reject("name_collision", "the batched lowering would emit " + ", ".join(clash)
+                                    + ", which another node, tool, carry or type already uses");
+            continue;
+        }
+        seen.extend(mine);
+    }
+    return out;
+}
+
+# Write each PARALLEL node's decision onto the instruction as `batch:`. Runs as a
+# pre-pass of transpile_ir only when SIGIL_BATCH=1, so with batching off the IR
+# the lowering sees is untouched.
+def annotate_batch(ir: any, k_default: int = BATCH_K_DEFAULT) -> list[dict[str, any]] {
+    decisions = batch_candidates(ir, k_default);
+    by_id: dict[str, any] = {};
+    for c in decisions { by_id[str(c["node"])] = c["decision"]; }
+    for n in _nodes(ir) {
+        nid = str(_dct(n).get("id", ""));
+        if (_ntype(n) == "PARALLEL") and (nid in by_id) { n["batch"] = by_id[nid]; }
+    }
+    return decisions;
+}
+
+# One advisory G6_PAR line per PARALLEL node: a candidate with its list carry,
+# worker slot and input/output types, or the reason it is not batchable.
+def batch_report(decisions: list[any]) -> list[str] {
+    lines: list[str] = [];
+    for c in decisions {
+        nid = str(_dct(c).get("node"));
+        d = _dct(_dct(c).get("decision"));
+        if d.get("eligible") {
+            lines.append("G6_PAR-BATCH: PARALLEL '" + nid + "' is batchable: fans out over '" + str(d.get("list_carry"))
+                         + "' (list of " + str(d.get("element_type")) + "); per-item worker " + str(d.get("worker"))
+                         + "(task: " + str(d.get("item_type")) + ") -> " + str(d.get("result_type"))
+                         + "; batched slot " + str(d.get("batch_worker")) + "(items: list[" + str(d.get("item_obj"))
+                         + "]) -> list[" + str(d.get("result_obj")) + "]; join=" + str(d.get("join"))
+                         + ", k=" + str(d.get("k")) + " (" + str(d.get("source")) + ")");
+        } else {
+            lines.append("G6_PAR-BATCH: PARALLEL '" + nid + "' is not batchable: " + str(d.get("reason")));
+        }
+    }
+    return lines;
 }

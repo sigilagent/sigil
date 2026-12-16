@@ -25,6 +25,8 @@ import re;
 import from .toolib { builtin, builtin_names, builtin_catalogue }
 import from .envbind { extract_manifest, preflight_src, runpy_src, exec_subprocess_tools }
 import from .pyembed { embed_py_blocks }
+import from .concurrency { annotate_batch }
+import from .batching { batch_active, batch_state_src, batch_state_end, emit_batch_slot, emit_batch_fanout, emit_batch_sib }
 import from ...sigil_agir_yaml { load_agir }
 import from ...sigil_ais { PSEUDO_TOOLS }
 import glob as _glob;
@@ -101,6 +103,47 @@ def _slot_budget(ret: str, types: any) -> int {
     # prose (str, or anything that fell back to it)
     if env.isdigit() and int(env) > 0 { return int(env); }
     return int(PROSE_BUDGET);
+}
+
+# Compile-time switch for batching list-driven PARALLEL fan-outs (see
+# concurrency.batch_candidates). Off unless set: the batching pre-pass then never
+# runs and no `batch:` field is read, so the emitted module is byte-identical to
+# the unbatched compiler's (the analysis still feeds the advisory G6_PAR report). Opt-in, like SIGIL_STRICT, because it changes how the
+# model is called.
+def _batch_enabled() -> bool {
+    return str(os.environ.get("SIGIL_BATCH", "")).strip().lower() in ["1", "true", "yes", "on"];
+}
+
+# The output budget of ONE batched slot call: K results, each bounded by the
+# per-item worker's own budget (_slot_budget("str"), so SIGIL_SLOT_BUDGET moves
+# both), plus the {"id": n, "result": ...} wrapper per item and the list/schema
+# wrapper once, capped. 0 per item means budgets are off: the batched slot is
+# uncapped too. The cap keeps a large K inside what output limits allow; a
+# chunk the cap truncates fails validation and its items fall back per-item.
+glob BATCH_ITEM_OVERHEAD: int = 24;
+glob BATCH_LIST_OVERHEAD: int = 64;
+glob BATCH_MAX_TOKENS: int = 16384;
+
+def _batch_budget(k: int, per_item: int, cap: int = BATCH_MAX_TOKENS) -> int {
+    if per_item <= 0 { return 0; }
+    return min(max(1, int(k)) * (int(per_item) + BATCH_ITEM_OVERHEAD) + BATCH_LIST_OVERHEAD, int(cap));
+}
+
+# The same formula, emitted into a batched module. K is known only at run time
+# (SIGIL_BATCH_K, or every item for "all"), so the batched slot's max_tokens is
+# a call to this, which byLLM evaluates each time the slot runs. The cap is
+# runtime-overridable with SIGIL_BATCH_MAX_TOKENS. Pure, because byLLM evaluates
+# the `by llm(...)` expression twice per call.
+def _batch_budget_src() -> list[str] {
+    return [
+        "def _batch_budget(k: int, per_item: int) -> int {",
+        "    import os;",
+        f"    cap = {BATCH_MAX_TOKENS};",
+        "    raw = str(os.environ.get(\"SIGIL_BATCH_MAX_TOKENS\", \"\")).strip();",
+        "    if raw.isdecimal() and (int(raw) > 0) { cap = int(raw); }",
+        f"    return min(max(1, k) * (per_item + {BATCH_ITEM_OVERHEAD}) + {BATCH_LIST_OVERHEAD}, cap);",
+        "}"
+    ];
 }
 
 # Tool params that name a DESTINATION rather than a value — an ACT tool's write
@@ -287,6 +330,17 @@ def _slot_name(nid: any, carries: any) -> str {
 # the node id only, so _emit_slots and _emit_walker agree without threading state.
 def _spawn_worker(nid: any) -> str {
     return _safe(str(nid)) + "_worker";
+}
+
+# The module-level function that launches ONE sibling of a PARALLEL node. See the
+# PARALLEL branch of _emit_walker for why the launch cannot be inlined.
+def _spawn_fork(nid: any) -> str {
+    return "_fork_sib_" + _safe(str(nid));
+}
+
+# The launcher of one CHUNK of a batched PARALLEL node (batching.jac).
+def _spawn_batch_fork(nid: any) -> str {
+    return "_fork_batch_" + _safe(str(nid));
 }
 
 def _q(s: any) -> str {
@@ -713,6 +767,22 @@ def _emit_record_obj(out: list[any], nid: any, fields: list[str], types: any) ->
     for f in fields { out.append(f"    has {f}: str = \"\";"); }
     out.append("}");
     return name;
+}
+
+# The join of a PARALLEL node's sibling results into its write carry: a text
+# carry gets the results "\n\n"-joined, any other declared carry takes the list
+# through _assign_carry, and with no write carry the list is kept as
+# `_spawn_results`. `str_list` is the results as a list of strings, `raw_list`
+# the results as they are. Shared by the per-item fan-out and the batched one
+# (batching.jac), so both write the carry identically.
+def _parallel_join(agg: str, str_list: str, raw_list: str, carries: any, types: any, ckeys: any) -> str {
+    if agg and (agg in ckeys) {
+        if str(_jac_type(carries[agg].get("type"), types)[0]) == "str" {
+            return f"        self.{_safe(agg)} = \"\\n\\n\".join({str_list});";
+        }
+        return _assign_carry(agg, raw_list, carries, types);
+    }
+    return f"        _spawn_results = {raw_list};";
 }
 
 def _assign_carry(tgt: any, expr: str, carries: any, types: any) -> str {
@@ -1845,6 +1915,7 @@ def _emit_slots(ir: any) -> str {
     types = ir.get("types");
     wlk = _dict(ir.get("walker"));
     carries = _dict(wlk.get("carries"));
+    batch_rt_done = False;   # the batching runtime is emitted once, before the first batched slot
     gl_map = _guard_literals(ir, carries);
     for n in _list(ir.get("nodes")) {
         if not isinstance(n, dict) { continue; }
@@ -1872,6 +1943,20 @@ def _emit_slots(ir: any) -> str {
             wdoc = str(n.get("doc") or "").strip();
             wsem = (wdoc + " " if wdoc else "") + "You are ONE parallel worker handling a single sub-task from a larger fan-out. Do just this sub-task fully and return a short result of what you did and where any output landed.";
             out.append(f"sem {wname} = {_q(wsem)};");
+            # Batching (SIGIL_BATCH; batching.jac): the batched sibling of this
+            # worker, for a node the pre-pass marked eligible. The worker above
+            # stays: K=1 runs it, and the per-item fallback re-runs failed items
+            # through it.
+            bat = batch_active(n, carries) if _batch_enabled() else None;
+            if bat {
+                if not batch_rt_done {
+                    out.extend(batch_state_src());
+                    out.extend(_batch_budget_src());
+                    out.append(batch_state_end());
+                    batch_rt_done = True;
+                }
+                out.extend(emit_batch_slot(n, bat, _slot_budget("str", types)));
+            }
             continue;
         }
         # Emit a by-llm slot for every node the walker invokes as cognition: the
@@ -2795,7 +2880,11 @@ def _emit_walker(ir: any) -> list[any] {
             # I/O-bound worker cognition; N workers finish in ~1x wall-clock, not Nx.
             sib_name = str(name) + _camel(nid) + "Sib";   # name is already CamelCase
             worker = _spawn_worker(nid);
-            spawn_sibs.append([sib_name, worker]);
+            fork = _spawn_fork(nid);
+            # Batching (SIGIL_BATCH; batching.jac): a node the pre-pass marked
+            # eligible fans out in chunks of K through its batched slot instead.
+            bat = batch_active(n, carries) if _batch_enabled() else None;
+            spawn_sibs.append([sib_name, worker, fork, bat, str(name) + _camel(nid) + "BatchSib", _spawn_batch_fork(nid)]);
             conc = _dict(n.get("concurrency"));
             iso = str(conc.get("isolation") or "shared_read");
             # Fan-out source: a list-typed read carry (data-parallel) > a literal
@@ -2813,17 +2902,23 @@ def _emit_walker(ir: any) -> list[any] {
             }
             body.append(f"        # PARALLEL {nid}: fan out workers concurrently (isolation: {iso}; siblings write-isolated by idx, worktree isolation deferred to host runtime)");
             body.append(f"        _tasks = {tasks_expr};");
-            body.append(f"        _futs = [flow (root spawn {sib_name}(task=_t, idx=_i)) for (_i, _t) in enumerate(_tasks)];");
-            body.append("        _sibs = [wait _f for _f in _futs];");
             agg = str(writes[0]) if writes else "";
-            if agg and (agg in ckeys) {
-                if str(_jac_type(carries[agg].get("type"), types)[0]) == "str" {
-                    body.append(f"        self.{_safe(agg)} = \"\\n\\n\".join([str(_s.result) for _s in _sibs]);");
-                } else {
-                    body.append(_assign_carry(agg, "[_s.result for _s in _sibs]", carries, types));
-                }
+            if bat {
+                # chunks of K through the batched slot, unpacked by id into item
+                # order, then the SAME join over `_results`
+                body.extend(emit_batch_fanout(nid, bat, fork, _spawn_batch_fork(nid),
+                                              _parallel_join(agg, "[str(_r) for _r in _results]", "_results", carries, types, ckeys)));
             } else {
-                body.append("        _spawn_results = [_s.result for _s in _sibs];");
+                # Each sibling is launched by a call to its own fork function, never by
+                # `flow` inline in the comprehension. jac lowers `flow X` to
+                # thread_run(lambda: X): the lambda closes over `_t`/`_i` by reference,
+                # and a sibling still queued when the comprehension finishes (the pool
+                # has min(32, cpu+4) threads) read the LAST item. Measured: 50 items
+                # reached the worker as 17 distinct inputs. A function parameter is
+                # bound per call, so every sibling keeps its own item.
+                body.append(f"        _futs = [{fork}(_t, _i) for (_i, _t) in enumerate(_tasks)];");
+                body.append("        _sibs = [wait _f for _f in _futs];");
+                body.append(_parallel_join(agg, "[str(_s.result) for _s in _sibs]", "[_s.result for _s in _sibs]", carries, types, ckeys));
             }
         } elif ntype == "COMPUTE" {
             stC = _node_tool(ir, nid, n);
@@ -2906,6 +3001,15 @@ def _emit_walker(ir: any) -> list[any] {
         out.append("        }");
         out.append("    }");
         out.append("}");
+        # The launcher the fan-out calls once per sub-task (see the PARALLEL
+        # branch): `t`/`i` are this call's own parameters, so the deferred `flow`
+        # body cannot see a later sub-task's values.
+        out.append("");
+        out.append(f"def {spp[2]}(t: str, i: int) -> any {{");
+        out.append(f"    return flow (root spawn {spp[0]}(task=t, idx=i));");
+        out.append("}");
+        # a batched node's chunk walker and launcher (batching.jac)
+        if spp[3] { out.extend(emit_batch_sib(str(spp[4]), spp[3], str(spp[5]))); }
     }
     return [_j("\n", out), name];
 }
@@ -3257,6 +3361,9 @@ def _transpile(ir_text: str, name: str, model_name: str = "") -> str {
     _alias_when_guards(ir);
     _normalize_builtins(ir);            # builtin sig/body onto the shared IR, before node binding
     _widen_repair_reads(ir);
+    # Batching decisions go onto the IR (`batch:` per PARALLEL) BEFORE any
+    # emitter reads it; the emitters only read the field, never decide.
+    if _batch_enabled() { annotate_batch(ir); }
     fm = _dict(ir.get("_frontmatter"));
     _FALLBACKS.clear();                 # embodiment-ladder fallbacks for THIS transpile
     _INTERMEDIATES.clear();             # scratch carries for THIS transpile
