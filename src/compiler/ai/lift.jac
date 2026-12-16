@@ -137,9 +137,13 @@ def _finalize(sr: any, ir_in: str, wf: any, g1: list[any], name: str, skill_dir:
         g8_issues = list(g8["issues"]);
         g8_opps = list(g8["opportunities"]);
         g8_dlp = list(g8["dlp"]);
+        # batching candidates (and why a PARALLEL is not one): advisory like the
+        # opportunities, never a finding, so they cannot fail a compile
+        g8_batch = list(g8.get("batch") or []);
         for i4 in g8_issues { findings.append(finding("G6_PAR", str(i4))); }
         for o4 in g8_opps { par_report.append(str(o4)); }
         for d4 in g8_dlp { par_report.append(str(d4)); }
+        for b4 in g8_batch { par_report.append(str(b4)); }
         _emit({"stage": "bind", "state": "done", "secs": time.time() - _t5,
                "g7_issues": len(g7), "g8_issues": len(g8_issues), "par_opps": len(g8_opps) + len(g8_dlp)});
     }
