@@ -179,19 +179,19 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/jac" --version
 
-      # The installer clones SIGIL_REF from GitHub, so check it got this commit:
-      # its fallback clones the default branch when the ref is missing.
+      # Pin the source even if the PR comes from a fork or its branch moves.
       - name: Install Sigil from this commit
         env:
-          SIGIL_REF: ${{ github.head_ref || github.ref_name }}
+          SIGIL_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          SIGIL_REF: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           bash ./install.sh
           want="$(sed -n 's/^jac-version *= *"=*\([0-9][0-9.]*\)".*/\1/p' jac.toml | head -1)"
           have="$(jac --version | awk '{print $2}')"
           [ "$have" = "$want" ] || { echo "::error::install.sh left jac $have on PATH; this tree pins $want"; exit 1; }
           at="$(git -C "$HOME/.sigil/app" rev-parse HEAD)"
-          [ "$at" = "${{ github.event.pull_request.head.sha || github.sha }}" ] \
-            || { echo "::error::installed $at, not this commit"; exit 1; }
+          [ "$at" = "$SIGIL_REF" ] \
+            || { echo "::error::installed $at, expected $SIGIL_REPO@$SIGIL_REF"; exit 1; }
 
       - name: The launcher refuses a jac other than the pin
         run: |
