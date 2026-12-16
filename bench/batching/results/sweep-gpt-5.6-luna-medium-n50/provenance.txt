@@ -1,0 +1,16 @@
+2026-12-15T22:42:52Z
+186d08587ddd1966e55939710d4a889b1367ab00
+jac 0.40.2  (Linux x86_64)
+Linux x86_64
+.jac/venv/lib/python3.14/site-packages/litellm-1.102.4.dist-info
+SIGIL_CHATGPT_EFFORT=medium
+da3af53111218dc9942856e3e0c131c88f718107fb73bad8069e16a4d6d04751  bench/batching/fixtures/field_extract.agir
+7ea568164de3a9c9e3db9a5895090a00e086b9a5260cabe7adc05af0bdbf81fd  bench/batching/fixtures/review_sentiment.agir
+cd2359fc3e4726339591be502a47788b5a792a82c497809bafdbf43501ab689f  bench/batching/fixtures/data/field_extract.json
+2590e3a3f1777587b7ae28533e29ebabc09964473493b8461480f01176488861  bench/batching/fixtures/data/review_sentiment.json
+b4582ac5fc78d3be81312a5f4c82302cfe2c3815ea04e1c5cc618d45d6fcd3fd  bench/batching/tools/run_one.jac
+6c5db59185cde3cef60df547157c1201c7ddb30ce9615224900bea8c6ae2edd7  bench/batching/tools/run_eval.jac
+fd4f04a23168be0f0a2e83ef87fdedad36ab61d33ff7ee59496645778b3b9b05  bench/batching/tools/sweep.jac
+6d789d3420f569c98241892706fba685c8c449320e15e3912280ab03056db559  src/sigil_chatgpt_py.py
+9e4e24ca021eb999f95494ea301b92e203f5efaedac39eefba3db15023fd0b52  jac.toml
+de1a97160428a3eac2aff88e03372cc8e9db411a82e36cc9840b93421a92d189  jac.lock

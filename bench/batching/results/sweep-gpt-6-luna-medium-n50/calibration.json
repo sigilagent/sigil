@@ -1,0 +1,15 @@
+{
+ "mode": "calibrate",
+ "model": "chatgpt-plan/gpt-6-luna",
+ "latency_s": 1.325,
+ "obs": {
+  "calls": 1,
+  "errors": 0,
+  "prompt_tokens": 13,
+  "completion_tokens": 5,
+  "cache_read_tokens": 0,
+  "cache_creation_tokens": 0,
+  "duration_ms": 1324.1
+ },
+ "error": ""
+}

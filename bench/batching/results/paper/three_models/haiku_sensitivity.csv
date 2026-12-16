@@ -1,0 +1,37 @@
+task,scenario,K,haiku55_usd,haiku45_usd,change_pct
+Review sentiment,all input uncached,1,0.0043466,0.043466,0.0
+Review sentiment,all input uncached,2,0.0060542,0.060542,39.28587861777
+Review sentiment,all input uncached,4,0.0034808,0.034808,-19.91901716284
+Review sentiment,all input uncached,8,0.0023554,0.023554,-45.81051856624
+Review sentiment,all input uncached,16,0.001771,0.01771,-59.25551005384
+Review sentiment,all input uncached,50,0.0010885,0.010885,-74.95743799752
+Review sentiment,calibrated prefix as reads,1,0.0012686,0.012686,0.0
+Review sentiment,calibrated prefix as reads,2,0.00453095,0.0453095,257.16143780545
+Review sentiment,calibrated prefix as reads,4,0.00268871,0.0268871,111.94308686741
+Review sentiment,calibrated prefix as reads,8,0.00192889,0.0192889,52.04871511903
+Review sentiment,calibrated prefix as reads,16,0.00152476,0.0152476,20.19233801041
+Review sentiment,calibrated prefix as reads,50,0.00102757,0.0102757,-18.99968469179
+Review sentiment,all input at cache read rate,1,0.0005405,0.005405,0.0
+Review sentiment,all input at cache read rate,2,0.00350855,0.0350855,549.13043478261
+Review sentiment,all input at cache read rate,4,0.00205853,0.0205853,280.85661424607
+Review sentiment,all input at cache read rate,8,0.00149473,0.0149473,176.54579093432
+Review sentiment,all input at cache read rate,16,0.00118573,0.0118573,119.37650323774
+Review sentiment,all input at cache read rate,50,0.00078943,0.0078943,46.05550416281
+Email extraction,all input uncached,1,0.0047843,0.047843,0.0
+Email extraction,all input uncached,2,0.0069662,0.069662,45.60541772046
+Email extraction,all input uncached,4,0.0043455,0.043455,-9.17166565642
+Email extraction,all input uncached,8,0.0031102,0.031102,-34.99153481178
+Email extraction,all input uncached,16,0.0023583,0.023583,-50.70752252158
+Email extraction,all input uncached,50,0.0016162,0.016162,-66.21867357816
+Email extraction,calibrated prefix as reads,1,0.0017063,0.017063,0.0
+Email extraction,calibrated prefix as reads,2,0.00544295,0.0544295,218.99138486784
+Email extraction,calibrated prefix as reads,4,0.00355341,0.0355341,108.25235890523
+Email extraction,calibrated prefix as reads,8,0.00268369,0.0268369,57.28125183145
+Email extraction,calibrated prefix as reads,16,0.00211206,0.0211206,23.78010900779
+Email extraction,calibrated prefix as reads,50,0.00155527,0.0155527,-8.85131571236
+Email extraction,all input at cache read rate,1,0.00081053,0.0081053,0.0
+Email extraction,all input at cache read rate,2,0.00429311,0.0429311,429.66700800711
+Email extraction,all input at cache read rate,4,0.00281739,0.0281739,247.59848494195
+Email extraction,all input at cache read rate,8,0.00215449,0.0215449,165.8124930601
+Email extraction,all input at cache read rate,16,0.00168339,0.0168339,107.69002998038
+Email extraction,all input at cache read rate,50,0.00123289,0.0123289,52.10911378974

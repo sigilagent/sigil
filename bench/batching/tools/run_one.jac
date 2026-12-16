@@ -32,6 +32,7 @@ import from src.compiler.mechanical.scenarios.keyed_mock { KeyedMock }
 import from src.compiler.mechanical.compiler { transpile_ir }
 import from src.sigil_observe { install as install_observe }
 import from src.sigil_claude_cc { install as install_claude_cc, is_claude_cc }
+import from src.sigil_chatgpt { install as install_chatgpt, is_chatgpt, plan_model }
 
 glob TAG_RE: any = re.compile(r"\[([a-z]\d{2})\]");
 
@@ -159,6 +160,10 @@ def _batch_metrics(mod: any) -> dict[str, any] {
 }
 
 def live_model(name: str) -> Model {
+    if is_chatgpt(name) {
+        install_chatgpt();
+        return Model(model_name=plan_model(name), config={"native_tools": False});
+    }
     if is_claude_cc(name) {
         install_claude_cc();
         return Model(model_name=name, config={"native_tools": False});
@@ -171,6 +176,10 @@ def calibrate(spec: dict[str, any]) -> dict[str, any] {
     install_observe(obs, "batching-calibrate");
     name = str(spec.get("model") or "claude-cc/haiku");
     if is_claude_cc(name) { install_claude_cc(); }
+    if is_chatgpt(name) {
+        install_chatgpt();
+        name = plan_model(name);
+    }
     import litellm;
     t0 = time.perf_counter();
     err = "";

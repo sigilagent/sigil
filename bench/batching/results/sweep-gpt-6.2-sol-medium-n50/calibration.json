@@ -1,0 +1,15 @@
+{
+ "mode": "calibrate",
+ "model": "chatgpt-plan/gpt-6.2-sol",
+ "latency_s": 2.241,
+ "obs": {
+  "calls": 1,
+  "errors": 0,
+  "prompt_tokens": 13,
+  "completion_tokens": 5,
+  "cache_read_tokens": 0,
+  "cache_creation_tokens": 0,
+  "duration_ms": 2240.7
+ },
+ "error": ""
+}

@@ -1,0 +1,25 @@
+objective,model,task,K,seconds,seconds_delta_pct,accuracy_pct,total_usd,total_usd_delta_pct
+Fastest,GPT-5.6 Luna,Review sentiment,4,5.6728,-31.92694458444,100.0,0.00270404,-0.60138214968
+Lowest cost,GPT-5.6 Luna,Review sentiment,50,12.4206,49.04600763194,100.0,0.00102428,-62.34818409057
+Lowest cost within baseline time,GPT-5.6 Luna,Review sentiment,16,7.2082,-13.50229198166,100.0,0.0015266,-43.88325246287
+Fastest,GPT-5.6 Luna,Email extraction,4,5.9282,-46.32004056648,100.0,0.00301068,-27.38350217077
+Lowest cost,GPT-5.6 Luna,Email extraction,50,16.8882,52.92295990438,100.0,0.00130788,-68.45441389291
+Lowest cost within baseline time,GPT-5.6 Luna,Email extraction,16,8.2918,-24.91759933355,100.0,0.00183036,-55.8523878437
+Fastest,GPT-6 Luna,Review sentiment,8,4.9382,-44.39590136246,100.0,0.000795,-38.718877669
+Lowest cost,GPT-6 Luna,Review sentiment,50,9.6112,8.22204706677,100.0,0.0003806,-70.66214445387
+Lowest cost within baseline time,GPT-6 Luna,Review sentiment,16,5.4884,-38.20065307961,100.0,0.0005843,-54.96030216604
+Fastest,GPT-6 Luna,Email extraction,8,6.9804,-25.60588297986,100.0,0.00100872,-35.14722900862
+Lowest cost,GPT-6 Luna,Email extraction,50,15.2126,62.12938292657,100.0,0.00084072,-45.94830911663
+Lowest cost within baseline time,GPT-6 Luna,Email extraction,16,8.8582,-5.59309389321,100.0,0.00092468,-40.55034074836
+Fastest,GPT-6.2 Sol,Review sentiment,4,4.507,-33.13849988132,100.0,0.017364,16.64651350262
+Lowest cost,GPT-6.2 Sol,Review sentiment,50,14.2018,110.68419178732,100.0,0.009388,-36.93403197635
+Lowest cost within baseline time,GPT-6.2 Sol,Review sentiment,16,6.2566,-7.18312366485,100.0,0.011338,-23.83447534596
+Fastest,GPT-6.2 Sol,Email extraction,4,6.7348,-20.15081096462,100.0,0.022556,10.07222330666
+Lowest cost,GPT-6.2 Sol,Email extraction,50,21.9896,160.71326946789,100.0,0.01368,-33.24224087449
+Lowest cost within baseline time,GPT-6.2 Sol,Email extraction,8,8.1868,-2.93559707863,100.0,0.018328,-10.5602186219
+Fastest,Claude Haiku*,Review sentiment,8,3.1282,-29.5640817797,100.0,0.00192889,52.04871511903
+Lowest cost,Claude Haiku*,Review sentiment,50,5.7586,29.66315410249,100.0,0.00102757,-18.99968469179
+Lowest cost within baseline time,Claude Haiku*,Review sentiment,1,4.4412,0.0,98.8,0.0012686,0.0
+Fastest,Claude Haiku*,Email extraction,4,3.5098,-36.85820170547,100.0,0.00355341,108.25235890523
+Lowest cost,Claude Haiku*,Email extraction,50,7.937,42.78775231173,100.0,0.00155527,-8.85131571236
+Lowest cost within baseline time,Claude Haiku*,Email extraction,1,5.5586,0.0,100.0,0.0017063,0.0

@@ -792,6 +792,7 @@ def _response(model: str, out: dict):
         choices=[Choices(finish_reason=out.get("finish") or "stop", index=0,
                          message=Message(content=out.get("text") or "", role="assistant"))],
         usage=Usage(prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
+                    completion_tokens_details=u.get("output_tokens_details"),
                     total_tokens=prompt_tokens + completion_tokens, cache_read_input_tokens=cached),
     )
     try:
