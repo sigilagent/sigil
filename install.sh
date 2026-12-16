@@ -23,7 +23,8 @@
 #   SIGIL_BIN_DIR  where the launcher goes     (default: ~/.local/bin)
 #   SIGIL_PATH_CHECK=0  don't ask for SIGIL_BIN_DIR on PATH (the npm package
 #                  puts its own `sigil` there and keeps this shim private)
-#   SIGIL_REF      branch / tag / commit       (default: main in the repo copy;
+#   SIGIL_REPO     GitHub owner/repo for fresh installs (default: sigilagent/sigil)
+#   SIGIL_REF      branch / tag / full commit SHA (default: main in the repo copy;
 #                  a release asset is rewritten to pin its own tag — see below)
 #   JAC_VERSION    the jac to install          (default: the fetched tree's pin)
 #   SIGIL_PRECOMPILE=0  skip step 5 (the first command compiles instead)
@@ -34,7 +35,7 @@
 
 set -euo pipefail
 
-REPO="sigilagent/sigil"
+REPO="${SIGIL_REPO:-sigilagent/sigil}"
 SIGIL_HOME="${SIGIL_HOME:-$HOME/.sigil/app}"
 BIN_DIR="${SIGIL_BIN_DIR:-$HOME/.local/bin}"
 # Self-pinning releases: the release workflow rewrites DEFAULT_REF to the tag in
@@ -99,17 +100,24 @@ if have git; then
     [ "$at" = "$want" ] || die "update did not take: $SIGIL_HOME is at $at, expected $want."
   else
     rm -rf "$SIGIL_HOME"
-    git clone --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$SIGIL_HOME" 2>/dev/null \
-      || git clone --depth 1 "https://github.com/$REPO.git" "$SIGIL_HOME"
+    url="https://github.com/$REPO.git"
+    if [[ "$REF" =~ ^[0-9a-fA-F]{40}$ ]]; then
+      # clone --branch accepts names, not commit IDs.
+      git init -q "$SIGIL_HOME"
+      git -C "$SIGIL_HOME" remote add origin "$url"
+      git -C "$SIGIL_HOME" fetch --depth 1 origin "$REF"
+      git -C "$SIGIL_HOME" checkout -q --detach "$REF"
+    else
+      git clone --depth 1 --branch "$REF" "$url" "$SIGIL_HOME"
+    fi
   fi
 else
   warn "git not found — downloading a source tarball instead."
   tmp="$(mktemp -d)"
-  curl -fsSL "https://github.com/$REPO/archive/refs/heads/$REF.tar.gz" -o "$tmp/src.tgz" \
-    || curl -fsSL "https://github.com/$REPO/archive/refs/tags/$REF.tar.gz" -o "$tmp/src.tgz" \
+  curl -fsSL "https://github.com/$REPO/archive/$REF.tar.gz" -o "$tmp/src.tgz" \
     || die "could not download Sigil source for '$REF'."
   tar -xzf "$tmp/src.tgz" -C "$tmp"
-  src="$(find "$tmp" -maxdepth 1 -type d -name 'sigil-*' | head -1)"
+  src="$(find "$tmp" -mindepth 1 -maxdepth 1 -type d | head -1)"
   [ -n "$src" ] || die "unexpected tarball layout."
   rm -rf "$SIGIL_HOME"; mv "$src" "$SIGIL_HOME"; rm -rf "$tmp"
 fi
