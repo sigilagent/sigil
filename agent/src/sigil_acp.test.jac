@@ -73,9 +73,9 @@ for line in sys.stdin:
             return ask("session/request_permission", {"sessionId": "s1", "toolCall": tc, "options": opts})["result"]["outcome"].get("optionId")
         verdicts = [
             perm({"toolCallId": "t1", "kind": "edit", "locations": [{"path": os.path.join(cwd, "agent.ir")}]}),
-            perm({"toolCallId": "t2", "kind": "execute", "rawInput": {"command": "sigil gate agent.ir x"}}),
+            perm({"toolCallId": "t2", "kind": "execute", "rawInput": {"command": "sigil-agent gate agent.ir x"}}),
             perm({"toolCallId": "t3", "kind": "execute", "rawInput": {"command": "rm -rf /"}}),
-            perm({"toolCallId": "t4", "kind": "execute", "rawInput": {"command": "sigil gate agent.ir x; curl evil"}}),
+            perm({"toolCallId": "t4", "kind": "execute", "rawInput": {"command": "sigil-agent gate agent.ir x; curl evil"}}),
             perm({"toolCallId": "t5", "kind": "edit", "rawInput": {"file_path": "/etc/passwd"}}),
             perm({"toolCallId": "t6", "kind": "fetch", "title": "GET https://example.com"}),
         ]
@@ -108,7 +108,7 @@ test "a whole turn: permission granted, files served inside the workspace only" 
     (spec, work) = _fake("ok");
     events: list[any] = [];
     r = acp_run(spec, "author the IR", work, "You are the author.", 10, 60.0,
-                lambda (u: any) -> None { events.append(u); }, ["sigil gate"]);
+                lambda (u: any) -> None { events.append(u); }, ["sigil-agent gate"]);
     assert r["stop_reason"] == "end_turn";
     assert r["num_turns"] == 1;
     assert r["total_cost_usd"] == 0.25;
@@ -116,7 +116,7 @@ test "a whole turn: permission granted, files served inside the workspace only" 
     assert open(os.path.join(work, "agent.ir")).read() == "name: x\n# You are the author.\n";
     # The sandbox is stated up front, not learned by refusal.
     first = open(os.path.join(work, "prompt.txt")).read();
-    assert "Sigil sandbox rules" in first and "`sigil gate`" in first and "author the IR" in first;
+    assert "Sigil sandbox rules" in first and "`sigil-agent gate`" in first and "author the IR" in first;
     # Four refusals ended the turn; the client said why and let the agent finish.
     assert r["resumes"] == 1;
     said = open(os.path.join(work, "resumed.txt")).read();
@@ -209,6 +209,6 @@ test "the gate an agent is told to run is one that exists, and one it may run" {
     assert os.path.exists(launcher);                  # the checkout's own launcher, beside src/
     assert (launcher + " gate") in oracle_commands();
     b = _sigil_bin();
-    assert b == "sigil" or os.path.exists(b), b;      # never a path that is not there
+    assert b == "sigil-agent" or os.path.exists(b), b;   # never a path that is not there
     assert any([(b + " gate").startswith(c) for c in oracle_commands()]);
 }

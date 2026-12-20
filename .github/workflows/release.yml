@@ -175,14 +175,14 @@ jobs:
           set -euo pipefail
           notes="$(mktemp)"
           cat > "$notes" <<EOF
-          Release **Sigil $TAG**: the skill compiler. SKILL.md in, a typed runnable agent harness out.
+          Release **Sigil agent $TAG**: SKILL.md in, a typed runnable agent harness out, on one graph.
 
           ## Install
 
           \`\`\`bash
           curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.sh | bash
           # or
-          npm install -g @sigilagent/sigil
+          npm install -g @sigilagent/sigil-agent
           \`\`\`
 
           Windows (PowerShell; runs Sigil in Docker Desktop or WSL2):
@@ -191,13 +191,13 @@ jobs:
           irm https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.ps1 | iex
           \`\`\`
 
-          The npm package (\`@sigilagent/sigil@${TAG#v}\`) is a launcher: the first time you
-          run \`sigil\`, it runs this release's installer for you.
+          The npm package (\`@sigilagent/sigil-agent@${TAG#v}\`) is a launcher: the first time you
+          run \`sigil-agent\`, it runs this release's installer for you.
 
           The installer fetches Sigil into \`~/.sigil/app\`, installs the native \`jac\` version
           this release is pinned to (replacing a different one in \`~/.local/bin\`), provisions
-          everything jac.toml declares, and drops a \`sigil\` launcher on your PATH. No root;
-          safe to re-run — \`sigil update\` does exactly that. Verify the download against
+          everything jac.toml declares, and drops a \`sigil-agent\` launcher on your PATH. No root;
+          safe to re-run — \`sigil-agent update\` does exactly that. Verify the download against
           \`install.sh.sha256\`.
 
           This release's installer is **pinned to $TAG** — it installs exactly this commit,
@@ -206,10 +206,10 @@ jobs:
           Then:
 
           \`\`\`bash
-          sigil setup                      # connect a model: ChatGPT sign-in, Claude Code, OpenRouter, Ollama, or a key
-          sigil serve                      # start the Observatory gateway
-          sigil login                      # once — caches a JWT
-          sigil solve "extract the tables from report.pdf as csv"
+          sigil-agent setup                # connect a model: ChatGPT sign-in, Claude Code, OpenRouter, Ollama, or a key
+          sigil-agent serve                # start the Observatory gateway
+          sigil-agent login                # once — caches a JWT
+          sigil-agent solve "extract the tables from report.pdf as csv"
           \`\`\`
 
           Docs: https://sigilagent.com · https://github.com/$GITHUB_REPOSITORY#readme
@@ -226,8 +226,8 @@ jobs:
               --notes-file "$notes"
           fi
 
-      # npm: `npm i -g @sigilagent/sigil` is the same release by another door. The
-      # package is npm/bin/sigil (a launcher) plus the installer pinned above, so
+      # npm: `npm i -g @sigilagent/sigil-agent` is the same release by another door. The
+      # package is npm/bin/sigil-agent (a launcher) plus the installer pinned above, so
       # it installs exactly this tag into ~/.sigil/app. Runs after the release
       # exists because the launcher's first run fetches the tag. npm never takes a
       # version twice, so a re-run that only refreshes assets skips the publish.
@@ -256,7 +256,7 @@ jobs:
           npm publish --access public --provenance
 
   # The container image (docker/Dockerfile): what install.ps1's Docker pathway pulls,
-  # ghcr.io/<repo>:<version> and :latest. Each architecture builds natively on its
+  # ghcr.io/<repo>-agent:<version> and :latest. Each architecture builds natively on its
   # own runner (jac's install under QEMU is slow enough to time out), pushes an
   # arch-suffixed tag, and the manifest job joins them under the version tag.
   image:
@@ -289,7 +289,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}-agent"
           ./docker/build.sh "$repo:${TAG#v}-$ARCH"
           docker push "$repo:${TAG#v}-$ARCH"
 
@@ -313,7 +313,7 @@ jobs:
           TAG: ${{ needs.release.outputs.tag }}
         run: |
           set -euo pipefail
-          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}-agent"
           v="${TAG#v}"
           tags=(-t "$repo:$v")
           newest="$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName -q '.[0].tagName')"

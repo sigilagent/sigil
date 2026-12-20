@@ -47,7 +47,7 @@ def canonicalize_ir(ir_text: str, name: str) -> str {
     # never sees closed — and it never raises, so nothing downstream ever says
     # the artifact is not actually YAML. That artifact is the skill's persisted
     # provenance: what a human opens when a compile goes wrong, and what
-    # `sigil gate` and `sigil relearn` re-read.
+    # `sigil-agent gate` and `sigil-agent relearn` re-read.
     #
     # Fires ONLY when the document needed the relaxer, so a well-formed IR is
     # untouched and the blast radius is exactly the defect class. Returns ""

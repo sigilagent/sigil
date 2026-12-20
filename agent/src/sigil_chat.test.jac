@@ -15,9 +15,9 @@ def _rows(txt: any) -> list[any] {
 
 test "inline emphasis and code render as styling, not literal source characters" {
     c = _console(60);
-    out = _guttered_markdown(c, "I'm **Sigil**, a *Claude* app. Run `sigil compile`.");
+    out = _guttered_markdown(c, "I'm **Sigil**, a *Claude* app. Run `sigil-agent compile`.");
     p = str(out.plain);
-    assert "Sigil" in p and "Claude" in p and "sigil compile" in p;
+    assert "Sigil" in p and "Claude" in p and "sigil-agent compile" in p;
     assert "**" not in p;     # the markdown was consumed, not printed verbatim
     assert "`" not in p;
     for ln in _rows(out) { assert ln.startswith(chr(0x2502)); }   # gutter │ on every line

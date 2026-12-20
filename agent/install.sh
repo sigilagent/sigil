@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Sigil installer — https://sigilagent.com
+# The Sigil agent's installer — https://sigilagent.com
 #
 #   curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | bash
 #
@@ -9,9 +9,11 @@
 #   2. makes sure the jac it runs on is the version it pins (jac.toml `jac-version`),
 #      installing that native `jac` binary into ~/.local/bin if yours differs
 #   3. provisions the runtime deps (PyYAML + the LLM runtime) into the project
-#   4. drops a `sigil` launcher onto your PATH  (~/.local/bin, override $SIGIL_BIN_DIR)
+#   4. drops a `sigil-agent` launcher onto your PATH  (~/.local/bin, override
+#      $SIGIL_BIN_DIR), and takes away the `sigil` shim an earlier install left there:
+#      `sigil` is the compiler's command now
 #   5. compiles Sigil once, where it will run, so the first command starts warm
-#   6. on a fresh install at a terminal: connects a model (`sigil setup`) and asks
+#   6. on a fresh install at a terminal: connects a model (`sigil-agent setup`) and asks
 #      whether Sigil should start when you log in
 #   7. starts Sigil (the scheduler and the Observatory); an update restarts
 #      whichever of them was already running, so they pick up the new code
@@ -22,7 +24,7 @@
 #   SIGIL_HOME     where the source lives      (default: ~/.sigil/app)
 #   SIGIL_BIN_DIR  where the launcher goes     (default: ~/.local/bin)
 #   SIGIL_PATH_CHECK=0  don't ask for SIGIL_BIN_DIR on PATH (the npm package
-#                  puts its own `sigil` there and keeps this shim private)
+#                  puts its own `sigil-agent` there and keeps this shim private)
 #   SIGIL_SOURCE_TARBALL  a source archive to install instead of downloading one
 #   SIGIL_REF      branch / tag / commit       (default: main in the repo copy;
 #                  a release asset is rewritten to pin its own tag — see below)
@@ -61,7 +63,7 @@ have() { command -v "$1" >/dev/null 2>&1; }
 
 printf '\n%s  ◆ Sigil installer%s\n\n' "$P" "$D"
 
-# A fresh install gets the wizard; an update (`sigil update` re-runs this script)
+# A fresh install gets the wizard; an update (`sigil-agent update` re-runs this script)
 # gets none of it, and restarts what was running instead. Both facts have to be
 # read before step 1 replaces the tree.
 FRESH=1
@@ -149,7 +151,7 @@ APP="$SIGIL_HOME"
 # fetched, so a release's installer and the tree it installs cannot disagree.
 # Unpinned, this installed whatever jac was newest — v0.37 made a jac.toml table
 # a hard error and every fresh install broke. Worse, an existing jac was kept
-# whatever its version, so `sigil update` left every earlier install (jac 0.36.1)
+# whatever its version, so `sigil-agent update` left every earlier install (jac 0.36.1)
 # on a jac whose `jac run` rejects the flags this tree passes.
 DEFAULT_JAC_VERSION="0.37.25"   # for a tree from before jac.toml carried the pin
 pinned="$(sed -n 's/^jac-version *= *"=*\([0-9][0-9.]*\)".*/\1/p' "$APP/jac.toml" 2>/dev/null | head -1 || true)"
@@ -196,7 +198,7 @@ fi
 # later with an unreadable AttributeError.
 # Do NOT re-list packages here: an explicit list silently drifts from jac.toml, and
 # a dependency added there but missed here breaks that feature on a fresh install
-# (this is exactly how `sigil chat` shipped broken with "No module named 'rich'").
+# (this is exactly how `sigil-agent chat` shipped broken with "No module named 'rich'").
 info "Provisioning dependencies (LLM runtime, chat REPL, everything jac.toml declares)…"
 # Keep the output: this is the first place an incompatible jac shows itself, and
 # discarding stderr turned "your runtime cannot parse jac.toml" into a one-line
@@ -238,29 +240,37 @@ rm -rf "$probe_dir"
 
 # ---- 4. launcher on PATH -----------------------------------------------------
 mkdir -p "$BIN_DIR"
-cat > "$BIN_DIR/sigil" <<EOF
+cat > "$BIN_DIR/sigil-agent" <<EOF
 #!/usr/bin/env bash
-# Sigil launcher shim — installed by install.sh
+# Sigil agent launcher shim — installed by install.sh
 # Capture the invocation directory BEFORE cd-ing, or the wrapper's
 # SIGIL_PWD default records the app dir and every relative path the
-# user typed (e.g. \`sigil compile ./SKILL.md\`) resolves wrong.
+# user typed (e.g. \`sigil-agent compile ./SKILL.md\`) resolves wrong.
 export SIGIL_PWD="\${SIGIL_PWD:-\$PWD}"
 # The jac this install verified (jac.toml's pin) — not whichever \`jac\` a
 # later shell finds first. SIGIL_JAC set by the caller still wins.
 export SIGIL_JAC="\${SIGIL_JAC:-$JAC_BIN}"
 cd "$APP" && exec ./sigil "\$@"
 EOF
-chmod +x "$BIN_DIR/sigil"
+chmod +x "$BIN_DIR/sigil-agent"
 chmod +x "$APP/sigil" 2>/dev/null || true
+
+# Until the compiler took the name, the agent's command was `sigil`, and an install
+# from then left its shim at $BIN_DIR/sigil. Take that shim away; a `sigil` that is
+# anything else (the compiler, or something of yours) stays where it is.
+if [ -f "$BIN_DIR/sigil" ] && grep -q '^# Sigil launcher shim — installed by install.sh$' "$BIN_DIR/sigil" 2>/dev/null; then
+  rm -f "$BIN_DIR/sigil"
+  info "The agent's command is sigil-agent now; \`sigil\` is the compiler's."
+fi
 
 # Run the launcher just installed. In this script SIGIL_HOME is the APP dir; to
 # Sigil itself SIGIL_HOME is the STATE dir (~/.sigil). Hand Sigil the second
 # meaning, never the first, or its graph and logs would land inside the app.
 run_sigil() {
   if [ -n "${SIGIL_STATE_HOME:-}" ]; then
-    env SIGIL_HOME="$SIGIL_STATE_HOME" "$BIN_DIR/sigil" "$@"
+    env SIGIL_HOME="$SIGIL_STATE_HOME" "$BIN_DIR/sigil-agent" "$@"
   else
-    env -u SIGIL_HOME "$BIN_DIR/sigil" "$@"
+    env -u SIGIL_HOME "$BIN_DIR/sigil-agent" "$@"
   fi
 }
 
@@ -311,7 +321,7 @@ if [ "$FRESH" = 0 ] && [ "${SIGIL_RELOWER:-1}" != 0 ]; then
     info "${summary:-relower: no compiled skills}"
   else
     warn "re-lowering did not finish; your skills keep their current modules."
-    warn "  log: $rlog   (retry: sigil relower)"
+    warn "  log: $rlog   (retry: sigil-agent relower)"
   fi
 fi
 
@@ -320,7 +330,7 @@ fi
 # the terminal itself. No terminal (CI, a provisioning script): no questions.
 #
 # The terminal's own device, not /dev/tty: on macOS, kqueue cannot watch the
-# /dev/tty alias, so `sigil setup` (a prompt_toolkit prompt) reading it sees
+# /dev/tty alias, so `sigil-agent setup` (a prompt_toolkit prompt) reading it sees
 # end-of-input at once and quits before its first question. The device it
 # stands for (/dev/ttys003, /dev/pts/0) works everywhere.
 term_dev() {
@@ -346,9 +356,9 @@ ask() {  # ask "question" Y|N  -> 0 for yes
 }
 if [ -n "$TTY" ]; then
   # Setup requires a connection and does not finish without one; ^C leaves it
-  # for later (`sigil setup`, or the first `sigil` asks again).
+  # for later (`sigil-agent setup`, or the first `sigil-agent` asks again).
   SIGIL_NO_DAEMON=1 SIGIL_NO_SERVE=1 run_sigil setup <"$TTYDEV" >"$TTYDEV" 2>&1 \
-    || warn "setup did not finish — run \`sigil setup\` when you are ready."
+    || warn "setup did not finish — run \`sigil-agent setup\` when you are ready."
 fi
 AUTOSTART="${SIGIL_AUTOSTART:-}"
 if [ -z "$AUTOSTART" ] && [ -n "$TTY" ]; then
@@ -358,7 +368,7 @@ SERVICE=""
 if [ "$AUTOSTART" = 1 ]; then
   if out="$(SIGIL_NO_DAEMON=1 SIGIL_NO_SERVE=1 run_sigil daemon install 2>&1)"; then
     SERVICE=1
-    info "Sigil starts at login (the scheduler and the Observatory). Undo: sigil daemon uninstall"
+    info "Sigil starts at login (the scheduler and the Observatory). Undo: sigil-agent daemon uninstall"
   else
     warn "could not add Sigil to login items:"
     printf '%s\n' "$out" | sed 's/^/    /' >&2
@@ -374,14 +384,14 @@ if [ "$FRESH" = 1 ]; then
   fi
   if [ -n "$SERVICE" ]; then
     # Installing the login service started it already (launchd RunAtLoad,
-    # systemd --now). A `sigil start` now would race it: neither has written its
+    # systemd --now). A `sigil-agent start` now would race it: neither has written its
     # pidfile yet, so each would start a second scheduler and Observatory.
     info "Starting Sigil through its login service…"
     for _ in $(seq 1 60); do pid_live daemon && break; sleep 1; done
     if pid_live daemon; then
       printf '    scheduler   : running (login service)\n    observatory : http://localhost:8199   (still building the web client, ~25s)\n'
     else
-      warn "the login service has not come up yet; \`sigil daemon status\` and \`sigil daemon logs\` say why."
+      warn "the login service has not come up yet; \`sigil-agent daemon status\` and \`sigil-agent daemon logs\` say why."
     fi
     STARTED=1
   elif [ "$START" = 1 ]; then
@@ -403,9 +413,9 @@ else
 fi
 
 # ---- done --------------------------------------------------------------------
-printf '\n%s  ✓ Sigil installed%s\n\n' "$G" "$D"
+printf '\n%s  ✓ Sigil agent installed%s\n\n' "$G" "$D"
 printf '    source     %s\n' "$APP"
-printf '    launcher   %s\n\n' "$BIN_DIR/sigil"
+printf '    launcher   %s\n\n' "$BIN_DIR/sigil-agent"
 
 case "${SIGIL_PATH_CHECK:-1}:$ORIG_PATH:" in
   0:*|false:*|no:*|off:*) : ;;
@@ -418,22 +428,22 @@ if [ "$FRESH" = 0 ]; then
 elif [ -n "$STARTED" ]; then
   cat <<'EOF'
   Sigil is running.
-    sigil                              # chat with your agent
-    sigil compile ./SKILL.md           # compile a skill
-    http://localhost:8199              # the Observatory (sigil observatory)
+    sigil-agent                        # chat with your agent
+    sigil-agent compile ./SKILL.md     # compile a skill
+    http://localhost:8199              # the Observatory (sigil-agent observatory)
 
   Docs: https://sigilagent.com   ·   https://github.com/sigilagent/sigil
 EOF
 else
   cat <<'EOF'
   Next:
-    sigil setup                        # connect a model: sign in with ChatGPT, Claude Code,
+    sigil-agent setup                  # connect a model: sign in with ChatGPT, Claude Code,
                                        # OpenRouter, a local Ollama, or paste a key
-    sigil start                        # the scheduler + the Observatory (http://localhost:8199)
-    sigil daemon install               # …and start them at login
+    sigil-agent start                  # the scheduler + the Observatory (http://localhost:8199)
+    sigil-agent daemon install         # …and start them at login
 
-    sigil                              # chat with your agent
-    sigil solve "turn report.pdf into a clean CSV"
+    sigil-agent                        # chat with your agent
+    sigil-agent solve "turn report.pdf into a clean CSV"
 
   Docs: https://sigilagent.com   ·   https://github.com/sigilagent/sigil
 EOF

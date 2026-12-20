@@ -131,7 +131,7 @@ def store_path() -> str {
     # resolve to DIFFERENT files — .jac/data/main.db and .jac/data/sigil.db.
     #
     # This used to be hardcoded to sigil.db, which stopped being true when
-    # main.jac moved into src/ (#153): `sigil where` — the one command whose
+    # main.jac moved into src/ (#153): `sigil-agent where` — the one command whose
     # whole job is answering "which agent am I talking to?" — then named a
     # store the CLI had not written to since.
     data = os.path.join(project_root(), ".jac", "data");
@@ -478,7 +478,7 @@ with entry {
 # has open. jac's per-anchor optimistic versioning is what keeps them honest,
 # but honest here means LOSING: when two processes read the Soul and both
 # commit, the second raises WriteConflict and its ENTIRE changeset is rolled
-# back. Measured on this repo: 8 concurrent `sigil teach` -> 3 died on
+# back. Measured on this repo: 8 concurrent `sigil-agent teach` -> 3 died on
 # "anchor <soul> changed concurrently (expected v3, found v4)", after each had
 # already printed its success line.
 #

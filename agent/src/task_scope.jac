@@ -1,4 +1,4 @@
-"""Task-scoped compilation — `sigil compile <SKILL.md> [--with <SKILL.md>]... --task <task.md>`.
+"""Task-scoped compilation — `sigil-agent compile <SKILL.md> [--with <SKILL.md>]... --task <task.md>`.
 
 A skill compiles to a program that covers the SKILL's procedure; a task wraps that
 procedure in its own inputs, output files and format. Run as a tool inside an agent

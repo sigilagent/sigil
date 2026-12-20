@@ -14,7 +14,7 @@ What is kept is the **spec loop** — every rule must quote the skill verbatim, 
 hallucinated obligation is dropped mechanically — and the **gate battery**, run
 against whatever the agent produced. What is replaced is the staged authoring: an
 agent with a workspace and the compile oracle on the command line can draft, run
-`sigil gate`, read the diagnostic and iterate, which is a loop no single slot call
+`sigil-agent gate`, read the diagnostic and iterate, which is a loop no single slot call
 can do.
 
 The trade is real and it is the reason this is opt-in (`--agent`): LIFT's view

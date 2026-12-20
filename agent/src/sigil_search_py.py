@@ -378,7 +378,7 @@ def access_token(pid: str, force_refresh: bool = False) -> str:
     spec = _spec(pid)
     rec = load_creds(pid)
     if not rec.get("access_token"):
-        raise SearchAuthError("not signed in to %s — run `sigil connect %s`" % (spec["label"], pid))
+        raise SearchAuthError("not signed in to %s — run `sigil-agent connect %s`" % (spec["label"], pid))
     if not force_refresh and _fresh(rec):
         return str(rec["access_token"])
     with _Lock(pid):
@@ -389,7 +389,7 @@ def access_token(pid: str, force_refresh: bool = False) -> str:
             return str(cur["access_token"])  # another process already refreshed it
         if not cur.get("refresh_token"):
             _forget_tokens(pid, cur)
-            raise SearchAuthError("the %s sign-in has expired — run `sigil connect %s`" % (spec["label"], pid))
+            raise SearchAuthError("the %s sign-in has expired — run `sigil-agent connect %s`" % (spec["label"], pid))
         tok = _form_post(str(cur["token_endpoint"]), {
             "grant_type": "refresh_token",
             "refresh_token": cur["refresh_token"],
@@ -402,7 +402,7 @@ def access_token(pid: str, force_refresh: bool = False) -> str:
             return str(out["access_token"])
         if str(tok.get("error") or "") in ("invalid_grant", "invalid_client", "unauthorized_client"):
             _forget_tokens(pid, cur)
-            raise SearchAuthError("the %s sign-in has expired — run `sigil connect %s`" % (spec["label"], pid))
+            raise SearchAuthError("the %s sign-in has expired — run `sigil-agent connect %s`" % (spec["label"], pid))
         raise SearchAuthError("could not refresh the %s sign-in (HTTP %s): %s" % (
             spec["label"], tok.get("_status"), tok.get("error_description") or tok.get("error") or "no reason given"))
 

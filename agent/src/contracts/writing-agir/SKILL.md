@@ -21,7 +21,7 @@ structure faithfully — not to improve the skill, and not to summarize it.
 Your draft is not accepted because it looks right. It is accepted because it clears
 three gates, and each one maps to a rule you must follow while drafting.
 
-**COMPILE — it must compile.** `sigil gate agent.ir <name>` lowers your IR and
+**COMPILE — it must compile.** `sigil-agent gate agent.ir <name>` lowers your IR and
 type-checks the result. Run it after every edit. It exits nonzero while the IR is
 broken and prints the exact diagnostic.
 
@@ -91,7 +91,7 @@ nowhere in the IR has been dropped, even if the IR compiles.
 
 7. **Verify.** Run the oracle:
 
-       sigil gate agent.ir <name>
+       sigil-agent gate agent.ir <name>
 
    Read the diagnostic, fix exactly what it names, run it again. Repeat until it
    prints `gate: ok`.
@@ -115,5 +115,5 @@ nowhere in the IR has been dropped, even if the IR compiles.
 
 ## When you are done
 
-`sigil gate agent.ir <name>` prints `gate: ok`, and every mandatory rule in
+`sigil-agent gate agent.ir <name>` prints `gate: ok`, and every mandatory rule in
 `rules.md` is traced by a node. Then stop and reply with the single word `DONE`.

@@ -283,15 +283,15 @@ def _arg(argv: list[any], i: int) -> str {
 # ---------------------------------------------------------------------------
 # One agent, wherever you invoke it.
 #
-# jac resolves the graph store relative to the WORKING DIRECTORY, so `sigil` run
+# jac resolves the graph store relative to the WORKING DIRECTORY, so `sigil-agent` run
 # from two directories was two different agents with two different memories,
 # skills and schedules — and the daemon, which has to pick one, would have been
 # a third. Every entry pins cwd to the project.
 #
 # That would break the paths a person typed, so the invocation directory is kept
-# (the `sigil` wrapper passes it as SIGIL_PWD before it cds) and every
+# (the launcher passes it as SIGIL_PWD before it cds) and every
 # user-supplied path resolves against it. The installed launcher already cd'd to
-# ~/.sigil/app, which is why `sigil compile ./SKILL.md` from anywhere else could
+# ~/.sigil/app, which is why `sigil-agent compile ./SKILL.md` from anywhere else could
 # never find the file.
 # ---------------------------------------------------------------------------
 glob _PWD0: str = "";
@@ -325,7 +325,7 @@ def _warn_no_ticker() -> None {
     dim = chr(27) + "[2m";
     rst = chr(27) + "[0m";
     print(dim + "   nothing is ticking the schedule right now — start it with "
-          + "`sigil daemon start` (background) or `sigil cron daemon` (foreground),"
+          + "`sigil-agent daemon start` (background) or `sigil-agent cron daemon` (foreground),"
           + " or these jobs never fire." + rst);
     return None;
 }
@@ -489,7 +489,7 @@ def _align_guest_root(data_dir: str) -> bool {
 
 # The Observatory's own port — NOT jac's 8000 default, so it never collides
 # with (or gets mistaken for) some other jac server. 8199 is the established
-# convention: the `sigil` launcher exports SIGIL_PORT (default 8199) and the
+# convention: the `sigil-agent` launcher exports SIGIL_PORT (default 8199) and the
 # docs' curl examples target it. Keep all three in sync.
 glob OBSERVATORY_PORT: str = "8199";
 
@@ -531,7 +531,7 @@ def _claim_port(port: str) -> bool {
         if stale { print("headless run — replacing the stale observatory."); }
     }
     if not doit {
-        print("leaving it alone. free the port (kill " + pid + ") or pick another:  sigil serve <port>");
+        print("leaving it alone. free the port (kill " + pid + ") or pick another:  sigil-agent serve <port>");
         sys.stdout.flush();
         return False;
     }
@@ -542,7 +542,7 @@ def _claim_port(port: str) -> bool {
     tries = 0;
     while (tries < 20) and _port_owner(port) { time.sleep(0.3); tries += 1; }
     if _port_owner(port) {
-        print("pid " + pid + " is still holding the port — kill -9 " + pid + " yourself, or:  sigil serve <port>");
+        print("pid " + pid + " is still holding the port — kill -9 " + pid + " yourself, or:  sigil-agent serve <port>");
         return False;
     }
     print("port " + port + " reclaimed.");
@@ -551,7 +551,7 @@ def _claim_port(port: str) -> bool {
 }
 
 def serve_observatory(port: str) {
-    # `sigil serve [port]` — run the full-stack server (REST API + Observatory
+    # `sigil-agent serve [port]` — run the full-stack server (REST API + Observatory
     # web UI) on the same graph as the CLI, on the Observatory's OWN port
     # (8199 unless overridden) — claimed strictly via _claim_port, never
     # silently moved. jac.toml pins the server's SQLite store to
@@ -602,7 +602,7 @@ def serve_observatory(port: str) {
     # preparation when the project's sources change under it ("Sources changed
     # during preparation; retry with the new revision"), and on this machine
     # they change every 30s: each `cron tick` and each skill run is a `jac run`
-    # of the same project. After `sigil update` the Observatory lost that race
+    # of the same project. After `sigil-agent update` the Observatory lost that race
     # three times running and stayed down. One that dies after the window is a
     # real crash, and one we stopped ourselves is not retried.
     retries = _to_int(os.getenv("SIGIL_SERVE_RETRIES") or "5", 5);
@@ -656,8 +656,8 @@ with entry:__main__ {
     # a variable already exported in the shell keeps its value.
     try { load_secret_env(); } except Exception as _senv { }
     argv = cli_args(sys.argv);
-    # No command on a real terminal is the chat, as it is for the bare `sigil`
-    # launcher; that covers a lone global flag too (`sigil --claude`). Piped or
+    # No command on a real terminal is the chat, as it is for the bare `sigil-agent`
+    # launcher; that covers a lone global flag too (`sigil-agent --claude`). Piped or
     # scripted, nothing is listening for a conversation, so it is the help.
     cmd = _arg(argv, 0) if argv else ("chat" if _interactive() else "help");
 
@@ -726,7 +726,7 @@ with entry:__main__ {
     if (cmd in ["chat", "compile", "solve", "relearn", "eval"]) and (not _CLAUDE_MODE) {
         import from src.sigil_setup { connection_gate }
         if not connection_gate(_interactive()) {
-            print("xx no model is connected — run `sigil setup` (or `sigil connect <provider>`)", file=sys.stderr);
+            print("xx no model is connected — run `sigil-agent setup` (or `sigil-agent connect <provider>`)", file=sys.stderr);
             sys.exit(1);
         }
     }
@@ -745,13 +745,13 @@ with entry:__main__ {
             print("observatory: " + str(_st["url"]));
             print("  open   : " + embed_url(str(_st["port"])));
             if _own {
-                print("  status : answering" + ("   (adopted: not started by sigil)" if _st["adopted"] else ""));
+                print("  status : answering" + ("   (adopted: not started by sigil-agent)" if _st["adopted"] else ""));
             } elif _st["running"] {
                 print("  status : starting — the web client is still building, ~25s");
             } else {
                 import from src.sigil_serve { serve_optout, serve_starting }
                 if serve_optout() {
-                    print("  status : stopped deliberately — `sigil serve start` to bring it back");
+                    print("  status : stopped deliberately — `sigil-agent serve start` to bring it back");
                 } elif serve_starting() {
                     print("  status : starting — the web client is still building, ~25s");
                 } else {
@@ -759,7 +759,7 @@ with entry:__main__ {
                 }
             }
             print("  graph  : " + str(_st["graph"]));
-            print("  log    : " + str(_st["log"]) + "   (sigil serve logs)");
+            print("  log    : " + str(_st["log"]) + "   (sigil-agent serve logs)");
             sys.exit(0);
         }
         if sub == "start" {
@@ -767,13 +767,13 @@ with entry:__main__ {
             if not r["ok"] { print("xx " + str(r["error"]), file=sys.stderr); sys.exit(1); }
             if r.get("starting") {
                 print("observatory starting — pid " + str(r["pid"]) + ", " + str(r["url"]));
-                print("  building the web client; it answers in ~30s (sigil serve status)");
+                print("  building the web client; it answers in ~30s (sigil-agent serve status)");
             } else {
                 print("observatory started — pid " + str(r["pid"]) + ", " + str(r["url"]));
             }
             print("  open: " + embed_url(str(r.get("port") or OBSERVATORY_PORT)));
-            print("  log : " + str(r["log"]) + "   (sigil serve logs)");
-            print("  stop: sigil serve stop");
+            print("  log : " + str(r["log"]) + "   (sigil-agent serve logs)");
+            print("  stop: sigil-agent serve stop");
         } elif sub == "stop" {
             r = serve_stop();
             if not r["ok"] { print("xx " + str(r["error"]), file=sys.stderr); sys.exit(1); }
@@ -785,7 +785,7 @@ with entry:__main__ {
                 print("observatory: running — pid " + str(s["pid"]) + ", " + str(s["url"])
                       + ("   (adopted: not started by `serve start`)" if s["adopted"] else ""));
             } else {
-                print("observatory: NOT running   (sigil serve start)");
+                print("observatory: NOT running   (sigil-agent serve start)");
             }
             print("  port  : " + str(s["port"]));
             print("  graph : " + str(s["graph"]));
@@ -861,7 +861,7 @@ with entry:__main__ {
             # A bare `connect` on a terminal is setup's first step on its own.
             setup_wizard();
         } elif cmd == "disconnect" {
-            if not _pid { print("usage: disconnect <provider>   (see `sigil connections`)"); }
+            if not _pid { print("usage: disconnect <provider>   (see `sigil-agent connections`)"); }
             else {
                 _d = disconnect(_pid);
                 print(("ok  " if _d["ok"] else "--  ") + str(_d["detail"]));
@@ -1064,7 +1064,7 @@ with entry:__main__ {
             print("scheduler   : " + ("stopped (pid " + str(d["pid"]) + ")" if d["ok"] else str(d["error"])));
             print("observatory : " + ("stopped (pid " + str(v["pid"]) + ")" if v["ok"] else str(v["error"])));
             print("");
-            print("both stay down until `sigil start` — ordinary commands will not revive them.");
+            print("both stay down until `sigil-agent start` — ordinary commands will not revive them.");
         } else {
             iv = _to_int(_arg(argv, 1), 30);
             d = daemon_start(iv);
@@ -1079,7 +1079,7 @@ with entry:__main__ {
             }
             print("");
             print("  graph : " + graph_path());
-            print("  logs  : sigil daemon logs · sigil serve logs");
+            print("  logs  : sigil-agent daemon logs · sigil-agent serve logs");
             # Already-running is success for a command whose job is "make it so",
             # so only a real failure to come up is worth a non-zero exit.
             _hard = (not d["ok"]) and ("already running" not in str(d["error"]));
@@ -1098,22 +1098,22 @@ with entry:__main__ {
             iv = _to_int(_arg(argv, 2), 30);
             r = daemon_start(iv);
             if not r["ok"] { print("xx " + str(r["error"]), file=sys.stderr); sys.exit(1); }
-            print("sigil daemon started — pid " + str(r["pid"]) + ", ticking every "
+            print("sigil-agent daemon started — pid " + str(r["pid"]) + ", ticking every "
                   + str(iv) + "s");
             print("  graph : " + str(r["graph"]));
-            print("  log   : " + str(r["log"]) + "   (sigil daemon logs)");
+            print("  log   : " + str(r["log"]) + "   (sigil-agent daemon logs)");
         } elif sub == "stop" {
             r = daemon_stop();
             if not r["ok"] { print("xx " + str(r["error"]), file=sys.stderr); sys.exit(1); }
-            print("sigil daemon stopped (pid " + str(r["pid"]) + ")");
+            print("sigil-agent daemon stopped (pid " + str(r["pid"]) + ")");
         } elif (sub == "status") or (not sub) {
             s = daemon_status();
             if s["running"] {
-                print("sigil daemon: running — pid " + str(s["pid"])
+                print("sigil-agent daemon: running — pid " + str(s["pid"])
                       + ", up " + human_secs(int(s["uptime_s"]))
                       + ", tick " + str(s["interval_s"]) + "s");
             } else {
-                print("sigil daemon: NOT running   (sigil daemon start)");
+                print("sigil-agent daemon: NOT running   (sigil-agent daemon start)");
             }
             print("  graph   : " + str(s["graph"]));
             print("  log     : " + str(s["log"]));
@@ -1127,7 +1127,7 @@ with entry:__main__ {
                 if missing { line += "   (not connected: " + ", ".join(missing) + ")"; }
                 print("  channels: " + line);
             }
-            print("  at login: " + str(s["service"]) + "   (sigil daemon install)");
+            print("  at login: " + str(s["service"]) + "   (sigil-agent daemon install)");
         } elif sub == "logs" {
             print(daemon_logs(_to_int(_arg(argv, 2), 40)));
         } elif sub == "install" {
@@ -1429,14 +1429,14 @@ with entry:__main__ {
                             print("      (no safe suggestion — edit by hand or answer via compile --clarify)");
                         }
                     }
-                    print("re-run `sigil lint " + path + " --fix` in a terminal to apply fixes interactively.");
+                    print("re-run `sigil-agent lint " + path + " --fix` in a terminal to apply fixes interactively.");
                 }
             }
         }
     } elif cmd == "mcp-serve" {
         # mcp-serve — expose this agent's compiled skills to any MCP client (a
         # Claude Code session, most usefully) as one tool per skill:
-        #   claude mcp add sigil -- sigil mcp-serve
+        #   claude mcp add sigil -- sigil-agent mcp-serve
         # Sigil's own functions are passed in so the server module stays free of
         # graph imports — including `tool_allowed`, so the skills served here are
         # the same set the agent's own tool-belt gets: a skill the operator denied
@@ -1612,7 +1612,7 @@ with entry:__main__ {
                 print("  " + human_secs(int(a["age_s"])) + " ago  " + str(a["cmd"])[:100]);
             }
             if pend {
-                print("   approve one with: sigil approvals approve \"<cmd-prefix>\" allow-always");
+                print("   approve one with: sigil-agent approvals approve \"<cmd-prefix>\" allow-always");
                 if daemon_running() {
                     # A blocked command in a background run is not a hang — it
                     # ran, was refused, and said so. Point at the reason.
@@ -1743,8 +1743,8 @@ with entry:__main__ {
         import from src.sigil_setup { setup_wizard }
         if not _interactive() {
             print("setup asks questions, so it needs a terminal. Connect without one:");
-            print("  sigil connect openai <key>      (or anthropic | gemini | zai | openrouter)");
-            print("  sigil connections               what is connected, and which tiers can run");
+            print("  sigil-agent connect openai <key>      (or anthropic | gemini | zai | openrouter)");
+            print("  sigil-agent connections               what is connected, and which tiers can run");
         } elif not setup_wizard() { sys.exit(1); }
     } elif cmd == "config" {
         # `config` alone -> interactive editor; `config <key> <value>` -> set one key.
@@ -1755,8 +1755,8 @@ with entry:__main__ {
             config_menu();
         }
     } else {
-        print("Sigil — the skill compiler. Compile a SKILL.md into a runnable agent;");
-        print("                            skills, config & memory all live on one graph.");
+        print("Sigil agent — compile a SKILL.md into a runnable agent; skills, config");
+        print("              & memory all live on one graph. (`sigil` is the AG-IR compiler.)");
         print("");
         print("compile & run skills");
         print("  compile <SKILL.md> [-e|--eject [out.jac]] [--agent]   gated compile onto the graph; -e ejects a standalone runnable .jac");
@@ -1785,11 +1785,11 @@ with entry:__main__ {
         print("  --claude                            global flag: run EVERY model tier on your Claude Code CLI");
         print("  --claude compile <SKILL.md> --agent   let a Claude Code session author the AG-IR against the oracle");
         print("  mcp-serve                           serve compiled skills to Claude Code as tools:");
-        print("                                        claude mcp add sigil -- sigil mcp-serve");
+        print("                                        claude mcp add sigil -- sigil-agent mcp-serve");
         print("");
         print("use it");
         print("  chat [--classic]                    the whole agent from one conversation, full-screen (--classic: inline)");
-        print("                                      (bare `sigil` on a terminal opens it too)");
+        print("                                      (bare `sigil-agent` on a terminal opens it too)");
         print("  start | kill                        bring the scheduler + Observatory up, or put both down and keep them down");
         print("  observatory                         where to open the web UI — the scheduler and server come up on their own");
         print("  serve [port]                        run the Observatory in THIS terminal instead (own port 8199, claimed strictly — never falls back)");

@@ -104,7 +104,7 @@ def schedule_task(name: str, kind: str, spec: str, task: str) -> str {
         # The model has to be able to say this out loud. Answering "scheduled!"
         # while nothing ticks is how a job sat at runs=0 for a week.
         out += "\nWARNING: no scheduler is running, so this job will NOT fire yet — "
-               + "the user needs to start one with `sigil daemon start`.";
+               + "the user needs to start one with `sigil-agent daemon start`.";
     }
     return out;
 }
@@ -115,7 +115,7 @@ say so — a job with runs=0 and no scheduler has not failed, it has never been 
 def list_scheduled() -> str {
     out = _cron_cli(["list"]);
     if scheduler_running() { out += "\nscheduler: running"; }
-    else { out += "\nscheduler: NOT RUNNING — nothing will fire until `sigil daemon start` is run"; }
+    else { out += "\nscheduler: NOT RUNNING — nothing will fire until `sigil-agent daemon start` is run"; }
     return out;
 }
 
@@ -198,7 +198,7 @@ def propose_agent(name: str = "", summary: str = "", skill_md: str = "") -> str 
 # (web/builder/). These three tools read and change THAT text, not the library:
 # the edited text goes back with the reply, lands on the canvas as one undoable
 # step, and nothing is saved until the person presses Save. Every write runs the
-# same gate as `sigil gate` (sigil_builder.gate_report) and hands the verdict back.
+# same gate as `sigil-agent gate` (sigil_builder.gate_report) and hands the verdict back.
 # ---------------------------------------------------------------------------
 def _canvas_on() -> bool { return bool(_CANVAS.get("on")); }
 
@@ -352,7 +352,7 @@ def list_skills() -> str {
 # the user named it, or list_skills just printed it.
 #
 # Both doors run through `run_skill`: same policy filter, same approval gate,
-# same live node trace, same in-process graph. Neither is ws_exec("sigil solve …"),
+# same live node trace, same in-process graph. Neither is ws_exec("sigil-agent solve …"),
 # which would boot a SECOND sigil process against the same database.
 # ---------------------------------------------------------------------------
 sem use_skill = """Run an ALREADY-COMPILED skill from this agent's library on a task, BY
@@ -360,7 +360,7 @@ NAME. Every compiled skill also appears in your tool list as its own `skill_…`
 a description of what it is for — reach for THAT when you are picking a skill for a task.
 Use this one when you already have the exact signature in hand (the user named it, or
 list_skills printed it). It runs in this process on this graph, streams each step live,
-and returns the skill's report. NEVER run `sigil solve` through ws_exec — that boots a
+and returns the skill's report. NEVER run `sigil-agent solve` through ws_exec — that boots a
 second copy of this agent against the same database. A run may take minutes (it fetches,
 generates, verifies); that is normal — wait for it.""";
 sem use_skill.signature = "The compiled skill's signature exactly as listed (e.g. 'hackernews_relevant_posts').";
@@ -467,7 +467,7 @@ def connect_model(provider: str) -> str {
     if pid in KEYED {
         return (label + " connects with an API key (" + str(KEYED[pid][3]) + "). Do not ask for the key in chat: "
                 + "it would be sent to the model and kept in the transcript. Tell the user to run /connect " + pid
-                + " here (it asks without echoing), or `sigil connect " + pid + "`, or use the Observatory's "
+                + " here (it asks without echoing), or `sigil-agent connect " + pid + "`, or use the Observatory's "
                 + "Model providers page.");
     }
     return label + ": " + str(st["detail"]) + ". To connect it: " + how_to(pid) + ".";
@@ -561,10 +561,10 @@ Guidance:
   reliable at its own job than you are improvising the same procedure. If a skill tool
   returns BLOCKED or DENIED, the operator has gated it — say so plainly and stop, don't
   reimplement it to get around the gate. use_skill(signature, task) is the same runner
-  by name, for when you already have the signature. NEVER run `sigil solve` (or any
+  by name, for when you already have the signature. NEVER run `sigil-agent solve` (or any
   `sigil …`) through ws_exec — that boots a SECOND copy of this agent against the same
   database. If the skill is WRITTEN DOWN but not compiled (a SKILL.md), compile that
-  document with sigil_compile: never `sigil compile` through ws_exec, and never
+  document with sigil_compile: never `sigil-agent compile` through ws_exec, and never
   learn_skill. When it lives in a repo, fetch it first — for GitHub use the raw URL, e.g.
   web_fetch("https://raw.githubusercontent.com/<org>/<repo>/main/<path>/SKILL.md") —
   ws_write it into the workspace, then sigil_compile that path. It runs in this process
@@ -592,7 +592,7 @@ Guidance:
   run_scheduled_now to fire one immediately. Scheduled jobs only fire while a scheduler
   process is running; list_scheduled tells you whether one is. If it is not, a job at
   runs=0 has not failed — it has never been tried, and the fix is for the user to run
-  `sigil daemon start`. Say that plainly instead of speculating about timers.
+  `sigil-agent daemon start`. Say that plainly instead of speculating about timers.
 - Memory: remember_fact for durable facts the user will want later; recall_memory to
   look them up.
 - Independent sub-tasks: use spawn_parallel to run them at once; spawn_subagent for one.
@@ -646,7 +646,7 @@ def _refresh_info(message: str) -> None {
     wi = workspace_info();
     # The skill SHELF, not a count. `compiled_skills: 4` told the model something
     # existed and nothing about what — so it went reading compiled source and
-    # shelling out `sigil solve` to discover what it already owned. Each entry
+    # shelling out `sigil-agent solve` to discover what it already owned. Each entry
     # now leads with the TOOL NAME it answers to, so the shelf and the tool list
     # are visibly the same shelf: the model sees `skill_clean_csv` here and finds
     # `skill_clean_csv` among its tools. Policy-denied skills are absent from
@@ -834,7 +834,7 @@ def _plain_history(h: list[any]) -> list[any] {
 def channel_chat_turn(message: str, history: list[any], surface: str,
                       channel: str = "", peer: str = "") -> dict[str, any] {
     # One turn of a channel's own ongoing conversation: the same agent, tools and
-    # approvals as `sigil chat`, continuing from `history` (the channel's stored
+    # approvals as `sigil-agent chat`, continuing from `history` (the channel's stored
     # messages) and handing the new history back to be stored. `surface` tells
     # the model where the reply is read, so a WhatsApp answer is not a markdown
     # table. A bridge runs this in a fresh process; the webhook endpoint runs it

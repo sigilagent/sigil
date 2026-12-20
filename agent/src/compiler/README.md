@@ -6,7 +6,7 @@ classic compiler:
 ```
 src/compiler/
   check.jac          gate_report / check_report: the compile oracle on one AG-IR text,
-                     shared by `sigil gate` and the Studio editor
+                     shared by `sigil-agent gate` and the Studio editor
   mechanical/        the LOWER back-end — deterministic, judgment-free
     compiler.jac       transpile_ir(ir_text, name) -> .jac source
     assets/            runtime helpers injected verbatim into generated modules
@@ -31,9 +31,9 @@ The compiler alone, `sigil` (`check` and `lower` over an AG-IR that already exis
 with no model call), is its own project: `compiler/` at the repository root. It
 carries the back-end half of this tree and none of the lift.
 
-Wiring: there is ONE compile pathway. `sigil compile` and `sigil register-skill
+Wiring: there is ONE compile pathway. `sigil-agent compile` and `sigil-agent register-skill
 <SKILL.md>` both run `compile_skill` (raise2 by default; `SIGIL_FRONTEND=legacy|staged`
-selects the older front-ends), and `sigil relearn` recompiles a skill's stored
+selects the older front-ends), and `sigil-agent relearn` recompiles a skill's stored
 source through the same engine at a bumped version.
 
 **The raise contract is the paper's validate-and-repair loop.** A lift fails when
@@ -51,8 +51,8 @@ also fails on warnings, for CI.
 The first-class entry is the CLI:
 
 ```bash
-sigil compile ./SKILL.md                 # gated AI lift -> TaskGraph on the graph
-sigil compile ./SKILL.md -e agent.jac    # ...and EJECT one runnable program:
+sigil-agent compile ./SKILL.md                 # gated AI lift -> TaskGraph on the graph
+sigil-agent compile ./SKILL.md -e agent.jac    # ...and EJECT one runnable program:
 ./agent.jac "extract the tables"         #    shebang'd, self-contained, executable
 SIGIL_MODEL=ollama_chat/qwen3:8b ./agent.jac "..."   # pick the execution model
 ```
