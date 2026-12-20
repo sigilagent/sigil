@@ -11,7 +11,7 @@ Use them three ways:
 - **As worked examples** — copy the archetype closest to your task and adapt it.
 - **As a starter library** — register one directly, no model call:
   ```bash
-  sigil register-skill docs/reference/agir-cookbook/<name>.agir agir
+  sigil-agent register-skill docs/reference/agir-cookbook/<name>.agir agir
   ```
 - **As regression fixtures** — `src/compiler/mechanical/cookbook.test.jac` gates
   every `.agir` here, so a compiler change that breaks a golden IR fails loudly.

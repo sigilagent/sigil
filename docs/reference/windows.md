@@ -1,14 +1,22 @@
-# Sigil on Windows
+# The Sigil agent on Windows
 
-Sigil runs on jac, and jac ships no Windows build yet. So on Windows, Sigil runs on
-Linux underneath, through Docker Desktop or WSL2. One installer sets up either one
-and gives you a `sigil` command in PowerShell and cmd that forwards to it:
+The compiler, `sigil`, is a native Windows program: its installer puts `sigil.exe` on
+your PATH, and nothing else is needed ([the compiler's guide](../../compiler/docs/guide.md)).
+This page is about the agent.
+
+The agent runs on jac, and jac ships no Windows build yet. So on Windows the agent runs
+on Linux underneath, through Docker Desktop or WSL2. One installer sets up either one
+and gives you a `sigil-agent` command in PowerShell and cmd that forwards to it:
 
 ```powershell
 irm https://github.com/sigilagent/sigil/releases/latest/download/install.ps1 | iex
 ```
 
-It needs no Administrator rights. Running it again updates the install, and so does `sigil update`.
+It needs no Administrator rights. Running it again updates the install, and so does `sigil-agent update`.
+
+An install from before the compiler took the name `sigil` left a `sigil.cmd` in that
+folder. The installer removes it, and the login task, if you had one, moves to the
+new command.
 
 ## Which pathway you get
 
@@ -16,7 +24,7 @@ It needs no Administrator rights. Running it again updates the install, and so d
 |---|---|---|
 | Picked when | Docker Desktop is running | Docker is not running and a WSL distro exists |
 | Force it with | `$env:SIGIL_MODE = "docker"` | `$env:SIGIL_MODE = "wsl"` |
-| What runs | the `sigil` container from `ghcr.io/sigilagent/sigil` | the regular Linux install (`install.sh`) inside your distro |
+| What runs | the `sigil` container from `ghcr.io/sigilagent/sigil-agent` | the regular Linux install (`install.sh`) inside your distro |
 | Your files | your user folder, mounted at `/host` | every drive, under `/mnt/c`, `/mnt/d`, ... |
 | Model-written code | stays inside the container | runs as you in the distro, as on Linux |
 | Start at login | the container restarts with Docker Desktop (turn on "Start Docker Desktop when you sign in") | a scheduled task named `Sigil`, offered by the installer |
@@ -29,20 +37,20 @@ If neither is ready, the installer tells you how to get one:
 ## Using it
 
 ```powershell
-sigil                          # chat with your agent
-sigil setup                    # connect a model
-sigil compile .\SKILL.md       # paths are translated for you
-sigil solve "turn C:\Users\me\report.pdf into a clean CSV"
+sigil-agent                          # chat with your agent
+sigil-agent setup                    # connect a model
+sigil-agent compile .\SKILL.md       # paths are translated for you
+sigil-agent solve "turn C:\Users\me\report.pdf into a clean CSV"
 ```
 
 The Observatory is at http://localhost:8199. After Sigil starts it takes a minute or two
 to come up, because it rebuilds its web client.
 
-**Paths.** The `sigil` command maps two things onto Sigil's side: the folder you run it
+**Paths.** The `sigil-agent` command maps two things onto Sigil's side: the folder you run it
 from, and any argument that names a file or folder that exists. That covers relative
 paths such as `.\SKILL.md` as well as absolute ones such as `C:\data\a.csv`. A path written
 inside a sentence, like the `solve` example above, is passed through unchanged.
-- In the Docker pathway the container only sees your user folder (`/host`). Run `sigil`
+- In the Docker pathway the container only sees your user folder (`/host`). Run `sigil-agent`
   from somewhere inside it, or set `$env:SIGIL_WORKSPACE` to another folder before
   installing.
 - In WSL, `C:\x` becomes `/mnt/c/x`.
@@ -61,7 +69,7 @@ container receives the sign-in on port 1455, which it publishes only on localhos
 **Claude Code using Sigil's skills** ([claude-code](claude-code.md)) works the same as on macOS:
 
 ```powershell
-claude mcp add sigil -- sigil mcp-serve
+claude mcp add sigil -- sigil-agent mcp-serve
 ```
 
 ## Memory
@@ -79,7 +87,7 @@ swap=8GB
 
 ## Updating and removing
 
-`sigil update` re-runs the installer. In the Docker pathway it replaces the container
+`sigil-agent update` re-runs the installer. In the Docker pathway it replaces the container
 and keeps your graph, compiled skills and settings, which live in the `sigil-graph`,
 `sigil-skills` and `sigil-state` volumes.
 
@@ -95,11 +103,11 @@ To remove the WSL pathway:
 
 ```powershell
 Unregister-ScheduledTask Sigil -Confirm:$false
-wsl -- rm -rf ~/.sigil ~/.local/bin/sigil
+wsl -- rm -rf ~/.sigil ~/.local/bin/sigil-agent
 Remove-Item -Recurse "$env:LOCALAPPDATA\Sigil"
 ```
 
-Both leave the `sigil` folder on your user PATH (`%LOCALAPPDATA%\Sigil\bin`). It is
+Both leave the agent's folder on your user PATH (`%LOCALAPPDATA%\Sigil\bin`). It is
 harmless once empty.
 
 ## The image on its own
@@ -111,8 +119,8 @@ docker run -d --name sigil --init --restart unless-stopped \
   -p 127.0.0.1:8199:8199 -p 127.0.0.1:1455:1455 \
   -v sigil-state:/home/jac/.sigil -v sigil-graph:/opt/jac/state/pg \
   -v sigil-skills:/opt/sigil/app/src/crystallized \
-  -v "$HOME:/host" ghcr.io/sigilagent/sigil:latest
-docker exec -it -w /host sigil sigil      # chat
+  -v "$HOME:/host" ghcr.io/sigilagent/sigil-agent:latest
+docker exec -it -w /host sigil sigil-agent      # chat
 ```
 
 Run every command in that one container with `docker exec`. Never start a second

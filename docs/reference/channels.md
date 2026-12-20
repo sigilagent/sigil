@@ -5,13 +5,13 @@ for messages, hands each to the agent, and sends the reply back. The daemon supe
 bridges, so a channel stays connected with nothing open on screen.
 
 ```bash
-sigil channel connect <name> <kind>     # register the channel + a token SecretRef
-export TELEGRAM_BOT_TOKEN=…             # the credential itself never touches the graph
-sigil daemon start                      # the daemon brings the bridge up and keeps it up
-sigil channel list                      # …  connected
+sigil-agent channel connect <name> <kind>     # register the channel + a token SecretRef
+export TELEGRAM_BOT_TOKEN=…                   # the credential itself never touches the graph
+sigil-agent daemon start                      # the daemon brings the bridge up and keeps it up
+sigil-agent channel list                      # …  connected
 ```
 
-Run one in the foreground when you want to watch it: `sigil channel run <name>`.
+Run one in the foreground when you want to watch it: `sigil-agent channel run <name>`.
 
 ## Guided setup
 
@@ -20,9 +20,9 @@ Ask in chat ("how do I connect Telegram?") — the agent uses `connect_channel` 
 CLI:
 
 ```bash
-sigil channel setup <kind>              # step-by-step: token -> env var -> wiring
-sigil channel connect <name> <kind>     # register the Channel node + a token SecretRef
-sigil channel list
+sigil-agent channel setup <kind>              # step-by-step: token -> env var -> wiring
+sigil-agent channel connect <name> <kind>     # register the Channel node + a token SecretRef
+sigil-agent channel list
 ```
 
 ## How each connects
@@ -49,7 +49,7 @@ it in the channel config as `<credential>|<target>`.
 ## Sending
 
 ```bash
-sigil channel send <channel> <peer> "<text>"
+sigil-agent channel send <channel> <peer> "<text>"
 ```
 
 The result says which of two things happened — `delivered`, or `recorded but NOT
@@ -63,7 +63,7 @@ and its result is sent there. See [automation-and-cron](automation-and-cron.md).
 
 A long-lived process serves the graph it loaded at startup. A bridge that answered
 in-process would reply out of a snapshot — a fact you taught an hour ago missing, a skill
-compiled since invisible. Every message is handed to a fresh `sigil channel inbound`
+compiled since invisible. Every message is handed to a fresh `sigil-agent channel inbound`
 subprocess, which reads the current graph; the bridge only moves bytes.
 
 That costs one process start per message and buys an agent that knows what it learned
@@ -73,11 +73,11 @@ five minutes ago.
 
 A channel has a `dm_scope` — `main` (one shared transcript), `per-peer` (default; each
 peer keeps its own), or `per-channel-peer`. Transcripts persist as `Session` nodes and
-reset daily. Manage them with `sigil session list|show|reset`.
+reset daily. Manage them with `sigil-agent session list|show|reset`.
 
-Messages support reactions, threads, and edits (`sigil channel react|edit|history`).
+Messages support reactions, threads, and edits (`sigil-agent channel react|edit|history`).
 
 ## Changing a channel's configuration
 
 A bridge resolves its credentials once, at start. After changing a token or a channel's
-kind, run `sigil daemon restart` so the bridge picks it up.
+kind, run `sigil-agent daemon restart` so the bridge picks it up.

@@ -466,11 +466,14 @@ faithfulness/quality notes — worth addressing, but the agent runs. `fatal`
 Draft, then run the compile oracle, then fix exactly what it names:
 
 ```bash
-sigil gate agent.ir <name>
+sigil-agent gate agent.ir <name>
+# or, with the compiler alone:
+sigil check agent.ir
 ```
 
 This lowers your IR and type-checks the result — the same oracle the pipeline
-uses. It exits nonzero while the IR is broken and prints the exact diagnostic
+uses (`sigil check` runs the compiler's half of it: names, the gate, then every
+target). It exits nonzero while the IR is broken and prints the exact diagnostic
 (errors first). The loop:
 
 1. **Draft** the AG-IR.
@@ -613,7 +616,7 @@ edges:
   AG-IRs, one per archetype (a code pipeline, a model-judgment pipeline, an
   OBSERVE→transform→ACT read/writer, an HIL gate, a tool-belt unit, a
   knowledge-heavy skill). Each is a worked example you can copy and adapt, and
-  each is registrable directly: `sigil register-skill <file>.agir agir`.
+  each is registrable directly: `sigil-agent register-skill <file>.agir agir`.
 - **`docs/reference/ais-spec.md`** — the normative AIS specification, including
   the advanced control instructions (`LOOP`, `PARALLEL`, `CALL`) this guide only
   sketches.

@@ -570,7 +570,7 @@
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:22px;max-width:1040px;margin:0 auto">
       <figure style="margin:0">
-        <img src="assets/term-compile.svg" alt="sigil compile — the live build view" style="width:100%;border-radius:14px;display:block"/>
+        <img src="assets/term-compile.svg" alt="sigil-agent compile — the live build view" style="width:100%;border-radius:14px;display:block"/>
         <figcaption style="text-align:center;color:var(--muted);font-size:14px;margin-top:12px"><b style="color:var(--text)">Compiling</b> is a live build view — every stage, with counts and timing.</figcaption>
       </figure>
       <figure style="margin:0">
@@ -953,7 +953,7 @@ claude mcp add sigil <span class="p">--</span> <span class="k">sigil</span> mcp-
       <div class="what"><div class="k">01</div><h4>Native runtime</h4><p>Installs one small self-contained program; no Python, no dependencies to manage.</p></div>
       <div class="what"><div class="k">02</div><h4>Fetches Sigil</h4><p>Clones the source into <code>~/.sigil/app</code> (or a tarball if you have no git).</p></div>
       <div class="what"><div class="k">03</div><h4>Provisions dependencies</h4><p>One <code>jac install</code>: the model backend (litellm), the compiler's PyYAML, and the chat REPL.</p></div>
-      <div class="what"><div class="k">04</div><h4>Puts <code>sigil</code> on PATH</h4><p>A launcher so <code>sigil serve</code> / <code>sigil solve</code> work from anywhere.</p></div>
+      <div class="what"><div class="k">04</div><h4>Puts <code>sigil</code> on PATH</h4><p>A launcher so <code>sigil-agent serve</code> / <code>sigil-agent solve</code> work from anywhere.</p></div>
     </div>
 
     <details class="manual">
@@ -1011,8 +1011,8 @@ jac run --no-serve src/main.jac -- setup</code></pre>
         <div>
           <h3 style="font-size:18px;margin-bottom:14px">Three ways to run it</h3>
           <div class="status-panel" style="padding:22px 20px">
-            <p><strong style="color:var(--text)">In your terminal.</strong> <code>sigil compile</code> a skill, or <code>sigil solve "…"</code> and let it compile on demand.</p>
-            <p style="margin-top:12px"><strong style="color:var(--text)">As a dashboard.</strong> Run <code>sigil serve</code> for a live web view; watch it compile and run every skill, in your browser.</p>
+            <p><strong style="color:var(--text)">In your terminal.</strong> <code>sigil-agent compile</code> a skill, or <code>sigil-agent solve "…"</code> and let it compile on demand.</p>
+            <p style="margin-top:12px"><strong style="color:var(--text)">As a dashboard.</strong> Run <code>sigil-agent serve</code> for a live web view; watch it compile and run every skill, in your browser.</p>
             <p style="margin-top:12px"><strong style="color:var(--text)">Standalone.</strong> Eject a skill to one file and run it anywhere, no sigil installed at all.</p>
           </div>
         </div>
