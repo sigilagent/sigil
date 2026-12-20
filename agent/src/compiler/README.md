@@ -1,17 +1,15 @@
-# The Sigil compiler — two halves
+# The agent's skill compiler — two halves
 
 The SKILL-compilation pipeline (`SKILL.md → agent.ir → agent.jac`) split as a
 classic compiler:
 
 ```
 src/compiler/
-  check.jac          gate_report / check_report: the compile oracle on one AG-IR text,
+  check.jac          gate_report: the compile oracle on one AG-IR text,
                      shared by `sigil-agent gate` and the Studio editor
   mechanical/        the LOWER back-end — deterministic, judgment-free
     compiler.jac       transpile_ir(ir_text, name) -> .jac source
     assets/            runtime helpers injected verbatim into generated modules
-    targets.jac        agent-framework targets: AG-IR -> Google ADK / OpenAI Agents SDK /
-    agir_lower.py        Microsoft Agent Framework (see compiler/docs/targets.md)
     jacbin.jac         where `jac check` comes from
   ai/                the LIFT front-end — authors the AG-IR under a faithfulness constraint
     lift_types.jac     Rule / RuleSet / verdicts — the typed vocabulary
@@ -27,9 +25,14 @@ src/compiler/
     lift.jac           the public entrypoint: lift(skill, name, skill_dir) -> LiftResult
 ```
 
-The compiler alone, `sigil` (`check` and `lower` over an AG-IR that already exists,
-with no model call), is its own project: `compiler/` at the repository root. It
-carries the back-end half of this tree and none of the lift.
+The compiler, `sigil` (`check` and `lower` over an AG-IR that already exists, with
+no model call), is its own program: `compiler/` at the repository root. It carries
+the back-end half of this tree and none of the lift, and it alone lowers to the
+agent frameworks (Google ADK, the OpenAI Agents SDK, Microsoft Agent Framework).
+The agent keeps the Jac back-end here because its lift runs it on every candidate
+AG-IR; what it hands a person for a target (`sigil-agent lower`, `compile
+--target`) comes from the compiler, through src/sigil_compiler.jac. CI holds this
+copy to the compiler's output, byte for byte, on every example and conformance case.
 
 Wiring: there is ONE compile pathway. `sigil-agent compile` and `sigil-agent register-skill
 <SKILL.md>` both run `compile_skill` (raise2 by default; `SIGIL_FRONTEND=legacy|staged`

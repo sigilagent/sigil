@@ -1371,16 +1371,22 @@ with entry:__main__ {
                     print("  run it:  ./" + str(r["eject"]) + " \"<task>\"    (SIGIL_MODEL=... to pick the model)");
                 }
                 if adk_target and (adk_target != "jac") and r.get("agir") {
-                    import from src.compiler.mechanical.targets { eject_to, is_framework_target, target_names }
+                    # The framework package is the compiler's (`sigil lower`): the
+                    # agent lowered the skill to AG-IR, the compiler lowers that.
+                    import from src.sigil_compiler { lower_with_compiler, is_framework_target, FRAMEWORK_TARGETS }
                     if not is_framework_target(adk_target) {
-                        print("  (note: unknown --target '" + adk_target + "'; one of " + ", ".join(target_names()) + ")");
+                        print("  (note: unknown --target '" + adk_target + "'; one of " + ", ".join(FRAMEWORK_TARGETS) + ")");
                     } else {
                         with open(str(r["agir"])) as adk_f { adk_text = adk_f.read(); }
                         adk_dir = user_path(adk_target_out) if adk_target_out else (
                             os.path.dirname(eject_path) if eject_path else os.getcwd());
-                        adk_res = eject_to(adk_target, adk_text, str(r["signature"]), adk_dir);
-                        print("lowered to " + str(adk_res["target"]) + ": " + str(adk_res["path"]));
-                        for adk_dev in list(adk_res["deviations"] or []) { print("  (deviation) " + str(adk_dev)); }
+                        adk_res = lower_with_compiler(adk_text, str(r["signature"]), adk_target, adk_dir);
+                        if adk_res["ok"] {
+                            print("lowered to " + str(adk_res["target"]) + ": " + str(adk_res["path"]));
+                            for adk_dev in list(adk_res["deviations"] or []) { print("  (deviation) " + str(adk_dev)); }
+                        } else {
+                            print("  (not lowered to " + adk_target + ": " + str(adk_res["error"]) + ")");
+                        }
                     }
                 }
             }
@@ -1450,7 +1456,7 @@ with entry:__main__ {
         # earlier compile) straight to a runnable program, with no lift and no model
         # call. `--target jac` writes the same single-file artifact `compile -e` ejects;
         # the framework targets write a Google ADK / OpenAI Agents SDK / Microsoft Agent
-        # Framework package (src/compiler/mechanical/targets.jac).
+        # Framework package or Jac program, from the compiler (src/sigil_compiler.jac).
         lw_ir_path = _arg(argv, 1);
         if (not lw_ir_path) or lw_ir_path.startswith("-") {
             print("usage: lower <file.agir> [--target adk|openai-agents|maf|jac] [-o <dir-or-file>] [--name <name>]");
@@ -1468,21 +1474,27 @@ with entry:__main__ {
             if lw_out { lw_out = user_path(lw_out); }
             with open(lw_ir_path) as lw_f { lw_ir_text = lw_f.read(); }
             if not lw_name { lw_name = os.path.splitext(os.path.basename(lw_ir_path))[0]; }
-            if lw_target != "jac" {
-                import from src.compiler.mechanical.targets { eject_to, is_framework_target, target_names }
-                if not is_framework_target(lw_target) {
-                    print("lower: unknown target '" + lw_target + "' (" + ", ".join(target_names()) + ", jac)");
-                    sys.exit(2);
-                }
-                lw_res = eject_to(lw_target, lw_ir_text, lw_name, lw_out if lw_out else os.getcwd());
-                print("lowered to " + str(lw_res["target"]) + ": " + str(lw_res["path"]));
-                for lw_dev in list(lw_res["deviations"] or []) { print("  (deviation) " + str(lw_dev)); }
+            # Lowering an AG-IR is the compiler's job: `sigil lower`, the same
+            # program, with the same flags. The agent only fills in its defaults.
+            import from src.sigil_compiler { lower_with_compiler, is_framework_target, FRAMEWORK_TARGETS }
+            if (lw_target != "jac") and (not is_framework_target(lw_target)) {
+                print("lower: unknown target '" + lw_target + "' (" + ", ".join(FRAMEWORK_TARGETS) + ", jac)");
+                sys.exit(2);
+            }
+            if lw_target == "jac" {
+                lw_dest = lw_out if lw_out else os.path.join(os.getcwd(), lw_name.replace("-", "_") + ".jac");
+            } else { lw_dest = lw_out if lw_out else os.getcwd(); }
+            lw_res = lower_with_compiler(lw_ir_text, lw_name, lw_target, lw_dest);
+            if not lw_res["ok"] {
+                print("lower: " + str(lw_res["error"]), file=sys.stderr);
+                sys.exit(1);
+            }
+            print("lowered to " + str(lw_res["target"]) + ": " + str(lw_res["path"]));
+            for lw_dev in list(lw_res["deviations"] or []) { print("  (deviation) " + str(lw_dev)); }
+            if lw_target == "jac" {
+                print("  run it:  " + str(lw_res["path"]) + " \"<task>\"    (SIGIL_MODEL=... to pick the model)");
+            } else {
                 print("  run it:  python " + str(lw_res["path"]) + " \"<task>\"    (SIGIL_MODEL=... to pick the model)");
-            } elif lw_target == "jac" {
-                import from src.compiler.mechanical.compiler { transpile_ir }
-                import from src.compiler.ai.eject { eject_program, write_program }
-                lw_jac_path = lw_out if lw_out else (lw_name.replace("-", "_") + ".jac");
-                print("lowered to Jac: " + str(write_program(eject_program(transpile_ir(lw_ir_text, lw_name), lw_name), lw_jac_path)));
             }
         }
     } elif cmd == "gate" {
@@ -1770,7 +1782,7 @@ with entry:__main__ {
         print("  relower [sig] [--dry-run]           re-lower skills from their stored AG-IR with the current compiler (no model call)");
         print("  forget <sig>                        remove a skill entirely (all versions + files)");
         print("  gate <file.agir> [name]             run COMPILE (compile oracle) + G4 (type unification) on one AG-IR (exits nonzero if either fails)");
-        print("  lower <file.agir> [--target adk|openai-agents|maf|jac] [-o <out>]   lower an AG-IR you already have, no lift and no model call");
+        print("  lower <file.agir> [--target adk|openai-agents|maf|jac] [-o <out>]   lower an AG-IR you already have, through the compiler (`sigil lower`)");
         print("");
         print("connect a model (no API key needed for the first three)");
         print("  connect chatgpt [--new]             sign in with ChatGPT in your browser — your ChatGPT plan pays");
