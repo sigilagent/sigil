@@ -31,8 +31,8 @@ import from .compiler.check { agir_name, gate_report }
 
 glob EDIT_TURNS: int = 60;
 
-# agir_name and gate_report live in src/compiler/check.jac, which the lean compiler
-# (src/sigilc.jac) shares; they are imported above so callers here keep their import.
+# agir_name and gate_report live in src/compiler/check.jac; they are imported above
+# so callers here keep their import.
 
 # Gate, then register as the next version of `name`. A failing gate saves nothing.
 def save(agir: str) -> dict[str, any] {

@@ -34,7 +34,7 @@ The rule that keeps the guarantee: the repair can change what A is given, never 
 A produces. The only way out of the region on the success path is A itself succeeding.
 
 Pure Python and standard library only: the framework lowerers import it directly and
-the Jac backend and `sigilc check` import it through their seams.
+the Jac backend and the compiler's `sigil check` import it through their seams.
 """
 
 from __future__ import annotations
@@ -144,7 +144,7 @@ def _repair_writes(ir: dict, n: dict) -> list[str]:
 # ------------------------------------------------------------------ checking ----
 def problems(ir: Any) -> list[str]:
     """Authoring errors in ESCALATE instructions and `recover:` blocks, as the
-    sentences `sigilc check` prints. Run on the document as written."""
+    sentences `sigil check` prints. Run on the document as written."""
     out: list[str] = []
     if not isinstance(ir, dict):
         return out

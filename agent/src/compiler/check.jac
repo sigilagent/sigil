@@ -8,14 +8,14 @@
     check_report   structure, then gate_report, then each target (Jac and the agent
                    frameworks) lowers the text and the program it emits parses
 
-Everything that judges an AG-IR calls gate_report here: `sigil gate`, the Studio
-editor and the chat's AG-IR tools (through src/sigil_builder.jac), and `sigilc
-check` (src/sigilc.jac). One function, so none of them can disagree about what
-passes.
+Everything in the agent that judges an AG-IR calls gate_report here: `sigil gate`,
+the Studio editor and the chat's AG-IR tools (through src/sigil_builder.jac). One
+function, so none of them can disagree about what passes. The compiler
+(compiler/ at the repository root) runs the same three checks in `sigil check`.
 
 COMPILE lowers the text to Jac and type-checks the result with `jac check`. Where
-that command comes from is src/compiler/mechanical/jacbin.jac: an installed jac, or
-the jac runtime the lean binary is built on. If neither can run, `typecheck=False`
+that command comes from is src/compiler/mechanical/jacbin.jac. If it cannot run,
+`typecheck=False`
 still lowers the text and still runs G4 and G2_OVERLOAD, and the report says the
 type-check did not run.
 """

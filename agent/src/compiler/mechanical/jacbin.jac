@@ -1,12 +1,9 @@
 """Where `jac check` comes from: the command COMPILE type-checks a lowered module with.
 
-The full CLI runs under a jac the launcher has already pinned, so it uses that one:
-$SIGIL_JAC, then the `jac` on PATH. The lean compiler (src/sigilc.jac) ships as one
-self-contained binary and runs on machines with no jac at all. That binary is the
-jac runtime with the app sealed onto it, so the checker is already inside it: the
-runtime's own Python can run `-m jaclang check`. Using it also means the lean
-compiler always checks with the jac it was built and tested on, whatever else is on
-PATH.
+The agent runs under a jac the launcher has already pinned, so it uses that one:
+$SIGIL_JAC, then the `jac` on PATH. A build sealed onto the jac runtime (`jac build
+--as binary`) carries the checker inside it, so its own Python runs `-m jaclang
+check` instead.
 """
 
 import os;
