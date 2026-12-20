@@ -111,11 +111,33 @@ if ($Mode -eq 'docker') {
     # published): build this ref from source. The image must run the jac the tree
     # pins, so read the pin first.
     Warn "could not pull $Image - building Sigil ($Ref) from source instead (several minutes)."
-    $toml = (Invoke-WebRequest -UseBasicParsing -ErrorAction Stop "https://raw.githubusercontent.com/$Repo/$Ref/jac.toml").Content
+    # The build context is the one docker/build.sh stages: the agent's files (agent/
+    # in the repository) with the repository's docs/, examples/, licence and README
+    # beside them. A tree from before the split is the agent itself.
+    $src = Join-Path $env:TEMP "sigil-src-$PID"
+    Remove-Item -Recurse -Force $src -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force -Path $src | Out-Null
+    $tgz = Join-Path $src 'src.tar.gz'
+    & curl.exe -fsSL -o $tgz "https://github.com/$Repo/archive/$Ref.tar.gz"
+    if ($LASTEXITCODE -ne 0) { Die "could not download the Sigil source for '$Ref'." }
+    & tar.exe -xzf $tgz -C $src
+    if ($LASTEXITCODE -ne 0) { Die 'could not unpack the Sigil source.' }
+    $top = (Get-ChildItem -Directory $src | Select-Object -First 1).FullName
+    $ctx = Join-Path $src 'context'
+    if (Test-Path (Join-Path $top 'agent')) {
+      Copy-Item -Recurse (Join-Path $top 'agent') $ctx
+      foreach ($x in 'docs', 'examples', 'LICENSE', 'README.md') {
+        if (Test-Path (Join-Path $top $x)) { Copy-Item -Recurse (Join-Path $top $x) $ctx }
+      }
+    } else { Copy-Item -Recurse $top $ctx }
+    # The image must run the jac the tree pins, so read the pin first.
+    $toml = Get-Content -Raw (Join-Path $ctx 'jac.toml')
     if ($toml -notmatch '(?m)^jac-version\s*=\s*"=*([0-9][0-9.]*)"') { Die "no jac-version pin in jac.toml at '$Ref'." }
     $Image = 'sigil:local'
-    & docker build -t $Image --build-arg "JAC_VERSION=$($Matches[1])" -f docker/Dockerfile "https://github.com/$Repo.git#$Ref"
-    if ($LASTEXITCODE -ne 0) { Die 'the image build failed (output above).' }
+    & docker build -t $Image --build-arg "JAC_VERSION=$($Matches[1])" -f (Join-Path $ctx 'docker\Dockerfile') $ctx
+    $built = $LASTEXITCODE
+    Remove-Item -Recurse -Force $src -ErrorAction SilentlyContinue
+    if ($built -ne 0) { Die 'the image build failed (output above).' }
   }
 
   $Workspace = if ($env:SIGIL_WORKSPACE) { $env:SIGIL_WORKSPACE } else { $Home_ }
@@ -161,7 +183,8 @@ if ($Mode -eq 'docker') {
     Die "$name is a WSL1 distro. Convert it: wsl --set-version $name 2"
   }
   Info "Installing Sigil inside WSL ($name) with the regular installer..."
-  $url = "https://raw.githubusercontent.com/$Repo/$Ref/install.sh"
+  # install.sh is agent/install.sh in the repository (a release attaches its own).
+  $url = "https://raw.githubusercontent.com/$Repo/$Ref/agent/install.sh"
   if ($Ref -match '^v\d') { $url = "https://github.com/$Repo/releases/download/$Ref/install.sh" }
   # Start-at-login is a Windows scheduled task below, not systemd: WSL stops an idle
   # distro, and a task holding `wsl.exe` open is what keeps it up.
