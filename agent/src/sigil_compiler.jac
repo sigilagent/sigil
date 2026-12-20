@@ -30,7 +30,7 @@ glob TARGET_ALIASES: dict[str, str] = {
     "microsoft": "maf", "agent-framework": "maf", "microsoft-agent-framework": "maf"
 };
 
-glob INSTALL_HINT: str = "curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | bash";
+glob INSTALL_HINT: str = "curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | SIGIL_COMPILER_ONLY=1 bash";
 
 
 def is_framework_target(target: str) -> bool {

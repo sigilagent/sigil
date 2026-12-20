@@ -46,7 +46,7 @@ if [ -z "$have" ] || { [ "$have" != "$want" ] && [ "$newest" = "$want" ]; }; the
   if [ "$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then wizard=1; fi
   # stdout belongs to the command the user typed: `sigil-agent soul | jq` on a first
   # run must not get the installer's banner.
-  SIGIL_HOME="$APP" SIGIL_STATE_HOME="$STATE" SIGIL_REF="v$want" SIGIL_WIZARD="$wizard" \
+  SIGIL_HOME="$APP" SIGIL_STATE_HOME="$STATE" SIGIL_REF="agent-v$want" SIGIL_WIZARD="$wizard" \
     bash "$PKG/install.sh" >&2
 fi
 

@@ -1,6 +1,14 @@
 # install.ps1 - install sigil, the Sigil compiler, on Windows.
 #
 #   irm https://github.com/sigilagent/sigil/releases/latest/download/install.ps1 | iex
+#   $env:SIGIL_AGENT = '1'; irm https://github.com/sigilagent/sigil/releases/latest/download/install.ps1 | iex
+#
+# The second form installs the Sigil agent (`sigil-agent`) as well: after the
+# compiler, this script hands over to the newest agent release's own installer. It
+# does that without being asked when an agent is already installed (the agent's
+# installer keeps its config in %LOCALAPPDATA%\Sigil), because until the compiler
+# took this installer's place, re-running it updated the agent.
+# SIGIL_COMPILER_ONLY=1 never hands over.
 #
 # sigil checks an AG-IR and lowers it to Jac, Google ADK, the OpenAI Agents SDK
 # or Microsoft Agent Framework. It makes no model call and opens no connection. This
@@ -17,7 +25,12 @@
 #                      an air-gapped machine, CI); SIGIL_COMPILER_FROM_SHA256 checks it if set
 #   SIGIL_COMPILER_REPO        owner/repo to download from (default sigilagent/sigil)
 #   SIGIL_COMPILER_NO_PATH     set to leave PATH alone
+#   SIGIL_AGENT=1              install the agent too
+#   SIGIL_COMPILER_ONLY=1      the compiler alone, even where an agent is installed
 
+# One script block: run through iex, the script's variables and its Stop preference
+# would otherwise stay behind in your session.
+& {
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
@@ -99,6 +112,25 @@ try {
     }
     if (($env:Path -split ';') -notcontains $app) { $env:Path = "$env:Path;$app" }
   }
+  # The agent, on its own release line (agent-v* tags): its installer, from the
+  # newest agent release (main's before there is one). It skips the compiler, which
+  # is installed above.
+  $wantAgent = ($env:SIGIL_AGENT -eq '1') -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Sigil\config.json'))
+  if ($env:SIGIL_COMPILER_ONLY -eq '1') { $wantAgent = $false }
+  if ($wantAgent) {
+    $atag = $null
+    try {
+      $atag = (Invoke-RestMethod "https://api.github.com/repos/$Repo/releases?per_page=50" |
+        Where-Object { $_.tag_name -like 'agent-v*' } | Select-Object -First 1).tag_name
+    } catch { }
+    $url = if ($atag) { "https://github.com/$Repo/releases/download/$atag/install.ps1" } else { "https://raw.githubusercontent.com/$Repo/main/agent/install.ps1" }
+    Write-Host ""
+    Write-Host "the Sigil agent: handing over to its installer ($(if ($atag) { $atag } else { 'main' }))"
+    $env:SIGIL_COMPILER_INSTALLED = '1'
+    try { Invoke-Expression (Invoke-RestMethod $url) }
+    finally { Remove-Item Env:SIGIL_COMPILER_INSTALLED -ErrorAction SilentlyContinue }
+    return
+  }
   Write-Host ""
   Write-Host "next:"
   Write-Host "  sigil skill -o SKILL.md      # hand this file to your coding agent"
@@ -106,4 +138,5 @@ try {
   Write-Host "  sigil lower agent.agir --target adk -o out/"
 } finally {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+}
 }

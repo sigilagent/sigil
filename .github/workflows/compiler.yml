@@ -24,11 +24,25 @@ on:
       - ".github/workflows/compiler.yml"
       - ".gitattributes"
   workflow_dispatch:
+  # The release (release.yml) builds the compiler it ships here, and signs the
+  # Windows build when it asks to.
+  workflow_call:
+    inputs:
+      sign:
+        description: "Sign the Windows build (Authenticode, Azure Artifact Signing)"
+        type: boolean
+        default: false
+      ref:
+        description: "The commit to build (default: the one that triggered the run)"
+        type: string
+        default: ""
 
 # One run per ref; a new push cancels the previous in-flight run.
+# Called from the release, `github.workflow` is the release's name: its run has a
+# group of its own and is never cancelled.
 concurrency:
-  group: compiler-${{ github.ref }}
-  cancel-in-progress: true
+  group: compiler-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.workflow == 'Compiler' }}
 
 permissions:
   contents: read
@@ -48,6 +62,11 @@ defaults:
 jobs:
   sigil:
     name: sigil on ${{ matrix.platform }}
+    # id-token: the Windows build signs through Azure with the job's OIDC token
+    # (only when the release asks, and only where the signing is set up).
+    permissions:
+      contents: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -71,6 +90,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: install neojac ${{ env.NEOJAC_VERSION }}
         run: |
@@ -169,6 +190,51 @@ jobs:
           sed "s/to: classify, modality/to: nowhere_at_all, modality/" ticket-triage.agir > bad.agir
           rc=0; bare check bad.agir > /dev/null || rc=$?
           [ "$rc" = 1 ] || { echo "a broken AG-IR exited $rc, not 1"; exit 1; }
+
+      # Authenticode, before anything is packed or installed: every program and
+      # library the Windows build holds, so Smart App Control and Defender see a
+      # publisher. Only for a release that asks (`sign`), and only once the repository
+      # has the signing set up: the variables AZURE_SIGNING_ENDPOINT,
+      # AZURE_SIGNING_ACCOUNT and AZURE_SIGNING_PROFILE, and the secrets
+      # AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID of an identity
+      # with a federated credential for this repository. compiler/docs/security.md.
+      - name: azure login, for signing
+        if: runner.os == 'Windows' && inputs.sign && vars.AZURE_SIGNING_ACCOUNT != ''
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: sign the Windows build
+        if: runner.os == 'Windows' && inputs.sign && vars.AZURE_SIGNING_ACCOUNT != ''
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\compiler\dist\sigil
+          files-folder-filter: exe,dll,pyd
+          files-folder-recurse: true
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Sigil, the agent compiler
+          description-url: https://sigilagent.com
+
+      - name: every program and library carries a valid signature
+        if: runner.os == 'Windows' && inputs.sign && vars.AZURE_SIGNING_ACCOUNT != ''
+        shell: pwsh
+        run: |
+          $bad = Get-ChildItem -Recurse dist\sigil -Include *.exe,*.dll,*.pyd |
+            Where-Object { (Get-AuthenticodeSignature $_.FullName).Status -ne 'Valid' }
+          if ($bad) { $bad | ForEach-Object { "::error::not signed: $($_.FullName)" }; exit 1 }
+          "signed: $((Get-ChildItem -Recurse dist\sigil -Include *.exe,*.dll,*.pyd).Count) files"
+          dist\sigil\sigil.exe version
+
+      - name: a release that asked for signing says when it could not
+        if: runner.os == 'Windows' && inputs.sign && vars.AZURE_SIGNING_ACCOUNT == ''
+        run: echo "::warning::the Windows build is NOT signed - AZURE_SIGNING_ACCOUNT is not set (compiler/docs/security.md)"
 
       - name: pack
         run: |
@@ -323,6 +389,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@v5

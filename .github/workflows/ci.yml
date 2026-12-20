@@ -216,7 +216,14 @@ jobs:
           printf '#!/bin/sh\n# Sigil launcher shim — installed by install.sh\nexit 1\n' > "$HOME/.local/bin/sigil"
           chmod +x "$HOME/.local/bin/sigil"
           bash ./install.sh
-          [ ! -e "$HOME/.local/bin/sigil" ] || { echo "::error::the old agent shim is still at ~/.local/bin/sigil"; exit 1; }
+          # Gone, or the compiler in its place: once there is a compiler release,
+          # the installer installs it there.
+          if [ -e "$HOME/.local/bin/sigil" ]; then
+            ! grep -q '^# Sigil launcher shim — installed by install.sh$' "$HOME/.local/bin/sigil" \
+              || { echo "::error::the old agent shim is still at ~/.local/bin/sigil"; exit 1; }
+            "$HOME/.local/bin/sigil" version | grep -q '^sigil ' \
+              || { echo "::error::~/.local/bin/sigil is not the compiler"; exit 1; }
+          fi
           [ -x "$HOME/.local/bin/sigil-agent" ] || { echo "::error::no sigil-agent on PATH"; exit 1; }
           want="$(sed -n 's/^jac-version *= *"=*\([0-9][0-9.]*\)".*/\1/p' jac.toml | head -1)"
           have="$(jac --version | awk '{print $2}')"
