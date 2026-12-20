@@ -1,0 +1,388 @@
+impl _write(text: str, name: str = "greet.agir") -> str {
+    d = tempfile.mkdtemp(prefix="sigil_test_");
+    p = os.path.join(d, name);
+    with open(p, "w") as f {
+        f.write(text);
+    }
+    return p;
+}
+
+impl _run(argv: list[str]) -> tuple[int, str, str] {
+    out = io.StringIO();
+    err = io.StringIO();
+    with contextlib.redirect_stdout(out) {
+        with contextlib.redirect_stderr(err) {
+            rc = main(argv);
+        }
+    }
+    return (rc, out.getvalue(), err.getvalue());
+}
+
+impl test_check_passes_a_sound_agir_on_every_target -> None {
+    r = check_report(LEAN_GOOD, "", [], jac_available());
+    assert r["ok"], r["report"];
+    assert r["report"].startswith("gate: ok");
+    assert sorted([str(t["target"]) for t in r["targets"]]) == [
+        "adk",
+        "jac",
+        "maf",
+        "openai-agents",
+    ];
+    for t in r["targets"] {
+        assert t["ok"], str(t);
+    }
+}
+
+impl test_check_stops_at_the_gate_when_the_agir_is -> None {
+    bad = check_report(LEAN_GOOD.replace("to: finish", "to: nowhere"), "", [], jac_available());
+    assert not bad["ok"];
+    assert "FAILED" in bad["report"];
+    assert bad["targets"] == [];
+}
+
+impl test_check_without_a_type_check_still_gates_and -> None {
+    r = gate_report(LEAN_GOOD, "greet_user", False);
+    assert r["ok"], r["report"];
+    assert "not type-checked" in r["report"];
+    assert not gate_report(
+        LEAN_GOOD.replace("to: finish", "to: nowhere"), "greet_user", False
+    )["ok"];
+}
+
+impl test_the_check_verb_exit_0_ok_1_failed_2_bad -> None {
+    good = _write(LEAN_GOOD);
+    (rc, out, err) = _run(["check", good, "--target", "adk"]);
+    assert rc == 0, out + err;
+    assert "target adk: ok" in out;
+    assert "target maf" not in out;
+    (rc, out, err) = _run(["check", _write(LEAN_GOOD.replace("to: finish", "to: nowhere"))]);
+    assert rc == 1;
+    assert "FAILED" in out;
+    (rc, out, err) = _run(["check", good, "--target", "langgraph"]);
+    assert rc == 2;
+    assert "unknown target" in err;
+    (rc, out, err) = _run(["check", os.path.join(tempfile.mkdtemp(), "missing.agir")]);
+    assert rc == 2;
+    assert "no such file" in err;
+    (rc, out, err) = _run(["check"]);
+    assert rc == 2;
+}
+
+impl test_check_json_is_one_json_document_on_stdout -> None {
+    (rc, out, err) = _run(["check", _write(LEAN_GOOD), "--target", "maf", "--json"]);
+    assert rc == 0, out + err;
+    d = json.loads(out);
+    assert d["ok"] and (d["name"] == "greet_user");
+    assert [str(t["target"]) for t in d["targets"]] == ["maf"];
+}
+
+impl test_the_lower_verb_writes_a_package_whose_agent -> None {
+    good = _write(LEAN_GOOD);
+    for t in ["adk", "openai-agents", "maf"] {
+        out_dir = tempfile.mkdtemp(prefix="sigil_out_");
+        (rc, out, err) = _run(["lower", good, "--target", t, "-o", out_dir]);
+        assert rc == 0, out + err;
+        agent = os.path.join(out_dir, "greet_user", "agent.py");
+        assert os.path.isfile(agent), out;
+        with open(agent) as f {
+            builtins.compile(f.read(), agent, "exec");
+        }
+        assert os.path.isfile(os.path.join(out_dir, "greet_user", "__init__.py"));
+    }
+    (rc, out, err) = _run(["lower", good]);
+    assert rc == 2;
+    (rc, out, err) = _run(["lower", good, "--target", "langgraph"]);
+    assert rc == 2;
+}
+
+impl test_lower_target_jac_writes_one_runnable_jac -> None {
+    out_dir = tempfile.mkdtemp(prefix="sigil_out_");
+    (rc, out, err) = _run(["lower", _write(LEAN_GOOD), "--target", "jac", "-o", out_dir]);
+    assert rc == 0, out + err;
+    prog = os.path.join(out_dir, "greet_user.jac");
+    assert os.path.isfile(prog), out;
+    assert os.access(prog, os.X_OK);
+    with open(prog) as f {
+        src = f.read();
+    }
+    assert src.startswith("#!/usr/bin/env -S jac run");
+    assert ("def run(" in src) and ("with entry:__main__" in src);
+    assert src == eject_program(transpile_ir(LEAN_GOOD, "greet_user"), "greet_user");
+    (rc, out, err) = _run(["check", _write(LEAN_GOOD), "--target", "jac"]);
+    assert (rc == 0) and ("target jac: ok" in out), out + err;
+    named = os.path.join(tempfile.mkdtemp(prefix="sigil_out_"), "agent.jac");
+    (rc, out, err) = _run(["lower", _write(LEAN_GOOD), "--target", "jac", "-o", named]);
+    assert (rc == 0) and os.path.isfile(named), out + err;
+}
+
+impl test_targets_version_and_help -> None {
+    (rc, out, err) = _run(["targets"]);
+    assert (rc == 0) and (out.split() == ["adk", "jac", "maf", "openai-agents"]);
+    (rc, out, err) = _run(["version"]);
+    assert (rc == 0) and out.startswith("sigil ") and ("unknown" not in out);
+    (rc, out, err) = _run([]);
+    assert (rc == 0) and ("sigil check" in out);
+    (rc, out, err) = _run(["solve", "something"]);
+    assert rc == 2;
+}
+
+impl test_structure_names_what_points_at_nothing -> None {
+    assert structure(LEAN_GOOD) == [];
+    r = structure(LEAN_GOOD.replace("reads: [name]", "reads: [name, mystery]"));
+    assert (len(r) == 1) and ("reads 'mystery'" in r[0]);
+    r = structure(LEAN_GOOD.replace("writes: [greeting]", "writes: [greting]"));
+    assert (len(r) == 1) and ("writes 'greting'" in r[0]);
+    r = structure(LEAN_GOOD + "  - { from: read_name, to: escalate }\n");
+    assert (len(r) == 1) and ("'escalate' (to) is not a node id" in r[0]);
+    r = structure(
+        LEAN_GOOD.replace(
+            "{ from: write_greeting, to: finish }",
+            "{ from: write_greeting, to: finish, guard: \"greting != ''\" }",
+        ),
+    );
+    assert (len(r) == 1) and ("reads 'greting'" in r[0]);
+    r = structure(LEAN_GOOD.replace("produced_by: read_name", "produced_by: read_nam"));
+    assert (len(r) == 1) and ("produced_by 'read_nam'" in r[0]);
+    r = structure(LEAN_GOOD.replace("type: RETURN", "type: GENERATE"));
+    assert "no RETURN node" in " ".join(r);
+    for g in [
+        "otherwise",
+        "greeting",
+        "not greeting",
+        "greeting == true",
+        "greeting != ''",
+        "name == 'x'",
+        "name == x",
+        "greeting in {a, b}",
+        "name != greeting",
+        "task != ''",
+    ] {
+        ok = structure(
+            LEAN_GOOD.replace(
+                "{ from: write_greeting, to: finish }",
+                "{ from: write_greeting, to: finish, guard: \"" + g + "\" }",
+            ),
+        );
+        assert ok == [], g + ": " + str(ok);
+    }
+    for g in [
+        "name != 'x' and greeting",
+        "greeting or name",
+        "len(greeting) > 0",
+        "0 == name",
+        "name == 'a' == greeting",
+        "name + 'x' == greeting",
+    ] {
+        bad = structure(
+            LEAN_GOOD.replace(
+                "{ from: write_greeting, to: finish }",
+                "{ from: write_greeting, to: finish, guard: \"" + g + "\" }",
+            ),
+        );
+        assert (len(bad) == 1) and ("is not a portable guard" in bad[0]), g + ": " + str(bad);
+    }
+    assert structure("nodes: [") == [];
+}
+
+impl test_check_reports_structure_problems_and_exits_1 -> None {
+    (rc, out, err) = _run([
+        "check",
+        _write(LEAN_GOOD.replace("reads: [name]", "reads: [name, mystery]")),
+    ]);
+    assert rc == 1;
+    assert out.startswith("structure: FAILED");
+    assert "reads 'mystery'" in out;
+}
+
+impl test_the_skill_file_ships_and_its_example_passes -> None {
+    text = skill_text();
+    assert text.startswith("---\nname: sigil\n");
+    for verb in ["sigil check", "sigil lower", "sigil targets"] {
+        assert verb in text, verb;
+    }
+    for t in ["`adk`", "`openai-agents`", "`maf`"] {
+        assert t in text, t;
+    }
+    start = text.index("```yaml\n---\nname: ticket_triage");
+    body = text[start + len("```yaml\n"):];
+    example = body[:body.index("\n```")] + "\n";
+    r = check_report(example, "", [], jac_available());
+    assert r["ok"], r["report"];
+    assert len(r["targets"]) == 4;
+    with open(os.path.join(_examples(), "ticket-triage", "ticket-triage.agir")) as f {
+        shipped = "\n".join([ln for ln in f.read().split("\n") if not ln.startswith("# ")]).rstrip()
+            + "\n";
+    }
+    assert example == shipped;
+}
+
+impl test_the_skill_verb_prints_the_file_or_writes_it -> None {
+    (rc, out, err) = _run(["skill"]);
+    assert (rc == 0) and (out == skill_text());
+    dest = os.path.join(tempfile.mkdtemp(prefix="sigil_skill_"), "nested", "SKILL.md");
+    (rc, out, err) = _run(["skill", "-o", dest]);
+    assert rc == 0, out + err;
+    with open(dest) as f {
+        assert f.read() == skill_text();
+    }
+    (rc, out, err) = _run(["skill", "extra"]);
+    assert rc == 2;
+}
+
+impl _refuse_dial(*args: any, **kwargs: any) -> any {
+    _DIALED.append(str(args[1:2] or args[:1]));
+    raise OSError("sigil opened a network connection");
+}
+
+impl test_no_command_makes_a_model_call -> None {
+    real_connect = socket.socket.connect;
+    real_create = socket.create_connection;
+    socket.socket.connect = _refuse_dial;
+    socket.create_connection = _refuse_dial;
+    _DIALED.clear();
+    try {
+        good = _write(LEAN_GOOD);
+        (rc, out, err) = _run(["check", good]);
+        assert rc == 0, out + err;
+        (rc, out, err) = _run(["check", _write(LEAN_GOOD.replace("to: finish", "to: nowhere"))]);
+        assert rc == 1;
+        for t in ["adk", "openai-agents", "maf", "jac"] {
+            (rc, out, err) = _run([
+                "lower",
+                good,
+                "--target",
+                t,
+                "-o",
+                tempfile.mkdtemp(prefix="sigil_out_"),
+            ]);
+            assert rc == 0, out + err;
+        }
+    } finally {
+        socket.socket.connect = real_connect;
+        socket.create_connection = real_create;
+    }
+    assert _DIALED == [], _DIALED;
+    loaded: list[str] = [];
+    for m in list(sys.modules) {
+        for c in MODEL_CLIENTS {
+            if m == c or m.startswith(c + ".") {
+                loaded.append(m);
+            }
+        }
+    }
+    assert loaded == [], loaded;
+}
+
+impl test_checking_and_lowering_never_execute_the_agir -> None {
+    marker = os.path.join(tempfile.mkdtemp(prefix="sigil_hostile_"), "ran");
+    path = _write(LEAN_GOOD + HOSTILE_TOOLS.replace("MARKER", marker), "hostile.agir");
+    (rc, out, err) = _run(["check", path]);
+    assert "boom" not in err, err;
+    for t in ["adk", "openai-agents", "maf", "jac"] {
+        (rc2, out2, err2) = _run([
+            "lower",
+            path,
+            "--target",
+            t,
+            "-o",
+            tempfile.mkdtemp(prefix="sigil_out_"),
+        ]);
+        assert rc2 == 0, out2 + err2;
+    }
+    for suffix in [".top", ".default", ".call"] {
+        assert not os.path.exists(marker + suffix), "sigil executed a tool body (" + suffix + ")";
+    }
+}
+
+impl test_every_conformance_program_passes_sigil -> None {
+    cases_dir = os.path.join(_root(), "src", "compiler", "conformance", "cases");
+    cases: list[any] = [];
+    for path in sorted([
+        os.path.join(cases_dir, n)
+        for n in os.listdir(cases_dir)
+        if n.endswith(".yaml")
+    ]) {
+        with open(path, encoding="utf-8") as f {
+            cs = yaml.safe_load(f);
+        }
+        cs.setdefault("name", os.path.splitext(os.path.basename(path))[0]);
+        cases.append(cs);
+    }
+    assert len(cases) >= 10;
+    for cs in cases {
+        r = check_report(str(cs["agir"]), "conf_" + str(cs["name"]), [], jac_available());
+        assert r["ok"], str(cs["name"]) + ": " + str(r["report"])[:600];
+    }
+}
+
+impl _structure_of(text: str) -> str {
+    r = check_report(text, "rec", [], False);
+    return "\n".join([str(m) for m in list(r["structure"])]);
+}
+
+impl test_check_names_what_is_wrong_with_a_recover -> None {
+    good = RECOVER_BASE.replace(
+        "RECOVER", "recover: {attempts: 2, repair: {doc: \"correct the path\"}}"
+    );
+    assert _structure_of(good) == "", _structure_of(good);
+    nodoc = RECOVER_BASE.replace("RECOVER", "recover: {attempts: 2}");
+    assert "recover.repair.doc is required" in _structure_of(nodoc);
+    writes_own = RECOVER_BASE.replace("RECOVER", "recover: {repair: {doc: \"x\", writes: [text]}}");
+    assert "may not write text" in _structure_of(writes_own);
+    idle = RECOVER_BASE.replace("RECOVER", "recover: {attempts: 0}");
+    assert "does nothing" in _structure_of(idle);
+    onret = RECOVER_BASE.replace("RECOVER", "recover: {attempts: 1, repair: {doc: \"x\"}}").replace(
+        "- {id: done, type: RETURN, reads: [text]}",
+        "- {id: done, type: RETURN, reads: [text], recover: {attempts: 1}}",
+    );
+    assert "applies to an executable instruction" in _structure_of(onret);
+    act = RECOVER_BASE.replace("type: OBSERVE, tool: rt", "type: ACT, tool: rt").replace(
+        "RECOVER", "recover: {attempts: 2, repair: {doc: \"x\"}}"
+    );
+    assert "not declared idempotent" in _structure_of(act);
+    act_ok = act.replace("recover: {attempts: 2,", "idempotent: true, recover: {attempts: 2,");
+    assert _structure_of(act_ok) == "", _structure_of(act_ok);
+    act_ask = RECOVER_BASE.replace("type: OBSERVE, tool: rt", "type: ACT, tool: rt").replace(
+        "RECOVER", "recover: {attempts: 0, escalate: {doc: \"it failed\"}}"
+    );
+    assert _structure_of(act_ask) == "", _structure_of(act_ask);
+}
+
+impl test_check_requires_an_escalate_s_outcome_to_be -> None {
+    esc = '''walker:
+  carries:
+    task: {type: str, role: input}
+    go: {type: bool, produced_by: ask}
+nodes:
+  - {id: ask, type: ESCALATE, reads: [task], writes: [go], doc: "Proceed?"}
+  - {id: done, type: RETURN, reads: [go]}
+edges:
+  - EDGES
+''';
+    unrouted = esc.replace("EDGES", "{from: ask, to: done}");
+    assert "no out-edge tests ask__status" in _structure_of(unrouted);
+    routed = esc.replace(
+        "  - EDGES",
+        "  - {from: ask, to: done, guard: \"ask__status == answered\"}\n"
+        "  - {from: ask, to: done, guard: \"ask__status in {timeout, unavailable, invalid}\"}",
+    );
+    assert _structure_of(routed) == "", _structure_of(routed);
+    nodoc = routed.replace(", doc: \"Proceed?\"", "");
+    assert "has no doc" in _structure_of(nodoc);
+    num = routed.replace("go: {type: bool", "go: {type: int");
+    assert "an answer is a str, a bool or an enum" in _structure_of(num);
+}
+
+impl _root -> str {
+    return str(os.environ.get("SIGIL_SUITE_ROOT") or os.getcwd());
+}
+
+impl _examples -> str {
+    for base in [_root(), os.path.dirname(os.path.abspath(_root()))] {
+        d = os.path.join(base, "examples");
+        if os.path.isdir(d) {
+            return d;
+        }
+    }
+    return os.path.join(_root(), "examples");
+}

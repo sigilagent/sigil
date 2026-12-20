@@ -1,0 +1,50 @@
+name: knowledge_and_operands
+covers: [GENERATE, EXTRACT]
+doc: A model slot is sent its instruction, the values of the carries it reads, and the knowledge resident on it, in full. Knowledge resident elsewhere is not sent.
+observe: [summary]
+agir: |
+  knowledge:
+    house_style:
+      resident_on: [summarize]
+      body: |
+        HOUSE-STYLE-MARKER: never exceed two sentences, never use the word "synergy".
+    other_rule:
+      resident_on: [elsewhere]
+      body: |
+        ELSEWHERE-MARKER: this text belongs to a different instruction.
+  walker:
+    name: KnowledgeAndOperands
+    carries:
+      task: {type: str, role: input}
+      facts: {type: str, produced_by: gather}
+      summary: {type: str, produced_by: summarize}
+      extra: {type: str, produced_by: elsewhere}
+  nodes:
+    - {id: gather, type: COMPUTE, tool: gather, reads: [task], writes: [facts]}
+    - {id: summarize, type: GENERATE, reads: [facts], writes: [summary], doc: "SUMMARIZE-DOC-MARKER: summarize the facts."}
+    - {id: elsewhere, type: GENERATE, reads: [summary], writes: [extra], doc: "Add a closing line."}
+    - {id: done, type: RETURN, reads: [summary]}
+  edges:
+    - {from: gather, to: summarize}
+    - {from: summarize, to: elsewhere}
+    - {from: elsewhere, to: done}
+  tools:
+    gather:
+      sig: "(task) -> str"
+      surface: OBSERVE
+      serves: [gather]
+      body: |
+        def gather(task):
+            return "FACTS-VALUE-MARKER: " + task
+runs:
+  - id: slot_sees_doc_operands_and_its_own_knowledge
+    task: "the launch slipped a week"
+    calls:
+      - [summarize, "A SUMMARY"]
+      - [elsewhere, "A CLOSING LINE"]
+    expect:
+      visits: {gather: 1, summarize: 1, elsewhere: 1, done: 1}
+      snapshot: {summary: "A SUMMARY"}
+      prompts:
+        summarize: ["SUMMARIZE-DOC-MARKER", "FACTS-VALUE-MARKER: the launch slipped a week", "HOUSE-STYLE-MARKER"]
+        elsewhere: ["ELSEWHERE-MARKER", "A SUMMARY"]

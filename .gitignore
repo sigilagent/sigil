@@ -261,4 +261,4 @@ examples/csv-clean/cleaned.csv
 # launcher lives in npm/bin, which the generic bin/ rule above would hide.
 agent/npm/install.sh
 !agent/npm/bin/
-!agent/npm-sigilc/bin/
+!compiler/npm/bin/

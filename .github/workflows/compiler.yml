@@ -1,0 +1,323 @@
+name: Compiler
+
+# sigil, the compiler (compiler/, a neojac project), on each platform it ships for,
+# Windows included: checked, tested and built; the build run from another directory
+# with an empty environment; installed the three ways a release hands it out; and,
+# on Linux x86_64, run with the network off, traced for network calls, and run as
+# its container image. The agent has its own workflow (ci.yml).
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "compiler/**"
+      - "examples/**"
+      - ".github/workflows/compiler.yml"
+  # mono/**: the branches of the stack that brings compiler/ in. A workflow that is
+  # not on main yet cannot be dispatched, so they run it on push. Drop it once the
+  # stack has merged.
+  push:
+    branches: [main, "mono/**"]
+    paths:
+      - "compiler/**"
+      - "examples/**"
+      - ".github/workflows/compiler.yml"
+  workflow_dispatch:
+
+# One run per ref; a new push cancels the previous in-flight run.
+concurrency:
+  group: compiler-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NEOJAC_VERSION: "0.6.12"
+  NEOJAC_UPDATE: "off"
+  NEOJAC_TELEMETRY: "off"
+  DO_NOT_TRACK: "1"
+
+# Every step runs in compiler/; examples/ is at the repo root, one above it.
+defaults:
+  run:
+    working-directory: compiler
+    shell: bash
+
+jobs:
+  sigil:
+    name: sigil on ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x86_64
+            asset: linux-x86_64.gz
+            exe: neojac
+          - os: ubuntu-24.04-arm
+            platform: linux-aarch64
+            asset: linux-aarch64.gz
+            exe: neojac
+          - os: macos-latest
+            platform: macos-aarch64
+            asset: macos-aarch64.gz
+            exe: neojac
+          - os: windows-latest
+            platform: windows-x86_64
+            asset: windows-x86_64.exe.gz
+            exe: neojac.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install neojac ${{ env.NEOJAC_VERSION }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          if [ "$RUNNER_OS" = Windows ]; then tmp="$(cygpath -u "$RUNNER_TEMP")"; fi
+          name="neojac-${NEOJAC_VERSION}-${{ matrix.asset }}"
+          base="https://github.com/jaseci-labs/neojac/releases/download/v${NEOJAC_VERSION}"
+          curl -fsSL --retry 3 -o "$tmp/$name" "$base/$name"
+          curl -fsSL --retry 3 -o "$tmp/$name.sha256" "$base/$name.sha256"
+          want="$(cut -d' ' -f1 "$tmp/$name.sha256")"
+          if command -v sha256sum >/dev/null; then got="$(sha256sum "$tmp/$name" | cut -d' ' -f1)";
+          else got="$(shasum -a 256 "$tmp/$name" | cut -d' ' -f1)"; fi
+          [ "$want" = "$got" ] || { echo "digest mismatch: $got, published $want"; exit 1; }
+          mkdir -p "$tmp/neojac-bin"
+          gunzip -c "$tmp/$name" > "$tmp/neojac-bin/${{ matrix.exe }}"
+          chmod +x "$tmp/neojac-bin/${{ matrix.exe }}"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cygpath -w "$tmp/neojac-bin" >> "$GITHUB_PATH"
+            # neojac 0.6.12 on Windows: a project on another drive than the store
+            # (default %LOCALAPPDATA%, on C:; the checkout is on D:) crashes check with
+            # "ValueError: path is on mount 'C:', start on mount 'D:'" (ntpath.relpath).
+            # Keep the store on the checkout's drive.
+            mkdir -p "$tmp/neojac-store"
+            echo "NEOJAC_STORE_DIR=$(cygpath -w "$tmp/neojac-store")" >> "$GITHUB_ENV"
+          else
+            echo "$tmp/neojac-bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: neojac version
+        run: neojac version
+
+      - name: install PyPI packages (frozen)
+        run: neojac install --frozen
+
+      - name: check
+        run: neojac check
+
+      - name: test (sigil's suite)
+        run: neojac run sigil_suite
+
+      - name: build
+        run: |
+          set -euo pipefail
+          neojac build sigil
+          du -sh dist/sigil
+
+      - name: run the app moved elsewhere, with an empty environment
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          if [ "$RUNNER_OS" = Windows ]; then tmp="$(cygpath -u "$RUNNER_TEMP")"; fi
+          moved="$tmp/moved place"
+          mkdir -p "$moved"
+          cp -r dist/sigil "$moved/sigil"
+          cp ../examples/ticket-triage/ticket-triage.agir "$moved/"
+          prog="$moved/sigil/sigil"; [ -f "$prog.exe" ] && prog="$prog.exe"
+          bare() {
+            if [ "$RUNNER_OS" = Windows ]; then
+              env -i SYSTEMROOT="$SYSTEMROOT" PATH="/c/Windows/System32:/c/Windows" "$prog" "$@"
+            else
+              env -i PATH=/usr/bin:/bin "$prog" "$@"
+            fi
+          }
+          cd "$moved"
+          want="sigil $(sed -n 's/^version = "\(.*\)"$/\1/p' "$GITHUB_WORKSPACE/compiler/jac.toml" | head -1)"
+          got="$(bare version | tr -d '\r')"
+          [ "$got" = "$want" ] || { echo "version says '$got', jac.toml '$want'"; exit 1; }
+          bare check ticket-triage.agir | tr -d '\r' | tee check.txt
+          grep -q '^gate: ok' check.txt
+          for t in adk openai-agents maf; do
+            grep -q "^target $t: ok" check.txt
+            bare lower ticket-triage.agir --target "$t" -o "out-$t"
+            test -s "out-$t/ticket_triage/agent.py"
+          done
+          bare lower ticket-triage.agir --target jac -o out-jac
+          test -s out-jac/ticket_triage.jac
+          bare skill > skill.md
+          head -2 skill.md | tr -d '\r' | grep -q '^name: sigil$'
+          sed "s/to: classify, modality/to: nowhere_at_all, modality/" ticket-triage.agir > bad.agir
+          rc=0; bare check bad.agir > /dev/null || rc=$?
+          [ "$rc" = 1 ] || { echo "a broken AG-IR exited $rc, not 1"; exit 1; }
+
+      - name: pack
+        run: |
+          set -euo pipefail
+          cd dist
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a -tzip "../sigil-${{ matrix.platform }}.zip" sigil > /dev/null
+          else
+            tar -czf "../sigil-${{ matrix.platform }}.tar.gz" sigil
+          fi
+          ls -la ../sigil-${{ matrix.platform }}.*
+
+      # The three ways a release hands sigil to a user, each driven with the build
+      # just packed in place of a download (no release exists for this commit).
+      - name: install.sh installs it and refuses a bad checksum
+        if: runner.os != 'Windows'
+        run: |
+          set -euo pipefail
+          bash -n install.sh
+          a="$PWD/sigil-${{ matrix.platform }}.tar.gz"
+          SIGIL_COMPILER_FROM="$a" SIGIL_BIN_DIR="$RUNNER_TEMP/bin" SIGIL_COMPILER_HOME="$RUNNER_TEMP/home" bash install.sh
+          "$RUNNER_TEMP/bin/sigil" version
+          # again, over the first install
+          SIGIL_COMPILER_FROM="$a" SIGIL_BIN_DIR="$RUNNER_TEMP/bin" SIGIL_COMPILER_HOME="$RUNNER_TEMP/home" bash install.sh
+          "$RUNNER_TEMP/bin/sigil" check ../examples/ticket-triage/ticket-triage.agir --target adk
+          if SIGIL_COMPILER_FROM="$a" SIGIL_COMPILER_FROM_SHA256=0000 SIGIL_BIN_DIR="$RUNNER_TEMP/bin2" \
+               SIGIL_COMPILER_HOME="$RUNNER_TEMP/home2" bash install.sh; then
+            echo "::error::install.sh installed a build whose checksum did not match"; exit 1
+          fi
+          [ ! -e "$RUNNER_TEMP/bin2/sigil" ] && [ ! -e "$RUNNER_TEMP/home2/app" ]
+
+      - name: install.ps1 installs it and refuses a bad checksum
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $e = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/install.ps1", [ref]$null, [ref]$e) | Out-Null
+          if ($e) { $e | ForEach-Object { "::error::install.ps1: $_" }; exit 1 }
+          $zip = "$PWD\sigil-${{ matrix.platform }}.zip"
+          $env:SIGIL_COMPILER_FROM = $zip
+          $env:SIGIL_COMPILER_FROM_SHA256 = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          $env:SIGIL_COMPILER_HOME = "$env:RUNNER_TEMP\sigil-home"
+          & .\install.ps1
+          $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+          if (($userPath -split ';') -notcontains "$env:SIGIL_COMPILER_HOME\app") { "::error::the user PATH lacks the app: $userPath"; exit 1 }
+          & "$env:SIGIL_COMPILER_HOME\app\sigil.exe" version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $env:SIGIL_COMPILER_FROM_SHA256 = "0000"; $env:SIGIL_COMPILER_HOME = "$env:RUNNER_TEMP\sigil-home2"; $env:SIGIL_COMPILER_NO_PATH = "1"
+          $refused = $false
+          try { & .\install.ps1 } catch { $refused = $true; "refused: $_" }
+          if (-not $refused) { "::error::install.ps1 installed a build whose checksum did not match"; exit 1 }
+          if (Test-Path "$env:SIGIL_COMPILER_HOME\app") { "::error::a refused install left files behind"; exit 1 }
+
+      - name: The npm launcher downloads, verifies, unpacks and passes exit codes through
+        run: |
+          set -euo pipefail
+          node --check npm/bin/sigil.js
+          tmp="$RUNNER_TEMP"
+          if [ "$RUNNER_OS" = Windows ]; then tmp="$(cygpath -u "$RUNNER_TEMP")"; fi
+          a="sigil-${{ matrix.platform }}.tar.gz"; [ "$RUNNER_OS" = Windows ] && a="sigil-${{ matrix.platform }}.zip"
+          # a mirror holding the "release": the archive and its checksum
+          mkdir -p "$tmp/mirror"
+          cp "$a" "$tmp/mirror/"
+          (cd "$tmp/mirror" && { sha256sum "$a" 2>/dev/null || shasum -a 256 "$a"; } > "$a.sha256")
+          cp -r npm "$tmp/pkg"
+          (cd "$tmp/pkg" && npm version 9.9.9 --no-git-tag-version >/dev/null)
+          mirror="file://$tmp/mirror"; cache="$tmp/cache"
+          if [ "$RUNNER_OS" = Windows ]; then mirror="file:///$(cygpath -m "$tmp/mirror")"; cache="$(cygpath -w "$tmp/cache")"; fi
+          export SIGIL_COMPILER_CACHE="$cache" SIGIL_COMPILER_DOWNLOAD_BASE="$mirror"
+          node "$tmp/pkg/bin/sigil.js" check ../examples/ticket-triage/ticket-triage.agir --target adk
+          sed "s/to: classify, modality/to: nowhere_at_all, modality/" \
+            ../examples/ticket-triage/ticket-triage.agir > "$tmp/bad.agir"
+          rc=0; node "$tmp/pkg/bin/sigil.js" check "$tmp/bad.agir" || rc=$?
+          [ "$rc" = 1 ] || { echo "::error::a failed check exited $rc through the launcher, not 1"; exit 1; }
+          # a download that does not match its checksum is refused and not kept
+          echo tampered >> "$tmp/mirror/$a"
+          rm -rf "$tmp/cache"
+          if node "$tmp/pkg/bin/sigil.js" version; then
+            echo "::error::the launcher ran a build whose checksum did not match"; exit 1
+          fi
+          [ -z "$(ls -A "$tmp/cache/9.9.9" 2>/dev/null)" ] || { ls -la "$tmp/cache/9.9.9"; echo "::error::a refused download was kept"; exit 1; }
+
+      # Linux x86_64 only, as the jaclang build's CI did: what the emitted code is,
+      # that nothing reaches the network, and the container image.
+      - name: What it emitted is Python
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          set -euo pipefail
+          for t in adk openai-agents maf; do
+            dist/sigil/sigil lower ../examples/ticket-triage/ticket-triage.agir --target "$t" -o "$RUNNER_TEMP/py/$t"
+            python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$RUNNER_TEMP/py/$t/ticket_triage/agent.py"
+          done
+
+      - name: It runs on a bare machine with the network off, and carries no model backend
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          mkdir -p "$RUNNER_TEMP/out" && chmod 777 "$RUNNER_TEMP/out"
+          docker run --rm --network none \
+            -v "$PWD/dist/sigil:/b:ro" -v "$PWD/../examples:/ex:ro" -v "$RUNNER_TEMP/out:/out" \
+            debian:stable-slim sh -euc '
+              /b/sigil version
+              /b/sigil check /ex/ticket-triage/ticket-triage.agir | tee /tmp/check.txt
+              grep -q "^gate: ok" /tmp/check.txt
+              for t in adk openai-agents maf jac; do
+                /b/sigil lower /ex/ticket-triage/ticket-triage.agir --target "$t" -o "/out/$t"
+              done
+              test -x /out/jac/ticket_triage.jac
+              # its Python packages are PyYAML (and pip) alone: no model SDK rides along
+              ls /b/@app/lib/python3.15/site-packages
+              if ls /b/@app/lib/python3.15/site-packages | grep -viE "^(yaml|_yaml|pyyaml-.*\.dist-info|pip|pip-.*\.dist-info|__pycache__)$" | grep -q .; then
+                echo "::error::the build carries a Python package besides PyYAML"; exit 1
+              fi
+            '
+
+      # "sigil opens no connection" is a claim in the security page; hold it to it.
+      - name: It makes no network system call, traced
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          set -euo pipefail
+          command -v strace >/dev/null || sudo apt-get install -y -qq strace
+          ex=../examples/ticket-triage/ticket-triage.agir
+          for verb in "check $ex" "lower $ex --target adk -o $RUNNER_TEMP/traceout" "skill" "version"; do
+            strace -f -qq -e trace=%network -o "$RUNNER_TEMP/net.trace" dist/sigil/sigil $verb > /dev/null
+            # signals are all a run may show: no socket, no connect, no send
+            if grep -vE '^[0-9]+ +(---|\+\+\+)' "$RUNNER_TEMP/net.trace" | grep -q .; then
+              echo "::error::sigil $verb made a network system call:"; cat "$RUNNER_TEMP/net.trace"; exit 1
+            fi
+          done
+
+      - name: The image runs as any user, read-only, with the network off
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          set -euo pipefail
+          docker build -f docker/Dockerfile -t sigil:ci dist
+          mkdir -p "$RUNNER_TEMP/imgout" && chmod 777 "$RUNNER_TEMP/imgout"
+          cp ../examples/ticket-triage/ticket-triage.agir "$RUNNER_TEMP/imgout/"
+          docker run --rm --network none --read-only --user 12345:12345 \
+            -v "$RUNNER_TEMP/imgout:/work" sigil:ci check ticket-triage.agir
+          docker run --rm --network none --read-only --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/imgout:/work" sigil:ci lower ticket-triage.agir --target maf -o out
+          test -f "$RUNNER_TEMP/imgout/out/ticket_triage/agent.py"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sigil-${{ matrix.platform }}
+          path: compiler/sigil-${{ matrix.platform }}.*
+          retention-days: 7
+
+  targets:
+    name: agent-framework targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install the frameworks
+        run: pip install "google-adk==2.15.1" "openai-agents==0.26.0" "agent-framework==1.26.0" pyyaml pytest
+
+      # Offline: every test replaces the model with a scripted one.
+      - name: Run the target tests
+        run: pytest src/compiler/mechanical/targets_test.py -q
+
+      # Every case in src/compiler/conformance/cases/ on each of the three frameworks.
+      - name: Run the conformance suite (ADK, OpenAI Agents SDK, Agent Framework)
+        run: pytest src/compiler/mechanical/conformance_test.py -q

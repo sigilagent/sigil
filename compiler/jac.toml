@@ -1,0 +1,25 @@
+[project]
+name = "sigil"
+version = "0.7.18"
+description = "Sigil, the agent compiler: checks an AG-IR and lowers it to Jac, Google ADK, the OpenAI Agents SDK or Microsoft Agent Framework, with no model call."
+neojac = "0.6"
+# Not Jac sources of the compiler: its packaging, its docs, and the Python test
+# harnesses that run lowered programs inside the real frameworks (pytest).
+exclude = [
+    "docker",
+    "docs",
+    "npm",
+    "skill",
+    "build",
+    "dist",
+    "node_modules",
+    "src/compiler/conformance/conformance.py",
+    "src/compiler/mechanical/conformance_test.py",
+    "src/compiler/mechanical/targets_test.py",
+]
+
+[dependencies.pypi]
+pyyaml = "~=6.0"
+
+[fmt]
+notes = true
