@@ -165,6 +165,28 @@ impl cmd_skill(args: list[str]) -> int {
     return 0;
 }
 
+impl agent_hint(verb: str) -> str {
+    if verb not in AGENT_VERBS {
+        return "";
+    }
+    url = "https://github.com/sigilagent/sigil/releases/latest/download/";
+    install = (
+        "$env:SIGIL_AGENT = '1'; irm " + url + "install.ps1 | iex"
+            if sys.platform == "win32"
+            else "curl -fsSL " + url + "install.sh | bash -s -- --agent"
+    );
+    lines = [
+        "sigil: `" + verb + "` is a Sigil agent command, and this is the compiler.",
+        "  The agent's command is `sigil-agent`: run `sigil-agent " + verb + "`.",
+    ];
+    if verb == "gate" {
+        lines.append("  To check an AG-IR with the compiler alone: sigil check <file.agir>");
+    }
+    lines.append("  No sigil-agent yet? Install the agent:");
+    lines.append("    " + install);
+    return "\n".join(lines);
+}
+
 impl main(argv: list[str]) -> int {
     verb = str(argv[0]) if argv else "help";
     rest = list(argv[1:]);
@@ -197,6 +219,11 @@ impl main(argv: list[str]) -> int {
         return 2;
     } except ValueError as e {
         print("sigil: " + str(e), file=sys.stderr);
+        return 2;
+    }
+    hint = agent_hint(verb);
+    if hint {
+        print(hint, file=sys.stderr);
         return 2;
     }
     print("sigil: unknown command '" + verb + "'\n", file=sys.stderr);
