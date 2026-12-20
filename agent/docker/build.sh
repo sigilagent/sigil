@@ -33,5 +33,19 @@ git ls-files -co --exclude-standard sigil jac.toml observatory.jac src web docke
   | tar -cf - -T - | tar -xf - -C "$stage"
 (cd "$ROOT" && git ls-files -co --exclude-standard docs examples LICENSE README.md | tar -cf - -T -) \
   | tar -xf - -C "$stage"
+# The compiler, when one is built (../compiler/dist/sigil; SIGIL_COMPILER_DIST names
+# another): the image carries it as `sigil`, and the agent in the container lowers
+# through it as a host install does. It must be a build for this machine's
+# architecture, the image's. SIGIL_REQUIRE_COMPILER=1 (the release, CI) makes a
+# missing one an error; otherwise the image goes without and says so.
+cdist="${SIGIL_COMPILER_DIST:-$ROOT/compiler/dist/sigil}"
+if [ -x "$cdist/sigil" ]; then
+  mkdir -p "$stage/compiler-dist" && cp -a "$cdist/." "$stage/compiler-dist/"
+  echo "==> with the compiler from $cdist" >&2
+elif [ "${SIGIL_REQUIRE_COMPILER:-0}" = 1 ]; then
+  echo "no compiler build at $cdist (.github/scripts/build-compiler.sh makes one)" >&2; exit 1
+else
+  echo "==> no compiler build at $cdist: this image has no \`sigil\`" >&2
+fi
 (cd "$stage" && find . -mindepth 1 | sed 's|^\./||' | sort | COPYFILE_DISABLE=1 tar "${strip[@]}" --no-recursion -cf - -T -) \
   | docker build -f docker/Dockerfile --build-arg "JAC_VERSION=$JAC_VERSION" -t "$TAG" -

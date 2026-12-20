@@ -27,6 +27,7 @@
 #                            project path — a volume. (.jac/data in the app holds
 #                            only Sigil's graph write lock; it stays in the image,
 #                            owned by jac, because a lock it cannot open fails open.)
+#   /opt/sigil-compiler      the compiler, `sigil` on PATH (when the build had one)
 #   /opt/sigil/app/src/crystallized
 #                            compiled skills: Sigil writes each one into the app
 #                            tree, where a replaced container would lose it while
@@ -92,6 +93,19 @@ ENV SIGIL_SERVE_BIND=0.0.0.0 \
 USER jac
 WORKDIR /opt/sigil/app
 COPY --chown=jac:jac . /opt/sigil/app
+
+# The compiler, `sigil`, when docker/build.sh staged one: a program of its own,
+# read-only and on PATH, which the agent lowers through (src/sigil_compiler.jac).
+# A wrapper, not a link: its launcher finds its files beside $0.
+USER root
+RUN if [ -d compiler-dist ]; then \
+        mv compiler-dist /opt/sigil-compiler \
+        && chown -R root:root /opt/sigil-compiler \
+        && printf '#!/bin/sh\nexec /opt/sigil-compiler/sigil "$@"\n' > /usr/local/bin/sigil \
+        && chmod 0755 /usr/local/bin/sigil \
+        && sigil version; \
+    fi
+USER jac
 
 # The pin check, then everything jac.toml declares (Python deps land in the
 # project's .jac/venv, the Observatory's npm deps in .jac/client), then one CLI run

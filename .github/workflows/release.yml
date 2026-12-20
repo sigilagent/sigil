@@ -290,7 +290,8 @@ jobs:
         run: |
           set -euo pipefail
           repo="ghcr.io/${GITHUB_REPOSITORY,,}-agent"
-          ./docker/build.sh "$repo:${TAG#v}-$ARCH"
+          ../.github/scripts/build-compiler.sh
+          SIGIL_REQUIRE_COMPILER=1 ./docker/build.sh "$repo:${TAG#v}-$ARCH"
           docker push "$repo:${TAG#v}-$ARCH"
 
   image-manifest:
