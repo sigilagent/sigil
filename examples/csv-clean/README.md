@@ -1,6 +1,6 @@
 # csv-clean — a SKILL.md compiled by the compiler, running on a local model
 
-This bundle takes a plain-markdown skill, runs it through **`sigil compile`**, and
+This bundle takes a plain-markdown skill, runs it through **`sigil-agent compile`**, and
 executes the result on a **fully-local model** (`gemma4:e4b` via Ollama — no API
 key, nothing in the cloud).
 
@@ -23,7 +23,7 @@ the skill writes `cleaned.csv` into the working directory.
 To rebuild the artifacts from the skill (needs a frontier key for the compile):
 
 ```bash
-sigil compile examples/csv-clean/SKILL.md -e examples/csv-clean/csv-clean.jac
+sigil-agent compile examples/csv-clean/SKILL.md -e examples/csv-clean/csv-clean.jac
 ```
 
 ## The input

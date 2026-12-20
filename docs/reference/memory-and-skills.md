@@ -5,8 +5,8 @@ Sigil has three graph-native memory layers plus the library of compiled skills.
 ## The three memory layers
 
 - **Semantic** (`Memory` nodes) — durable facts. Add with `remember_fact` (chat)
-  or `sigil teach "<fact>"`, retrieve with `recall_memory` /
-  `sigil recall "<query>"`. Facts also grow automatically, distilled from
+  or `sigil-agent teach "<fact>"`, retrieve with `recall_memory` /
+  `sigil-agent recall "<query>"`. Facts also grow automatically, distilled from
   completed tasks, and are injected into chat context each turn.
 - **Episodic** (`Attempt` nodes) — every run, its outcome, and a summary.
 - **Procedural** (`TaskGraph` nodes) — the compiled skills themselves.
@@ -16,7 +16,7 @@ Retrieval mode is set by `recall_mode`: `lexical` (deterministic word overlap, n
 
 ## Skills (compiled procedures)
 
-A skill enters the library two ways. Explicitly, with `sigil compile ./SKILL.md`,
+A skill enters the library two ways. Explicitly, with `sigil-agent compile ./SKILL.md`,
 which runs the full gated pipeline (see
 [skill-compilation](skill-compilation.md)). Or at runtime via `solve`, where
 compiling is the same compiler applied on demand: the frontier model authors the
@@ -50,12 +50,12 @@ exactly as standalone as it was ([ejecting-agents](ejecting-agents.md)).
 ## Managing the library
 
 ```bash
-sigil library                 # compiled skills with run stats
-sigil tools skills            # …as tools: the name each answers to, and its gate
-sigil eval <sig> [probe]      # grounded-eval a skill (run + judge the artifact)
-sigil relearn <sig> [hint]    # recompile a skill fresh with the frontier
-sigil relower [sig]           # re-lower stored AG-IR with the current compiler, in place (no model call)
-sigil forget <sig>            # remove a skill entirely (all versions + files)
+sigil-agent library                 # compiled skills with run stats
+sigil-agent tools skills            # …as tools: the name each answers to, and its gate
+sigil-agent eval <sig> [probe]      # grounded-eval a skill (run + judge the artifact)
+sigil-agent relearn <sig> [hint]    # recompile a skill fresh with the frontier
+sigil-agent relower [sig]           # re-lower stored AG-IR with the current compiler, in place (no model call)
+sigil-agent forget <sig>            # remove a skill entirely (all versions + files)
 ```
 
 The `auto_eval` valve (with `eval_threshold`) judges each skill run and can automatically

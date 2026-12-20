@@ -16,15 +16,15 @@ authors skills) should be a strong model. The cheap model (`small`) is reserved 
 for routing. That's the whole thesis: pay the strong model to think and to build harnesses;
 let the cheap model ride them.
 
-Set one with `configure <tier>_model <name>`, `sigil models set <tier> <name>`, or
-`/model <tier> <name>` in chat. `sigil setup` sets all four from what you have
+Set one with `configure <tier>_model <name>`, `sigil-agent models set <tier> <name>`, or
+`/model <tier> <name>` in chat. `sigil-agent setup` sets all four from what you have
 connected; see [connections](connections.md).
 
 ## Model names
 
 Model names are litellm strings (via byLLM), so every provider litellm supports works:
 
-| Provider | Example name | Auth (`sigil connect …`) |
+| Provider | Example name | Auth (`sigil-agent connect …`) |
 |---|---|---|
 | ChatGPT plan | `chatgpt-plan/default`, `chatgpt-plan/<model>` | `chatgpt`: browser sign-in, no key |
 | Claude Code CLI | `claude-cc/opus` | `claude-code`: your Claude Code login, no key |
@@ -36,7 +36,7 @@ Model names are litellm strings (via byLLM), so every provider litellm supports 
 | Anthropic | `anthropic/claude-sonnet-5-5` | `anthropic`: `ANTHROPIC_API_KEY` |
 | Google | `gemini/gemini-2.5-flash` | `gemini`: `GEMINI_API_KEY` |
 
-Every tier needs a connection behind it, and `sigil connections` shows which do.
+Every tier needs a connection behind it, and `sigil-agent connections` shows which do.
 The small and chat tiers can be fully local.
 A weaker chat model tends to over-reach for tools — if chat behaves oddly, try a
 stronger `chat_model`.
@@ -59,7 +59,7 @@ section is the Claude Code route's global switch.
 your own subscription instead of a provider key:
 
 ```bash
-sigil --claude compile ./SKILL.md
+sigil-agent --claude compile ./SKILL.md
 ```
 
 Full details, costs and limits: [claude-code](claude-code.md).
@@ -67,9 +67,9 @@ Full details, costs and limits: [claude-code](claude-code.md).
 ## Aliases and fallbacks
 
 ```bash
-sigil models list                          # tiers, aliases, fallback chains
-sigil models alias fast gpt-4o-mini        # friendly name -> model
-sigil models fallback chat gpt-4o-mini,ollama_chat/qwen3:8b   # failover chain
+sigil-agent models list                          # tiers, aliases, fallback chains
+sigil-agent models alias fast gpt-4o-mini        # friendly name -> model
+sigil-agent models fallback chat gpt-4o-mini,ollama_chat/qwen3:8b   # failover chain
 ```
 
 A tier with a fallback chain is bound to a byLLM `ModelPool` (`strategy="fallback"`) that
@@ -79,15 +79,15 @@ fails over primary → fallbacks.
 
 Open-web search (`web_search`) is not an LLM tier. Sigil tries these routes, in order:
 
-1. **A signed-in search provider.** `sigil connect tavily`, `exa`, `parallel` or
+1. **A signed-in search provider.** `sigil-agent connect tavily`, `exa`, `parallel` or
    `perplexity` is a browser sign-in with no key. See
    [connections](connections.md#web-search).
 2. **Brave.** `BRAVE_API_KEY` (free tier at brave.com/search/api)
-3. **Serper.** `SERPER_API_KEY`, for Google results (`sigil connect serper`)
+3. **Serper.** `SERPER_API_KEY`, for Google results (`sigil-agent connect serper`)
 4. **Firecrawl.** `FIRECRAWL_API_KEY`
 5. **ChatGPT's own web search.** Used only when a tier runs on your ChatGPT plan;
    each search counts against that plan.
-6. **Claude Code's own WebSearch.** No key, but only in claude mode (`sigil --claude …`)
+6. **Claude Code's own WebSearch.** No key, but only in claude mode (`sigil-agent --claude …`)
 7. **Exa with no account.** The last resort: rate-limited, but it needs nothing.
 
 A sign-in comes first because you connected it for exactly this. A direct search API

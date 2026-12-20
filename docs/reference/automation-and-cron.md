@@ -4,15 +4,15 @@ Sigil can schedule work to run later or on a repeat. Jobs live on the graph as `
 nodes (no `jobs.json`); each fire records a `CronRun`.
 
 > **Something has to be ticking.** A scheduled job only fires while a scheduler process
-> is running — `sigil cron daemon`, or an external driver hitting the tick. With nothing
-> running, jobs sit at `runs=0` indefinitely. `sigil cron add` and `sigil cron list` say
+> is running — `sigil-agent cron daemon`, or an external driver hitting the tick. With nothing
+> running, jobs sit at `runs=0` indefinitely. `sigil-agent cron add` and `sigil-agent cron list` say
 > so when no scheduler is up, and so does the agent in chat.
 
 ## Firing the scheduler
 
 ```bash
-sigil cron daemon          # the scheduler: ticks every 30s until stopped
-sigil cron daemon 5        # tick every 5 seconds instead
+sigil-agent cron daemon          # the scheduler: ticks every 30s until stopped
+sigil-agent cron daemon 5        # tick every 5 seconds instead
 ```
 
 It runs in the foreground, logs every tick, and stops cleanly on ctrl-c or `SIGTERM`,
@@ -27,13 +27,13 @@ delays the next tick rather than stacking runs on top of it.
 Prefer not to hold a process open? Drive the tick from outside:
 
 ```bash
-sigil cron tick                                            # fire anything due, once
+sigil-agent cron tick                                      # fire anything due, once
 */1 * * * * /path/to/sigil cron tick                       # from the system crontab
 curl -X POST localhost:8199/walker/api_cron_tick -d '{}'   # over HTTP
 ```
 
 Each fire runs the job's task through the normal solve/agent path and records the
-outcome as a `CronRun` (visible via `sigil cron runs <name>` and the `tasks` ledger).
+outcome as a `CronRun` (visible via `sigil-agent cron runs <name>` and the `tasks` ledger).
 A tick that lands after a missed window fires the job once and re-arms from now — a
 scheduler that was down overnight does not replay a night of backlog at breakfast.
 
@@ -69,12 +69,12 @@ are OR'd, as in every other cron.
 A job with no timezone runs on **the host's local wall clock**. `0 9 * * *` means 9am
 where the machine is, which is what a person means when they say "9am".
 
-Pass a zone to pin a job somewhere else — `sigil cron add digest cron "0 9 * * *"
+Pass a zone to pin a job somewhere else — `sigil-agent cron add digest cron "0 9 * * *"
 "summarize my inbox" America/New_York` fires at 9am New York, DST included. `UTC` is
 accepted and honored like any other zone; it is only no longer the silent default.
 
 Jobs created before this behaved differently: they were stored with an explicit `UTC`
-and still fire on UTC. `sigil cron show <name>` prints the zone a job is on, and
+and still fire on UTC. `sigil-agent cron show <name>` prints the zone a job is on, and
 re-adding it without a timezone argument moves it to local time.
 
 An expression Sigil cannot schedule — a typo, or something impossible like
@@ -84,15 +84,15 @@ some other time.
 ## From the CLI
 
 ```bash
-sigil cron add <name> <at|every|cron> <spec> "<task>" [tz] [channel]
-sigil cron list                 # includes the next fire time, in words
-sigil cron show <name>
-sigil cron runs <name>          # run history (last 50 fires per job)
-sigil cron run <name>           # fire it now, once, without touching its schedule
-sigil cron rm <name>
-sigil cron enable|disable <name>
-sigil cron tick                 # fire anything due, once
-sigil cron daemon [interval]    # keep ticking
+sigil-agent cron add <name> <at|every|cron> <spec> "<task>" [tz] [channel]
+sigil-agent cron list                 # includes the next fire time, in words
+sigil-agent cron show <name>
+sigil-agent cron runs <name>          # run history (last 50 fires per job)
+sigil-agent cron run <name>           # fire it now, once, without touching its schedule
+sigil-agent cron rm <name>
+sigil-agent cron enable|disable <name>
+sigil-agent cron tick                 # fire anything due, once
+sigil-agent cron daemon [interval]    # keep ticking
 ```
 
 ## Delivery
@@ -102,5 +102,5 @@ A job may name a delivery target as `<channel>` or `<channel>:<peer>` — for ex
 (see [channels](channels.md)); the peer half carries the chat id or room the adapter
 needs. Without a target the result is only recorded on the graph.
 
-The unified background ledger — `sigil tasks list` / `tasks show <n>` — shows solve
+The unified background ledger — `sigil-agent tasks list` / `tasks show <n>` — shows solve
 attempts and cron fires together, newest first.

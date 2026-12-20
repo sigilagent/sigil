@@ -5,19 +5,19 @@ A connection is how Sigil reaches a model. Every model tier is a model name
 a name only works when a connection stands behind it.
 
 Sigil cannot compile, chat or route without one, so **setup requires a
-connection**. `sigil setup` does not finish until the frontier tier has a working
+connection**. `sigil-agent setup` does not finish until the frontier tier has a working
 route.
 
 ```bash
-sigil setup              # connect a model (required), pick the tiers, set a persona
-sigil connect <route>    # connect one route directly
-sigil connections        # what is connected, and whether each tier can run
-sigil disconnect <route> # sign out, or forget a key Sigil saved
+sigil-agent setup              # connect a model (required), pick the tiers, set a persona
+sigil-agent connect <route>    # connect one route directly
+sigil-agent connections        # what is connected, and whether each tier can run
+sigil-agent disconnect <route> # sign out, or forget a key Sigil saved
 ```
 
 ## The routes
 
-| Route | `sigil connect …` | How it connects | Who pays |
+| Route | `sigil-agent connect …` | How it connects | Who pays |
 |---|---|---|---|
 | ChatGPT | `chatgpt` | Sign in with your browser | Your ChatGPT plan |
 | Claude Code | `claude-code` | The `claude` CLI's own sign-in | Your Claude subscription |
@@ -31,7 +31,7 @@ The first three need no API key.
 ### ChatGPT: sign in, and your plan pays
 
 ```bash
-sigil connect chatgpt
+sigil-agent connect chatgpt
 ```
 
 Sigil opens a ChatGPT sign-in in your browser. The first time, ChatGPT asks you
@@ -50,14 +50,14 @@ and no partner key. Each model call is one request to the public Responses API
   your plan Sigil may use. On Plus, the five-hour limit is shared with every other
   app that uses your plan.
 - **Models** are the ones your account lists. Sigil fetches that list when you
-  sign in. `chatgpt-plan/default` means the first one, and `sigil connections` shows
+  sign in. `chatgpt-plan/default` means the first one, and `sigil-agent connections` shows
   them all.
 - **No CLI in the loop.** A call is a direct API request, so there is no
   per-call preamble or process start like the Claude Code route has. That makes
   ChatGPT a reasonable small tier as well as a frontier.
-- **Signing out** (`sigil disconnect chatgpt`) revokes the session at OpenAI and
+- **Signing out** (`sigil-agent disconnect chatgpt`) revokes the session at OpenAI and
   deletes the tokens. It keeps the registration, so the next sign-in is one
-  click. To use a different ChatGPT account, run `sigil connect chatgpt --new`.
+  click. To use a different ChatGPT account, run `sigil-agent connect chatgpt --new`.
   To remove Sigil from your account entirely, disconnect it in ChatGPT's
   settings.
 
@@ -81,11 +81,11 @@ a usage limit or a bad request is never resent.
 ### Claude Code: your Claude subscription
 
 ```bash
-sigil connect claude-code        # runs `claude auth login` if the CLI is not signed in
+sigil-agent connect claude-code        # runs `claude auth login` if the CLI is not signed in
 ```
 
 Each call is a headless `claude -p` run on your own subscription. Sigil does not
-hold this login: it belongs to the `claude` CLI, so `sigil disconnect` leaves it
+hold this login: it belongs to the `claude` CLI, so `sigil-agent disconnect` leaves it
 alone (`claude auth logout` signs it out everywhere). Costs, limits, and the
 `--claude` flag that puts every tier on it for one run:
 [claude-code](claude-code.md).
@@ -98,19 +98,19 @@ something cheaper.
 ### OpenRouter: one sign-in, many models
 
 ```bash
-sigil connect openrouter
+sigil-agent connect openrouter
 ```
 
 The browser opens OpenRouter's sign-in, you approve the key, and Sigil saves it
 as `OPENROUTER_API_KEY` in the secrets file. Model names are
 `openrouter/<vendor>/<model>`. Setup suggests `openrouter/openrouter/auto`,
-OpenRouter's own router. Pin a specific model with `sigil models set`.
+OpenRouter's own router. Pin a specific model with `sigil-agent models set`.
 
 ### Ollama: on this machine
 
 ```bash
-sigil connect ollama             # status, and offers to pull qwen3:8b
-sigil connect ollama qwen3:14b   # pull a specific model
+sigil-agent connect ollama             # status, and offers to pull qwen3:8b
+sigil-agent connect ollama qwen3:14b   # pull a specific model
 ```
 
 Sigil finds Ollama at `127.0.0.1:11434` (or `$OLLAMA_HOST`) and offers every
@@ -122,8 +122,8 @@ ollama.com, and models with a `:cloud` tag run on Ollama's servers through the
 same local API:
 
 ```bash
-sigil connect ollama signin            # runs `ollama signin`, which prints a link
-sigil connect ollama glm-5.3:cloud     # make it show up in Ollama's model list
+sigil-agent connect ollama signin            # runs `ollama signin`, which prints a link
+sigil-agent connect ollama glm-5.3:cloud     # make it show up in Ollama's model list
 ```
 
 The tier name is the ordinary local one (`ollama_chat/glm-5.3:cloud`). A `:cloud`
@@ -134,7 +134,7 @@ is far stronger than anything that fits on a laptop.
 ### Ollama Cloud API: no local Ollama
 
 ```bash
-sigil connect ollama-cloud             # paste a key from ollama.com/settings/keys
+sigil-agent connect ollama-cloud             # paste a key from ollama.com/settings/keys
 ```
 
 For a machine without Ollama installed, such as a server or CI. Tier names are
@@ -150,8 +150,8 @@ Ollama call and would send your local tiers to the cloud as well.
 ### API keys
 
 ```bash
-sigil connect openai             # prompts for the key, hidden; then tests it
-sigil connect anthropic sk-ant-… # or pass it inline
+sigil-agent connect openai             # prompts for the key, hidden; then tests it
+sigil-agent connect anthropic sk-ant-… # or pass it inline
 ```
 
 The key goes into `$SIGIL_HOME/secrets.env` (0600, readable by you alone) and
@@ -164,11 +164,11 @@ These connections are not model routes. They are what the agent's `web_search`
 tool runs on, and they never take a tier or count toward the setup requirement.
 
 ```bash
-sigil connect tavily      # browser sign-ins, no API key
-sigil connect exa
-sigil connect parallel
-sigil connect perplexity
-sigil connect serper      # paste a Serper key (Google results)
+sigil-agent connect tavily      # browser sign-ins, no API key
+sigil-agent connect exa
+sigil-agent connect parallel
+sigil-agent connect perplexity
+sigil-agent connect serper      # paste a Serper key (Google results)
 ```
 
 | Provider | How | Notes |
@@ -193,7 +193,7 @@ hosted MCP server, using the MCP authorization spec:
 Sigil checks the token with the server, and saves the search tool's input
 schema, before it says "connected". Search tools differ in shape: Exa wants a
 `query` and an `objective`, and Parallel a list of `search_queries`. Sigil
-builds the arguments from that saved schema. `sigil disconnect <provider>`
+builds the arguments from that saved schema. `sigil-agent disconnect <provider>`
 revokes the session where the provider allows it, and deletes the token.
 
 Two more routes need no search connection at all:
@@ -230,7 +230,7 @@ After you connect, setup suggests a model for each tier:
 Subscriptions come first for the frontier, because compiling is rare and
 judgment-heavy. Local and cheap routes come first for the small tier, which runs
 every compiled skill. Accept the suggestion, edit any tier, or change one later
-with `sigil models set <tier> <name>`. `sigil connect <route>` on its own also
+with `sigil-agent models set <tier> <name>`. `sigil-agent connect <route>` on its own also
 offers to point the tiers at the route you just connected.
 
 ## The first-run gate
@@ -253,7 +253,7 @@ Chat uses the same word for the same thing:
 | Command | What it does |
 |---|---|
 | `/connect` | What is connected, and whether each tier can run |
-| `/connect <provider>` | The same flow as `sigil connect <provider>`: a browser sign-in, or a key asked for without echo. The full-screen chat hands the terminal over while it runs, then returns |
+| `/connect <provider>` | The same flow as `sigil-agent connect <provider>`: a browser sign-in, or a key asked for without echo. The full-screen chat hands the terminal over while it runs, then returns |
 | `/connections` | The status table on its own |
 | `/channel <kind>` | Setup steps for a messaging channel (Discord, Telegram, WhatsApp, Slack). `/connect discord` still answers, and points here |
 
@@ -302,7 +302,7 @@ tokens rotate, and two processes racing to use the same one would sign you out.
 
 ## Ejected runnables
 
-`sigil compile -e agent.jac` produces a standalone file with no Sigil imports, so
+`sigil-agent compile -e agent.jac` produces a standalone file with no Sigil imports, so
 there is no Sigil code in it to sign in with ChatGPT or drive Claude Code. Give an
 ejected program a normal provider name (`SIGIL_MODEL=openai/gpt-5`,
 `ollama_chat/…`).
@@ -311,16 +311,16 @@ ejected program a normal provider name (`SIGIL_MODEL=openai/gpt-5`,
 
 | Symptom | Fix |
 |---|---|
-| `Sigil needs a model connection first` | Finish `sigil setup`, or `sigil connect <route>` |
+| `Sigil needs a model connection first` | Finish `sigil-agent setup`, or `sigil-agent connect <route>` |
 | No browser opened | Open the link Sigil prints, on the same machine. Over SSH, connect a route that needs no browser, or forward the port it prints |
-| `the sign-in was declined in the browser` | Run `sigil connect chatgpt` again and approve Sigil |
-| `signed in, but plan use was not allowed` | Run `sigil connect chatgpt` again and allow Sigil to use your plan |
+| `the sign-in was declined in the browser` | Run `sigil-agent connect chatgpt` again and approve Sigil |
+| `signed in, but plan use was not allowed` | Run `sigil-agent connect chatgpt` again and allow Sigil to use your plan |
 | `your ChatGPT plan's usage limit for Sigil is reached` | Wait, or raise Sigil's limit at chatgpt.com/settings/usage |
-| `the ChatGPT sign-in has expired` | `sigil connect chatgpt`: one click, since the registration is kept |
-| `that model is not offered to this ChatGPT account` | `sigil connections` lists the account's models |
-| `Ollama has not pulled …` | `sigil connect ollama <model>` |
-| A `:cloud` model fails with an auth error | The local Ollama is not signed in: `sigil connect ollama signin` |
-| A tier shows ✗ in `sigil connections` | The reason is on the same line. `sigil setup` re-suggests tiers from what is connected |
+| `the ChatGPT sign-in has expired` | `sigil-agent connect chatgpt`: one click, since the registration is kept |
+| `that model is not offered to this ChatGPT account` | `sigil-agent connections` lists the account's models |
+| `Ollama has not pulled …` | `sigil-agent connect ollama <model>` |
+| A `:cloud` model fails with an auth error | The local Ollama is not signed in: `sigil-agent connect ollama signin` |
+| A tier shows ✗ in `sigil-agent connections` | The reason is on the same line. `sigil-agent setup` re-suggests tiers from what is connected |
 
 ## Environment
 
@@ -331,7 +331,7 @@ ejected program a normal provider name (`SIGIL_MODEL=openai/gpt-5`,
 | `SIGIL_CHATGPT_RESENDS` | `4` | how many times a dropped ChatGPT call is sent again (`0` = never) |
 | `SIGIL_CHATGPT_IDLE_S` | `600` | seconds of silence before a ChatGPT reply counts as dropped (`0` = wait forever) |
 | `OLLAMA_HOST` | `127.0.0.1:11434` | where Sigil looks for Ollama |
-| `OLLAMA_API_KEY` | unset | the Ollama Cloud API key (`sigil connect ollama-cloud` saves it) |
+| `OLLAMA_API_KEY` | unset | the Ollama Cloud API key (`sigil-agent connect ollama-cloud` saves it) |
 | `SIGIL_CLAUDE_BIN` | `claude` | the Claude Code binary |
 
 ## See also

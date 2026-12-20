@@ -5,8 +5,8 @@ up either, or both.
 
 | Direction | Command | What it gives you |
 |---|---|---|
-| Claude Code into Sigil | `sigil connect claude-code`, or `sigil --claude …` | model tiers run on your Claude subscription, no API keys |
-| Sigil into Claude Code | `claude mcp add sigil -- sigil mcp-serve` | every compiled skill becomes a tool in your Claude Code session |
+| Claude Code into Sigil | `sigil-agent connect claude-code`, or `sigil-agent --claude …` | model tiers run on your Claude subscription, no API keys |
+| Sigil into Claude Code | `claude mcp add sigil -- sigil-agent mcp-serve` | every compiled skill becomes a tool in your Claude Code session |
 
 ## Prerequisites
 
@@ -34,12 +34,12 @@ And Sigil itself:
 ```bash
 curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | bash
 #   or: npm install -g @sigilagent/sigil
-sigil docs                # prints the reference topic list — the install is good
+sigil-agent docs                # prints the reference topic list — the install is good
 ```
 
 ## Direction 1 — run Sigil on your Claude subscription
 
-`sigil setup` and `sigil connect claude-code` (see [connections](connections.md))
+`sigil-agent setup` and `sigil-agent connect claude-code` (see [connections](connections.md))
 make this permanent: they point the frontier and chat tiers at `claude-cc/opus`
 and keep the small tier on a cheaper route. `--claude`, below, puts every tier on
 Claude Code for one run.
@@ -51,7 +51,7 @@ Every model tier (compiler, executor, router, chat) is answered by a headless
 ### 1. Try it on one command
 
 ```bash
-sigil --claude models
+sigil-agent --claude models
 ```
 
 ```
@@ -71,9 +71,9 @@ login for Sigil to use — go back to [prerequisites](#prerequisites).
 ### 2. Compile something on it
 
 ```bash
-sigil --claude compile ./examples/csv-clean/SKILL.md
-sigil --claude chat                                    # chat, sub-agents, tools
-sigil --claude solve "turn report.pdf into clean CSV"  # route + run
+sigil-agent --claude compile ./examples/csv-clean/SKILL.md
+sigil-agent --claude chat                                    # chat, sub-agents, tools
+sigil-agent --claude solve "turn report.pdf into clean CSV"  # route + run
 ```
 
 `--claude` is global: put it anywhere on the line, before or after the
@@ -91,8 +91,8 @@ export SIGIL_CLAUDE=1        # add to ~/.zshrc or ~/.bashrc
 needed, and this is the better default for anything that runs often:
 
 ```bash
-sigil models set frontier claude-cc/opus       # compile on your subscription…
-sigil models set small ollama_chat/qwen3:8b    # …execute locally, for free
+sigil-agent models set frontier claude-cc/opus       # compile on your subscription…
+sigil-agent models set small ollama_chat/qwen3:8b    # …execute locally, for free
 ```
 
 Why B: every `claude -p` call ships Claude Code's own preamble, roughly 9k input
@@ -107,7 +107,7 @@ of calls. See [what it costs](#what-it-costs-honestly).
 | `frontier`, `chat` | `claude-cc/opus` | `SIGIL_CLAUDE_FRONTIER` |
 | `small`, `router` | `claude-cc/haiku` | `SIGIL_CLAUDE_SMALL` |
 
-`sigil --claude models` reports the effective names, not the graph config they
+`sigil-agent --claude models` reports the effective names, not the graph config they
 shadow. A tier already set to a `claude-cc/…` name is left alone.
 
 Model names after the slash are Claude Code aliases:
@@ -159,7 +159,7 @@ jq '.customApiKeyResponses, .oauthAccount.emailAddress' ~/.claude.json
 
 ## Direction 2 — serve compiled skills into Claude Code
 
-`sigil mcp-serve` speaks MCP over stdio and publishes one tool per compiled
+`sigil-agent mcp-serve` speaks MCP over stdio and publishes one tool per compiled
 skill, so Claude Code can call your compiled harnesses directly.
 
 Sigil's own agents see the same shelf the same way — each compiled skill is a
@@ -186,8 +186,8 @@ Omit it and the tool falls back to `compiled from SKILL.md (AI compiler)`, which
 is valid and useless as a trigger. Then:
 
 ```bash
-sigil compile ./examples/csv-clean/SKILL.md
-sigil library
+sigil-agent compile ./examples/csv-clean/SKILL.md
+sigil-agent library
 ```
 
 ```
@@ -198,11 +198,11 @@ compiled procedures (1):
 ### 2. Register the server
 
 ```bash
-claude mcp add sigil -- sigil mcp-serve            # this project
-claude mcp add sigil -s user -- sigil mcp-serve    # every project
+claude mcp add sigil -- sigil-agent mcp-serve            # this project
+claude mcp add sigil -s user -- sigil-agent mcp-serve    # every project
 ```
 
-If `sigil` may not be on the `PATH` of whatever launches Claude Code, give the
+If `sigil-agent` may not be on the `PATH` of whatever launches Claude Code, give the
 absolute path:
 
 ```bash
@@ -212,7 +212,7 @@ claude mcp add sigil -- "$HOME/.local/bin/sigil" mcp-serve
 ### 3. Start a fresh session and verify
 
 ```bash
-claude mcp list           # sigil: sigil mcp-serve - ✔ Connected
+claude mcp list           # sigil: sigil-agent mcp-serve - ✔ Connected
 ```
 
 Inside a session, `/mcp` shows the same thing. MCP tool lists are read at
@@ -227,7 +227,7 @@ The server is JSON-RPC 2.0 on stdio, so you can drive it by hand:
 printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
-  | sigil mcp-serve
+  | sigil-agent mcp-serve
 ```
 
 ```json
@@ -255,7 +255,7 @@ comes back followed the skill by construction.
 The server takes the same graph as the CLI (`~/.sigil/agent.session`), so a skill
 you compile in the terminal shows up in Claude Code after a session restart.
 
-This is the mirror of `sigil add-mcp`, which points the other way: there Sigil
+This is the mirror of `sigil-agent add-mcp`, which points the other way: there Sigil
 consumes a tool server so the compiler can bind its tools into new skills.
 
 ## Running both directions at once
@@ -265,7 +265,7 @@ skills served to Claude Code to also run their cognition on it, register the
 server in claude mode:
 
 ```bash
-claude mcp add sigil -- sigil --claude mcp-serve
+claude mcp add sigil -- sigil-agent --claude mcp-serve
 ```
 
 The startup banner goes to stderr precisely so this works: `mcp-serve` keeps
@@ -314,7 +314,7 @@ local model or a direct API key is far cheaper per token. Expect ~1.5–4s of
 latency per slot.
 
 If you want Claude *and* the cheapest tokens, skip this mode and use the normal
-Anthropic provider with a key: `sigil models set frontier claude-sonnet-4-6`.
+Anthropic provider with a key: `sigil-agent models set frontier claude-sonnet-4-6`.
 
 ## Nothing is killed on a timer
 
@@ -348,7 +348,7 @@ The stream ends with the same `result` object the non-streaming form returns, so
 token accounting, cost and `sigil_observe` are unchanged — the only difference is
 that you can see it happen.
 
-Turn it off with `--quiet`, `SIGIL_VERBOSE=0`, or `sigil configure verbose off`.
+Turn it off with `--quiet`, `SIGIL_VERBOSE=0`, or `sigil-agent configure verbose off`.
 
 Streaming is claude-mode only. It is the provider Sigil owns; making an arbitrary
 litellm provider stream would mean declaring the compiler's byLLM slots
@@ -364,7 +364,7 @@ answers a byLLM slot answers a search.
 
 The order is Brave → Firecrawl → Claude. A direct search API is faster and
 cheaper than a model turn, so a key still wins when you have one; the Claude
-route is what makes `sigil --claude` work with no search signup at all.
+route is what makes `sigil-agent --claude` work with no search signup at all.
 
 This is the one place a `claude -p` run is handed a tool on purpose. The slot
 agent above is deliberately toolless; the search agent has exactly `WebSearch`, a
@@ -383,7 +383,7 @@ already said every model call goes through that CLI.
   chat mode it lands all at once instead of token by token.
 - **One completion per call.** Slots are bounded to a single turn, so Claude Code
   never runs an agent loop of its own inside one of Sigil's slots.
-- **Ejected runnables can't use it.** `sigil compile -e agent.jac` produces a
+- **Ejected runnables can't use it.** `sigil-agent compile -e agent.jac` produces a
   standalone file with no Sigil imports, so `SIGIL_MODEL=claude-cc/…` has nothing
   to register the provider. Give an ejected program a normal provider name.
 
@@ -394,7 +394,7 @@ a staged pipeline of byLLM slots, a Claude Code session writes it directly,
 verifying each draft against the compile oracle.
 
 ```bash
-sigil --claude compile ./SKILL.md --agent
+sigil-agent --claude compile ./SKILL.md --agent
 ```
 
 It is opt-in, and the reason is worth being precise about. What it keeps:
@@ -423,7 +423,7 @@ The session gets a workspace with four files and nothing else on its path:
 | `rules.md` | the frozen rule set, with ids — the contract the IR is audited against |
 | `agir-template.md` | the compiler-exact YAML shape (plus the full reference files) |
 
-It writes `agent.ir` and runs `sigil gate agent.ir <name>` after every edit. Each
+It writes `agent.ir` and runs `sigil-agent gate agent.ir <name>` after every edit. Each
 node carries `traces_to: [r3, r7]` naming the rules it realizes, which is what G2
 audits, so "it compiles" is never mistaken for "it covers the skill".
 
@@ -446,14 +446,14 @@ the failing `agent.ir` and the AG-IR authoring contract. It gets one verificatio
 command:
 
 ```bash
-sigil gate agent.ir <name>      # COMPILE, exit nonzero while the IR is broken
+sigil-agent gate agent.ir <name>      # COMPILE, exit nonzero while the IR is broken
 ```
 
 so it can edit, re-run the oracle, and iterate — the loop a single slot call
 can't do. When it finishes, Sigil re-gates the file itself and accepts only a
 result that passes. The oracle stays the authority; the agent only proposes.
 
-`sigil gate` is a first-class command, useful on its own for a hand-written IR or
+`sigil-agent gate` is a first-class command, useful on its own for a hand-written IR or
 a CI check.
 
 | Variable | Default | What it does |
@@ -489,7 +489,7 @@ the silent default.
 | `--claude needs a Claude Code subscription login` | no `oauthAccount` in `~/.claude.json` | run `claude`, sign in, re-run |
 | `` `claude` not found on PATH `` | CLI not on the `PATH` Sigil sees | install it, or `export SIGIL_CLAUDE_BIN=/full/path/to/claude` |
 | `the claude CLI is not logged in` | login expired or never happened | run `claude`, sign in |
-| `the Anthropic account backing the claude CLI is out of credit` | the CLI is billing an API key, not a subscription | `jq '.customApiKeyResponses' ~/.claude.json`; or move the tier: `sigil models set <tier> <model>` |
+| `the Anthropic account backing the claude CLI is out of credit` | the CLI is billing an API key, not a subscription | `jq '.customApiKeyResponses' ~/.claude.json`; or move the tier: `sigil-agent models set <tier> <model>` |
 | banner says `(api key)` instead of your email | `SIGIL_CLAUDE_ALLOW_API_KEY` is set | unset it — Sigil then withholds `ANTHROPIC_API_KEY` from the subprocess |
 | a call is killed on a deadline | `SIGIL_CLAUDE_CC_TIMEOUT` / `SIGIL_CLAUDE_AGENT_TIMEOUT` is set in your environment | unset it; both default to no limit |
 | new skill missing in Claude Code | tool lists are read at session start | restart the Claude Code session |
