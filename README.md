@@ -57,25 +57,30 @@ your config and its own memory on one graph.
 ## Install
 
 ```bash
-curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | bash -s -- --agent
 # or
 npm install -g @sigilagent/sigil-agent
 ```
 
-macOS and Linux. Both land the same release in `~/.sigil/app`: the npm package is a
-launcher whose first run performs that install, pinned to the package's version, so
-`npm update -g @sigilagent/sigil-agent` is how an npm install moves to the next release.
+macOS and Linux. That installer is the compiler's: it puts `sigil` on your PATH and,
+given `--agent`, hands over to the newest agent release's own installer, which lands
+the agent in `~/.sigil/app`. The npm package is a launcher whose first run performs
+that install, pinned to the package's version, so `npm update -g
+@sigilagent/sigil-agent` is how an npm install moves to the next release. The agent's
+installer installs the newest compiler as well. Without `--agent` you get the
+compiler alone ([below](#the-compiler-alone-sigil)).
 
 On Windows, run this in PowerShell:
 
 ```powershell
-irm https://github.com/sigilagent/sigil/releases/latest/download/install.ps1 | iex
+$env:SIGIL_AGENT = '1'; irm https://github.com/sigilagent/sigil/releases/latest/download/install.ps1 | iex
 ```
 
-jac has no Windows build yet, so the agent runs in Docker Desktop or WSL2, and you
-get a `sigil-agent` command that forwards to it. See [docs/reference/windows.md](docs/reference/windows.md).
+The compiler runs natively on Windows. jac has no Windows build yet, so the agent
+runs in Docker Desktop or WSL2, and you get a `sigil-agent` command that forwards to
+it. See [docs/reference/windows.md](docs/reference/windows.md).
 
-The installer compiles Sigil once, so the first command starts warm. On a fresh
+The agent's installer compiles it once, so the first command starts warm. On a fresh
 install at a terminal it then connects a model (`sigil-agent setup`), asks whether Sigil
 should start when you log in, and starts it: the scheduler plus the Observatory
 at http://localhost:8199. `sigil-agent update` recompiles and restarts whatever was

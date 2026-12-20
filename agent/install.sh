@@ -2,7 +2,12 @@
 #
 # The Sigil agent's installer — https://sigilagent.com
 #
-#   curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | bash
+#   curl -fsSL https://github.com/sigilagent/sigil/releases/download/agent-vX.Y.Z/install.sh | bash
+#
+# or through the compiler's installer, which installs the compiler and then hands
+# over to the newest agent release's copy of this script:
+#
+#   curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | bash -s -- --agent
 #
 # What it does:
 #   1. fetches the Sigil agent into   ~/.sigil/app   (override with $SIGIL_HOME)
@@ -12,6 +17,8 @@
 #   4. drops a `sigil-agent` launcher onto your PATH  (~/.local/bin, override
 #      $SIGIL_BIN_DIR), and takes away the `sigil` shim an earlier install left there:
 #      `sigil` is the compiler's command now
+#   4b. installs the newest compiler, `sigil`, which the agent lowers through
+#      (SIGIL_NO_COMPILER=1 skips it)
 #   5. compiles Sigil once, where it will run, so the first command starts warm
 #   6. on a fresh install at a terminal: connects a model (`sigil-agent setup`) and asks
 #      whether Sigil should start when you log in
@@ -34,6 +41,8 @@
 #   SIGIL_AUTOSTART=1|0 answer "start at login?" in advance, with or without a terminal
 #   SIGIL_START=1|0     start Sigil at the end (default: 1 at a terminal, 0 otherwise)
 #   SIGIL_STATE_HOME    Sigil's state dir, when it is not ~/.sigil (the npm launcher sets it)
+#   SIGIL_NO_COMPILER=1 skip step 4b (SIGIL_COMPILER_INSTALLED=1, set by the compiler's
+#                       installer when it hands over, skips it too)
 
 set -euo pipefail
 
@@ -270,6 +279,26 @@ chmod +x "$APP/sigil" 2>/dev/null || true
 if [ -f "$BIN_DIR/sigil" ] && grep -q '^# Sigil launcher shim — installed by install.sh$' "$BIN_DIR/sigil" 2>/dev/null; then
   rm -f "$BIN_DIR/sigil"
   info "The agent's command is sigil-agent now; \`sigil\` is the compiler's."
+fi
+
+# ---- 4b. the compiler ----------------------------------------------------------
+# The agent lowers through the compiler, `sigil`, a program of its own on its own
+# release line. Install the newest one, with the compiler's own installer, unless
+# that installer just did (it hands over to this script with
+# SIGIL_COMPILER_INSTALLED=1) or SIGIL_NO_COMPILER=1. A release without a compiler
+# build is not the compiler's (the newest releases before the split were the
+# agent's), so it is skipped. Not fatal: the agent compiles and runs skills without
+# it; only lowering to a framework (`sigil-agent lower`) needs it.
+if [ "${SIGIL_COMPILER_INSTALLED:-0}" != 1 ] && [ "${SIGIL_NO_COMPILER:-0}" != 1 ]; then
+  cbase="https://github.com/$REPO/releases/latest/download"
+  if curl -fsIL -o /dev/null "$cbase/sigil-linux-x86_64.tar.gz" 2>/dev/null; then
+    info "Installing the compiler (sigil), its newest release…"
+    if ! curl -fsSL "$cbase/install.sh" | SIGIL_COMPILER_ONLY=1 SIGIL_BIN_DIR="$BIN_DIR" bash; then
+      warn "the compiler did not install (above); later: curl -fsSL $cbase/install.sh | SIGIL_COMPILER_ONLY=1 bash"
+    fi
+  else
+    info "No compiler release yet; \`sigil-agent update\` installs it once there is one."
+  fi
 fi
 
 # Run the launcher just installed. In this script SIGIL_HOME is the APP dir; to

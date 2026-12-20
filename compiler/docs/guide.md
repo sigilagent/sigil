@@ -34,6 +34,12 @@ npm install -g @sigilagent/sigil
 docker run --rm -v "$PWD:/work" ghcr.io/sigilagent/sigil check agent.agir
 ```
 
+The installers take the agent along when asked: `bash -s -- --agent` after the
+curl, or `$env:SIGIL_AGENT = '1'` before the PowerShell line. After the compiler they
+hand over to the newest agent release's own installer. Where an agent is installed
+already they do that unasked, since this installer used to be the agent's;
+`SIGIL_COMPILER_ONLY=1` keeps them to the compiler.
+
 Podman runs the same image with the same arguments. Each build is a directory of
 about 50 MB holding the program and the Python it runs on. It needs nothing else
 installed, and it unpacks nothing at run time. [What it does on your

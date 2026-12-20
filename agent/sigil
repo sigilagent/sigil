@@ -118,8 +118,10 @@ case "$cmd" in
               if [ "$#" -gt 0 ]; then exec "$JAC" run --no-serve "$HERE/src/main.jac" -- serve "$@";
               else exec "$JAC" run --no-serve "$HERE/src/main.jac" -- serve "${SIGIL_PORT:-8199}"; fi ;;
   login)      login ;;
-  update)     echo "Updating the Sigil agent to the latest release…"
-              exec bash -c 'curl -fsSL "${SIGIL_INSTALL_URL:-https://github.com/sigilagent/sigil/releases/latest/download/install.sh}" | bash' ;;
+  # The latest release's installer is the compiler's: it updates the compiler, then
+  # (--agent) hands over to the newest agent release's installer.
+  update)     echo "Updating the Sigil agent and the compiler to their latest releases…"
+              exec bash -c 'curl -fsSL "${SIGIL_INSTALL_URL:-https://github.com/sigilagent/sigil/releases/latest/download/install.sh}" | bash -s -- --agent' ;;
   help)       usage ;;
   # Bare `sigil-agent` on a terminal is the chat: the agent's front door. Anywhere
   # that can't hold a conversation (a pipe, a script, CI) it stays this help,

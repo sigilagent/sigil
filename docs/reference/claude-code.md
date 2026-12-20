@@ -32,8 +32,8 @@ rather than silently billing something else.
 And Sigil itself:
 
 ```bash
-curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | bash
-#   or: npm install -g @sigilagent/sigil
+curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | bash -s -- --agent
+#   or: npm install -g @sigilagent/sigil-agent
 sigil-agent docs                # prints the reference topic list — the install is good
 ```
 
