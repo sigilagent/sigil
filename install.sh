@@ -277,7 +277,9 @@ if [ "$FRESH" = 0 ] && [ "${SIGIL_RELOWER:-1}" != 0 ]; then
   mkdir -p "$STATE_DIR/log"
   info "Re-lowering your compiled skills with this version's compiler…"
   if ( SIGIL_NO_DAEMON=1 SIGIL_NO_SERVE=1 SIGIL_AUTOSTART=0 run_sigil local relower ) >"$rlog" 2>&1; then
-    summary="$(grep '^relower' "$rlog" | tail -1)"
+    # `|| true`: with no compiled skills there is no relower line, and under
+    # pipefail an empty grep would end the whole update here.
+    summary="$(grep '^relower' "$rlog" | tail -1 || true)"
     info "${summary:-relower: no compiled skills}"
   else
     warn "re-lowering did not finish; your skills keep their current modules."
