@@ -98,6 +98,22 @@ jobs:
             echo "$tmp/neojac-bin" >> "$GITHUB_PATH"
           fi
 
+      # The runner image registers a Python 3.15 (C:\hostedtoolcache) under
+      # Software\Python\PythonCore\3.15, and the CPython neojac 0.6.12 bundles into a
+      # build reads that key: the program's sys.path gains that install's Lib and
+      # DLLs, and neojac's runtime then fails at start on the first path on another
+      # drive than the program ("ValueError: path is on mount 'C:', start on mount
+      # 'D:'"; the checkout is on D:). A Windows machine with a Python 3.15 registered
+      # on another drive than sigil fails the same way (compiler/docs/guide.md).
+      # Hide the key for this job; the bundled runtime should not read it at all.
+      - name: hide the runner's registered Python 3.15
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($k in 'HKLM:\Software\Python\PythonCore\3.15', 'HKCU:\Software\Python\PythonCore\3.15') {
+            if (Test-Path $k) { Remove-Item -Recurse -Force $k; "removed $k" }
+          }
+
       - name: neojac version
         run: neojac version
 

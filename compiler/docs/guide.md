@@ -200,3 +200,9 @@ neojac run sigil -- check ../examples/ticket-triage/ticket-triage.agir
   the Sigil agent's `compile`.
 - No native build for Intel Macs or musl Linux; use the container there.
 - The framework targets do not cover live MCP tool dispatch or messaging channels.
+- Windows: on a machine where a Python 3.15 is installed and registered on another
+  drive than `sigil` (say Python on `C:`, `sigil` on `D:`), `sigil` stops at start
+  with "ValueError: path is on mount 'C:', start on mount 'D:'". The Python that
+  neojac builds into it reads that installation's registry key, which it should not.
+  Install `sigil` on the same drive as that Python (the installer's default,
+  `%LOCALAPPDATA%`, is on the system drive), until neojac fixes it.
