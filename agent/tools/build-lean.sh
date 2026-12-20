@@ -54,7 +54,8 @@ echo "==> staging the lean project in $STAGE" >&2
   mkdir -p "$STAGE/$(dirname "$f")"
   cp "$HERE/$f" "$STAGE/$f"
 done
-cp "$HERE/LICENSE" "$STAGE/LICENSE"
+# The licence sits at the monorepo root, one above the agent project.
+if [ -f "$HERE/LICENSE" ]; then cp "$HERE/LICENSE" "$STAGE/LICENSE"; else cp "$HERE/../LICENSE" "$STAGE/LICENSE"; fi
 [ -f "$HERE/NOTICE" ] && cp "$HERE/NOTICE" "$STAGE/NOTICE"
 
 # The lean manifest. Everything it says is copied out of the repo's jac.toml, so

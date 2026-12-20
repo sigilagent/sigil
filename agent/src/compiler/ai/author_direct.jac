@@ -67,8 +67,13 @@ def author_agir_direct(guide: str, examples: str, skill: str, rules: str) -> str
 # guide + golden few-shot, resolved relative to this file (src/compiler/ai/)
 # ---------------------------------------------------------------------------
 def _docs_base() -> str {
+    # The agent's root (three up), or the monorepo root above it, whichever has docs/.
     here = os.path.dirname(os.path.abspath(__file__));
-    return os.path.abspath(os.path.join(here, "..", "..", ".."));
+    agent_root = os.path.abspath(os.path.join(here, "..", "..", ".."));
+    for base in [agent_root, os.path.dirname(agent_root)] {
+        if os.path.isdir(os.path.join(base, "docs", "reference")) { return base; }
+    }
+    return agent_root;
 }
 
 def _guide_text() -> str {

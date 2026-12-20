@@ -3,7 +3,7 @@
 > **AIS vocabulary.** This document predates the alignment with the SIGIL paper
 > (arXiv 2607.27309). Its opcode names and gate ids have been updated; where its
 > design rationale still describes an instruction's unit as chosen separately from
-> its opcode, the normative [ais-spec.md](../../docs/reference/ais-spec.md) (and its
+> its opcode, the normative [ais-spec.md](../../../docs/reference/ais-spec.md) (and its
 > Appendix F) wins.
 
 

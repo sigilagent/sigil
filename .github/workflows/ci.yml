@@ -26,6 +26,13 @@ concurrency:
 permissions:
   contents: read
 
+# The agent is one project of a two-project repo (agent/ is jaclang; the compiler
+# lives in compiler/ on its own workflow). Every step here runs inside agent/;
+# docs/ and examples/ are at the repo root, one above it.
+defaults:
+  run:
+    working-directory: agent
+
 jobs:
   test:
     name: jac test
@@ -232,7 +239,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/out" && chmod 777 "$RUNNER_TEMP/out"
           docker run --rm --network none \
-            -v "$PWD/dist/lean:/b:ro" -v "$PWD/examples:/ex:ro" -v "$RUNNER_TEMP/out:/out" \
+            -v "$PWD/dist/lean:/b:ro" -v "$PWD/../examples:/ex:ro" -v "$RUNNER_TEMP/out:/out" \
             debian:stable-slim sh -euc '
               /b/sigilc version
               /b/sigilc check /ex/ticket-triage/ticket-triage.agir | tee /tmp/check.txt
@@ -271,7 +278,7 @@ jobs:
         run: |
           command -v strace >/dev/null || sudo apt-get install -y -qq strace
           export HOME="$RUNNER_TEMP/tracehome"; mkdir -p "$HOME"
-          ex=examples/ticket-triage/ticket-triage.agir
+          ex=../examples/ticket-triage/ticket-triage.agir
           strace -f -qq -e trace=%network -o "$RUNNER_TEMP/first.trace" dist/lean/sigilc check "$ex" > /dev/null
           if grep -E 'connect\(|sendto\(|sendmsg\(' "$RUNNER_TEMP/first.trace"; then
             echo "::error::sigilc connected or sent on its first run"; exit 1
@@ -306,9 +313,9 @@ jobs:
           cp -r npm-sigilc "$RUNNER_TEMP/pkg"
           (cd "$RUNNER_TEMP/pkg" && npm version 9.9.9 --no-git-tag-version >/dev/null)
           export SIGILC_CACHE="$RUNNER_TEMP/cache" SIGILC_DOWNLOAD_BASE="file://$RUNNER_TEMP/mirror"
-          node "$RUNNER_TEMP/pkg/bin/sigilc.js" check examples/ticket-triage/ticket-triage.agir --target adk
+          node "$RUNNER_TEMP/pkg/bin/sigilc.js" check ../examples/ticket-triage/ticket-triage.agir --target adk
           sed "s/to: classify, modality/to: nowhere_at_all, modality/" \
-            examples/ticket-triage/ticket-triage.agir > "$RUNNER_TEMP/bad.agir"
+            ../examples/ticket-triage/ticket-triage.agir > "$RUNNER_TEMP/bad.agir"
           rc=0; node "$RUNNER_TEMP/pkg/bin/sigilc.js" check "$RUNNER_TEMP/bad.agir" || rc=$?
           [ "$rc" = 1 ] || { echo "::error::a failed check exited $rc through the launcher, not 1"; exit 1; }
           # a download that does not match its checksum is refused and not kept
@@ -325,7 +332,7 @@ jobs:
         run: |
           docker build -f docker/Dockerfile.sigilc -t sigilc:ci dist/lean
           mkdir -p "$RUNNER_TEMP/imgout" && chmod 777 "$RUNNER_TEMP/imgout"
-          cp examples/ticket-triage/ticket-triage.agir "$RUNNER_TEMP/imgout/"
+          cp ../examples/ticket-triage/ticket-triage.agir "$RUNNER_TEMP/imgout/"
           docker run --rm --network none --user 12345:12345 \
             -v "$RUNNER_TEMP/imgout:/work" sigilc:ci check ticket-triage.agir 2> "$RUNNER_TEMP/img.err"
           cat "$RUNNER_TEMP/img.err"
@@ -340,7 +347,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sigilc-linux-x86_64
-          path: dist/lean/sigilc
+          path: agent/dist/lean/sigilc
           retention-days: 7
 
   # sigilc on the other two platforms a release ships it for. jac does not
@@ -392,7 +399,7 @@ jobs:
           set -euo pipefail
           export HOME="$RUNNER_TEMP/freshhome"; mkdir -p "$HOME"
           export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
-          ex=examples/ticket-triage/ticket-triage.agir
+          ex=../examples/ticket-triage/ticket-triage.agir
           dist/lean/sigilc version
           dist/lean/sigilc check "$ex" | tee "$RUNNER_TEMP/check.txt"
           grep -q '^gate: ok' "$RUNNER_TEMP/check.txt"
@@ -437,8 +444,8 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/jac" --version
 
-      # The installer clones SIGIL_REF from GitHub, so check it got this commit:
-      # its fallback clones the default branch when the ref is missing.
+      # The installer downloads SIGIL_REF from GitHub, so check it got this commit
+      # (it records the commit it installed in ~/.sigil/app/.sigil-source).
       - name: Install Sigil from this commit
         env:
           SIGIL_REF: ${{ github.head_ref || github.ref_name }}
@@ -447,7 +454,7 @@ jobs:
           want="$(sed -n 's/^jac-version *= *"=*\([0-9][0-9.]*\)".*/\1/p' jac.toml | head -1)"
           have="$(jac --version | awk '{print $2}')"
           [ "$have" = "$want" ] || { echo "::error::install.sh left jac $have on PATH; this tree pins $want"; exit 1; }
-          at="$(git -C "$HOME/.sigil/app" rev-parse HEAD)"
+          at="$(awk '{print $2}' "$HOME/.sigil/app/.sigil-source")"
           [ "$at" = "${{ github.event.pull_request.head.sha || github.sha }}" ] \
             || { echo "::error::installed $at, not this commit"; exit 1; }
 

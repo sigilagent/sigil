@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the `sigil chat` banner mark: the logo rendered as truecolor
 half-blocks (▀), emitted as rich markup so rich downsamples to the terminal's
-color depth. Writes the jac glob into src/sigil_logo.jac and a faithful PNG
+color depth. Writes the jac glob into agent/src/sigil_logo.jac and a faithful PNG
 preview to /tmp. Regenerate with: python3 .github/scripts/gen_banner_logo.py
 """
 import math
@@ -96,8 +96,8 @@ def main():
         esc = ln.replace("\\", "\\\\").replace('"', '\\"')
         body.append(f'    "{esc}",')
     body.append("];")
-    (ROOT / "src" / "sigil_logo.jac").write_text("\n".join(body) + "\n")
-    print(f"wrote src/sigil_logo.jac ({WIDTH}x{rows}) + /tmp/banner_final.png")
+    (ROOT / "agent" / "src" / "sigil_logo.jac").write_text("\n".join(body) + "\n")
+    print(f"wrote agent/src/sigil_logo.jac ({WIDTH}x{rows}) + /tmp/banner_final.png")
 
 
 if __name__ == "__main__":

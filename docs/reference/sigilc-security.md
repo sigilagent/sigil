@@ -86,7 +86,7 @@ for the reason above.
 
 - The jac runtime, version pinned in `jac.toml` (`jac-version`): a Python
   interpreter and the jaclang compiler. This is most of the 130 MB.
-- The files in [`tools/lean-files.txt`](https://github.com/sigilagent/sigil/blob/main/tools/lean-files.txt):
+- The files in [`tools/lean-files.txt`](https://github.com/sigilagent/sigil/blob/main/agent/tools/lean-files.txt):
   the compiler, the three lowerings, the runtime texts they paste into emitted
   programs, and the skill file. CI fails if the lean compiler starts importing a file
   that is not on that list.

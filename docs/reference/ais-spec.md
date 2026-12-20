@@ -22,7 +22,7 @@ implementation — the encoding, the calling convention, the static and dynamic 
 and conformance. Where this document and the paper disagree, the paper wins and this
 document is in error. Below the paper, this document is the normative counterpart to the
 tutorial [writing-ag-ir.md](writing-ag-ir.md) and the design rationale in
-[../../src/contracts/agir-primitives.md](../../src/contracts/agir-primitives.md); where
+[../../src/contracts/agir-primitives.md](../../agent/src/contracts/agir-primitives.md); where
 those disagree with this document on what an implementation must do, this document wins,
 and where this document disagrees with the reference backend, §12.3 says which is at
 fault.
@@ -1733,11 +1733,11 @@ These are properties of the reference target, and a backend for it MUST observe 
 | Document | Role |
 |---|---|
 | [writing-ag-ir.md](writing-ag-ir.md) | the authoring tutorial: how to write a program, with the failure-mode table |
-| [../../src/contracts/agir-primitives.md](../../src/contracts/agir-primitives.md) | design rationale: the four views of the graph, the principles behind unit assignment, the composite shapes |
-| [../../src/contracts/agir-standard.md](../../src/contracts/agir-standard.md) | the lowering contract in backend terms |
+| [../../src/contracts/agir-primitives.md](../../agent/src/contracts/agir-primitives.md) | design rationale: the four views of the graph, the principles behind unit assignment, the composite shapes |
+| [../../src/contracts/agir-standard.md](../../agent/src/contracts/agir-standard.md) | the lowering contract in backend terms |
 | [agir-cookbook/](agir-cookbook/) | conforming programs, one per archetype |
 | [SIGIL paper, arXiv 2607.27309](https://arxiv.org/abs/2607.27309) | the defining source: the AIS (Table 1), AG-IR (§3.2), the validation checks (Table 2) and the lowering (Table 3) |
-| [../../src/sigil_ais.jac](../../src/sigil_ais.jac) | the vocabulary and the canonicalization every reader applies |
+| [../../src/sigil_ais.jac](../../agent/src/sigil_ais.jac) | the vocabulary and the canonicalization every reader applies |
 
 ---
 

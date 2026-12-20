@@ -27,6 +27,13 @@ concurrency:
   group: release-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
+
+# The agent is one project of a two-project repo: its files are in agent/, and
+# docs/ and examples/ sit at the repo root. Every step runs inside agent/.
+defaults:
+  run:
+    working-directory: agent
+
 jobs:
   release:
     name: publish release
@@ -76,7 +83,7 @@ jobs:
           # Default: release exactly what we checked out.
           target="$GITHUB_SHA"
           emit() { echo "target=$target" >> "$GITHUB_OUTPUT"; }
-          file="$(gh api "repos/$GITHUB_REPOSITORY/contents/jac.toml?ref=$BRANCH")"
+          file="$(gh api "repos/$GITHUB_REPOSITORY/contents/agent/jac.toml?ref=$BRANCH")"
           sha="$(jq -r .sha <<<"$file")"
           cur="$(jq -r .content <<<"$file" | base64 -d | sed -n 's/^version *= *"\(.*\)".*/\1/p' | head -1)"
           if [ "$cur" = "$t" ]; then
@@ -92,7 +99,7 @@ jobs:
             | awk -v v="$t" '!done && /^version *= */ {print "version = \"" v "\""; done=1; next} {print}' > /tmp/jac.toml
           # If the branch is protected the PUT is refused — warn rather than sink the
           # release (the assets don't depend on the manifest; only the banner drifts).
-          if resp="$(gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/jac.toml" \
+          if resp="$(gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/agent/jac.toml" \
             -f message="chore(release): sync jac.toml version to $TAG" \
             -f branch="$BRANCH" -f sha="$sha" \
             -f content="$(base64 -w0 </tmp/jac.toml)")"; then
@@ -398,10 +405,10 @@ jobs:
           got="$(dist/lean/sigilc version)"
           echo "$got"
           [ "$got" = "sigilc ${TAG#v}" ] || { echo "::error::binary says '$got', released as ${TAG#v}"; exit 1; }
-          dist/lean/sigilc check examples/ticket-triage/ticket-triage.agir | tee check.txt
+          dist/lean/sigilc check ../examples/ticket-triage/ticket-triage.agir | tee check.txt
           grep -q '^gate: ok' check.txt
           ! grep -q 'not type-checked' check.txt
-          dist/lean/sigilc lower examples/ticket-triage/ticket-triage.agir --target adk -o "$RUNNER_TEMP/out"
+          dist/lean/sigilc lower ../examples/ticket-triage/ticket-triage.agir --target adk -o "$RUNNER_TEMP/out"
           test -f "$RUNNER_TEMP/out/ticket_triage/agent.py"
 
       - name: Attach to the release
@@ -422,7 +429,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sigilc-${{ matrix.os }}-${{ matrix.arch }}
-          path: dist/lean/sigilc
+          path: agent/dist/lean/sigilc
           retention-days: 1
 
   # npm: `npm i -g @sigilagent/sigilc`. The package is a launcher with no
@@ -480,7 +487,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: sigilc-linux-${{ matrix.bin }}
-          path: dist/lean
+          path: agent/dist/lean
 
       - name: Log in to GHCR
         uses: docker/login-action@v3

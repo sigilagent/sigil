@@ -8,7 +8,8 @@ import from pathlib { Path }
 import from .sigil_runtime { repo_root }
 
 def _cookbook(name: str) -> str {
-    return (Path(repo_root()).parent / "docs" / "reference" / "agir-cookbook"
+    # docs/ is at the monorepo root, one above the agent's root
+    return (Path(repo_root()).parent.parent / "docs" / "reference" / "agir-cookbook"
             / (name + ".agir")).read_text();
 }
 

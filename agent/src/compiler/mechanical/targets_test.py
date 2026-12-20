@@ -29,6 +29,9 @@ import agir_lower  # noqa: E402
 
 agir_lower.load_toolib_builtins()
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+# examples/ sits at the monorepo root, one above the agent project.
+if not os.path.isdir(os.path.join(REPO, "examples")):
+    REPO = os.path.dirname(REPO)
 os.environ["SIGIL_TRACE"] = "0"
 os.environ["SIGIL_OPENAI_TRACING"] = "0"
 # Microsoft Agent Framework will not construct its OpenAI client without a key in

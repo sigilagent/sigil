@@ -5,7 +5,7 @@
 #   curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | bash
 #
 # What it does:
-#   1. fetches the Sigil source into  ~/.sigil/app   (override with $SIGIL_HOME)
+#   1. fetches the Sigil agent into   ~/.sigil/app   (override with $SIGIL_HOME)
 #   2. makes sure the jac it runs on is the version it pins (jac.toml `jac-version`),
 #      installing that native `jac` binary into ~/.local/bin if yours differs
 #   3. provisions the runtime deps (PyYAML + the LLM runtime) into the project
@@ -23,6 +23,7 @@
 #   SIGIL_BIN_DIR  where the launcher goes     (default: ~/.local/bin)
 #   SIGIL_PATH_CHECK=0  don't ask for SIGIL_BIN_DIR on PATH (the npm package
 #                  puts its own `sigil` there and keeps this shim private)
+#   SIGIL_SOURCE_TARBALL  a source archive to install instead of downloading one
 #   SIGIL_REF      branch / tag / commit       (default: main in the repo copy;
 #                  a release asset is rewritten to pin its own tag — see below)
 #   JAC_VERSION    the jac to install          (default: the fetched tree's pin)
@@ -74,46 +75,73 @@ if [ "$FRESH" = 0 ]; then
 fi
 
 # ---- 1. fetch Sigil source ---------------------------------------------------
+# The repo holds two projects: the agent (agent/, what this installs) and the
+# compiler (compiler/, which has its own installer). $SIGIL_HOME gets the agent
+# flat: agent/'s files with the repo's docs/, examples/, LICENSE and README
+# beside them, the layout the container image has too. Flat, and at the same
+# path every earlier install used, on purpose: jac keys the agent's graph to the
+# project's directory, so an agent that moved would open a new, empty graph.
+#
+# Only the files the last install put there are replaced or removed (its list is
+# $SIGIL_HOME/.sigil-files; for an install by an earlier installer, the files its
+# git checkout tracked). The graph in .jac/, compiled skills in src/crystallized,
+# a skill's AG-IR in src/ and every other file Sigil wrote are left as they are.
 info "Fetching Sigil ($REF) → $SIGIL_HOME"
 mkdir -p "$(dirname "$SIGIL_HOME")"
-if have git; then
-  if [ -d "$SIGIL_HOME/.git" ]; then
-    # Upgrade in place. Two traps, both of which used to fail SILENTLY and leave
-    # the previous version installed under a "✓ Sigil installed" banner:
-    #   * `checkout FETCH_HEAD` refuses whenever a tracked file has drifted, and
-    #     a long-lived install drifts (a half-applied earlier upgrade is enough);
-    #   * the fallback reset to `origin/$REF` names a ref that a tag fetch never
-    #     creates — `fetch --depth 1 origin <tag>` writes FETCH_HEAD and nothing
-    #     else, so `origin/v0.3.0` does not resolve.
-    # Reset to the commit we actually fetched, and let a failure be loud. This
-    # rewrites TRACKED files only: the graph in .jac/data, compiled skills and
-    # every other untracked/ignored file are left exactly where they are.
-    git -C "$SIGIL_HOME" fetch --depth 1 origin "$REF" \
-      || die "could not fetch '$REF' into $SIGIL_HOME."
-    git -C "$SIGIL_HOME" reset --hard -q FETCH_HEAD \
-      || die "could not update $SIGIL_HOME to '$REF' (local changes to tracked files?)."
-    # An install that reports success while running last month's code is the one
-    # outcome worth an explicit check.
-    at="$(git -C "$SIGIL_HOME" rev-parse HEAD 2>/dev/null || echo unknown)"
-    want="$(git -C "$SIGIL_HOME" rev-parse FETCH_HEAD 2>/dev/null || echo unknown)"
-    [ "$at" = "$want" ] || die "update did not take: $SIGIL_HOME is at $at, expected $want."
-  else
-    rm -rf "$SIGIL_HOME"
-    git clone --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$SIGIL_HOME" 2>/dev/null \
-      || git clone --depth 1 "https://github.com/$REPO.git" "$SIGIL_HOME"
-  fi
+work="$(mktemp -d)"
+cleanup_work() { rm -rf "$work"; }
+trap cleanup_work EXIT
+if [ -n "${SIGIL_SOURCE_TARBALL:-}" ]; then
+  # a source archive you already have (air-gapped installs, the test suite)
+  cp "$SIGIL_SOURCE_TARBALL" "$work/src.tgz" || die "could not read $SIGIL_SOURCE_TARBALL."
 else
-  warn "git not found — downloading a source tarball instead."
-  tmp="$(mktemp -d)"
-  curl -fsSL "https://github.com/$REPO/archive/refs/heads/$REF.tar.gz" -o "$tmp/src.tgz" \
-    || curl -fsSL "https://github.com/$REPO/archive/refs/tags/$REF.tar.gz" -o "$tmp/src.tgz" \
+  curl -fsSL "https://github.com/$REPO/archive/refs/heads/$REF.tar.gz" -o "$work/src.tgz" 2>/dev/null \
+    || curl -fsSL "https://github.com/$REPO/archive/refs/tags/$REF.tar.gz" -o "$work/src.tgz" 2>/dev/null \
+    || curl -fsSL "https://github.com/$REPO/archive/$REF.tar.gz" -o "$work/src.tgz" \
     || die "could not download Sigil source for '$REF'."
-  tar -xzf "$tmp/src.tgz" -C "$tmp"
-  src="$(find "$tmp" -maxdepth 1 -type d -name 'sigil-*' | head -1)"
-  [ -n "$src" ] || die "unexpected tarball layout."
-  rm -rf "$SIGIL_HOME"; mv "$src" "$SIGIL_HOME"; rm -rf "$tmp"
 fi
-[ -f "$SIGIL_HOME/src/main.jac" ] || die "Sigil source looks incomplete (no src/main.jac in $SIGIL_HOME)."
+# GitHub writes the commit into the archive's header; `git get-tar-commit-id`
+# reads it, and without git the same 40 hex digits are found by hand.
+commit="$(gzip -dc "$work/src.tgz" | git get-tar-commit-id 2>/dev/null || true)"
+[ -n "$commit" ] || commit="$(gzip -dc "$work/src.tgz" | head -c 2048 | tr -d '\000' \
+  | grep -ao 'comment=[0-9a-f]\{40\}' | head -1 | cut -d= -f2 || true)"
+mkdir -p "$work/x" && tar -xzf "$work/src.tgz" -C "$work/x" || die "could not unpack the Sigil source."
+top="$(find "$work/x" -mindepth 1 -maxdepth 1 -type d | head -1)"
+[ -n "$top" ] || die "unexpected source archive layout."
+stage="$work/stage"; mkdir -p "$stage"
+if [ -f "$top/agent/src/main.jac" ]; then
+  cp -R "$top/agent/." "$stage/"
+  for x in docs examples LICENSE README.md CITATION.cff; do
+    [ -e "$top/$x" ] && cp -R "$top/$x" "$stage/"
+  done
+else
+  cp -R "$top/." "$stage/"   # a tree from before the split is the agent itself
+fi
+[ -f "$stage/src/main.jac" ] || die "Sigil source looks incomplete (no src/main.jac for '$REF')."
+
+export LC_ALL=C
+: > "$work/old.txt"
+if [ -f "$SIGIL_HOME/.sigil-files" ]; then
+  cp "$SIGIL_HOME/.sigil-files" "$work/old.txt"
+elif [ -d "$SIGIL_HOME/.git" ] && have git; then
+  git -C "$SIGIL_HOME" ls-files > "$work/old.txt" 2>/dev/null || true
+fi
+(cd "$stage" && find . \( -type f -o -type l \) | sed 's|^\./||' | sort) > "$work/new.txt"
+mkdir -p "$SIGIL_HOME"
+sort -u "$work/old.txt" | comm -23 - "$work/new.txt" | while IFS= read -r f; do
+  [ -n "$f" ] && rm -f "$SIGIL_HOME/$f"
+done
+(cd "$stage" && tar -cf - .) | (cd "$SIGIL_HOME" && tar -xf -) || die "could not write $SIGIL_HOME."
+cp "$work/new.txt" "$SIGIL_HOME/.sigil-files"
+printf '%s %s\n' "$REF" "${commit:-unknown}" > "$SIGIL_HOME/.sigil-source"
+# An earlier installer kept a git checkout here; .sigil-files has replaced it.
+rm -rf "$SIGIL_HOME/.git"
+unset LC_ALL
+# An install that reports success while running last month's code is the one
+# outcome worth an explicit check.
+cmp -s "$stage/src/main.jac" "$SIGIL_HOME/src/main.jac" \
+  || die "update did not take: $SIGIL_HOME/src/main.jac is not the one fetched for '$REF'."
+APP="$SIGIL_HOME"
 
 # ---- 2. the jac this Sigil pins ----------------------------------------------
 # PINNED: jac ships breaking changes as clean breaks, so Sigil runs on exactly the
@@ -124,7 +152,7 @@ fi
 # whatever its version, so `sigil update` left every earlier install (jac 0.36.1)
 # on a jac whose `jac run` rejects the flags this tree passes.
 DEFAULT_JAC_VERSION="0.37.25"   # for a tree from before jac.toml carried the pin
-pinned="$(sed -n 's/^jac-version *= *"=*\([0-9][0-9.]*\)".*/\1/p' "$SIGIL_HOME/jac.toml" 2>/dev/null | head -1 || true)"
+pinned="$(sed -n 's/^jac-version *= *"=*\([0-9][0-9.]*\)".*/\1/p' "$APP/jac.toml" 2>/dev/null | head -1 || true)"
 JAC_VERSION="${JAC_VERSION:-${pinned:-$DEFAULT_JAC_VERSION}}"
 jac_ver() { "$1" --version 2>/dev/null | sed -n 's/^jac \([0-9][0-9.]*\).*/\1/p' | head -1 || true; }
 
@@ -174,7 +202,7 @@ info "Provisioning dependencies (LLM runtime, chat REPL, everything jac.toml dec
 # discarding stderr turned "your runtime cannot parse jac.toml" into a one-line
 # warning nobody could act on. Same reasoning as the byLLM probe below — an
 # install that reports success while being unusable is the failure worth catching.
-if ! dep_log="$( cd "$SIGIL_HOME" && "$JAC_BIN" install 2>&1 )"; then
+if ! dep_log="$( cd "$APP" && "$JAC_BIN" install 2>&1 )"; then
   warn "dependency install failed — Sigil will not run until this is fixed:"
   printf '%s\n' "$dep_log" | sed 's/^/    /' >&2
   case "$dep_log" in
@@ -182,7 +210,7 @@ if ! dep_log="$( cd "$SIGIL_HOME" && "$JAC_BIN" install 2>&1 )"; then
       warn "  this jac ($("$JAC_BIN" --version 2>/dev/null | head -1)) cannot parse Sigil's jac.toml"
       warn "  (JAC_VERSION=$JAC_VERSION; the tree pins ${pinned:-nothing})."
       ;;
-    *) warn "  re-run \`$JAC_BIN install\` in $SIGIL_HOME before your first solve." ;;
+    *) warn "  re-run \`$JAC_BIN install\` in $APP before your first solve." ;;
   esac
 fi
 
@@ -196,14 +224,14 @@ with entry {
     print("sigil-llm-ok" if HAS_LITELLM else "sigil-llm-missing");
 }
 PROBE
-probe_out="$( cd "$SIGIL_HOME" && "$JAC_BIN" run --no-serve "$probe_dir/probe.jac" 2>/dev/null || true )"
+probe_out="$( cd "$APP" && "$JAC_BIN" run --no-serve "$probe_dir/probe.jac" 2>/dev/null || true )"
 case "$probe_out" in
   *sigil-llm-ok*)
     info "LLM runtime ready (byLLM + litellm)."
     ;;
   *)
     warn "byLLM resolved no litellm backend — model calls will fail on the first solve."
-    warn "  fix: cd $SIGIL_HOME && $JAC_BIN install   (jac.toml must keep its top-level [byllm] section)"
+    warn "  fix: cd $APP && $JAC_BIN install   (jac.toml must keep its top-level [byllm] section)"
     ;;
 esac
 rm -rf "$probe_dir"
@@ -220,10 +248,10 @@ export SIGIL_PWD="\${SIGIL_PWD:-\$PWD}"
 # The jac this install verified (jac.toml's pin) — not whichever \`jac\` a
 # later shell finds first. SIGIL_JAC set by the caller still wins.
 export SIGIL_JAC="\${SIGIL_JAC:-$JAC_BIN}"
-cd "$SIGIL_HOME" && exec ./sigil "\$@"
+cd "$APP" && exec ./sigil "\$@"
 EOF
 chmod +x "$BIN_DIR/sigil"
-chmod +x "$SIGIL_HOME/sigil" 2>/dev/null || true
+chmod +x "$APP/sigil" 2>/dev/null || true
 
 # Run the launcher just installed. In this script SIGIL_HOME is the APP dir; to
 # Sigil itself SIGIL_HOME is the STATE dir (~/.sigil). Hand Sigil the second
@@ -376,7 +404,7 @@ fi
 
 # ---- done --------------------------------------------------------------------
 printf '\n%s  ✓ Sigil installed%s\n\n' "$G" "$D"
-printf '    source     %s\n' "$SIGIL_HOME"
+printf '    source     %s\n' "$APP"
 printf '    launcher   %s\n\n' "$BIN_DIR/sigil"
 
 case "${SIGIL_PATH_CHECK:-1}:$ORIG_PATH:" in

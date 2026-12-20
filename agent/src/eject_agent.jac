@@ -120,6 +120,7 @@ def _copy_docs(dest: Path) -> int {
     # nothing. The daemon / cron / channels pages describe exactly what an
     # ejected agent can do.
     src = _src_dir().parent / "docs" / "reference";
+    if not src.exists() { src = _src_dir().parent.parent / "docs" / "reference"; }
     if not src.exists() { return 0; }
     out = dest / "docs" / "reference";
     out.mkdir(parents=True, exist_ok=True);

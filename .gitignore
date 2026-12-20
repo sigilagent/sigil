@@ -233,8 +233,8 @@ op.py
 output.txt
 verifier.out
 task.out
-src/*_v[0-9]*.jac
-!src/file_writer_v1.jac   # a hand-authored example OSP skill, intentionally tracked
+agent/src/*_v[0-9]*.jac
+!agent/src/file_writer_v1.jac   # a hand-authored example OSP skill, intentionally tracked
 
 # native build artifacts (platform-specific)
 bin/
@@ -248,9 +248,10 @@ examples/csv-clean/cleaned.csv
 /pilot/
 /_raise2_pdf.*
 /spin_probe.jac
+/agent/spin_probe.jac
 
 # artifacts the containerized loop writes back to the host
-/tools/sandbox/out/
+/agent/tools/sandbox/out/
 
 # local drafts and research notes that live at the repo root while in progress
 /blog.md
@@ -258,5 +259,6 @@ examples/csv-clean/cleaned.csv
 
 # npm package: install.sh is copied in at publish time (release.yml); its
 # launcher lives in npm/bin, which the generic bin/ rule above would hide.
-npm/install.sh
-!npm/bin/
+agent/npm/install.sh
+!agent/npm/bin/
+!agent/npm-sigilc/bin/

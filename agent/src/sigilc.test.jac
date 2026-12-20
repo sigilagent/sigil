@@ -213,7 +213,7 @@ test "the skill file ships, and its example passes its own compiler" {
     assert r["ok"], r["report"];
     assert len(r["targets"]) == 4;
     # and it is the example the repo ships, minus that file's leading comment
-    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                            "examples", "ticket-triage", "ticket-triage.agir")) as f {
         shipped = "\n".join([ln for ln in f.read().split("\n") if not ln.startswith("# ")]).rstrip() + "\n";
     }

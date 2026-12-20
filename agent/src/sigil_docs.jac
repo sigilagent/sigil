@@ -14,7 +14,8 @@ def _docs_dir() -> str {
     # docs/reference resolved relative to this package (src/), with a bundled fallback.
     here = Path(os.path.abspath(__file__)).parent;                 # .../src
     candidates = [
-        str(here.parent / "docs" / "reference"),                   # repo root/docs/reference
+        str(here.parent / "docs" / "reference"),                   # the agent's root/docs/reference
+        str(here.parent.parent / "docs" / "reference"),            # the monorepo's docs/reference
         str(here / "docs" / "reference")                           # bundled next to the package
     ];
     for c in candidates { if os.path.isdir(c) { return c; } }

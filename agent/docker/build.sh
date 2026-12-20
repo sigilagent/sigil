@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Sigil image from this checkout.
+# Build the Sigil agent image from this checkout (run from anywhere).
 #
 #   ./docker/build.sh                 # tags sigil:local
 #   ./docker/build.sh sigil:dev       # any tag
@@ -23,7 +23,15 @@ echo "==> building $TAG on jaseci/jaclang:$JAC_VERSION" >&2
 # operation not supported"), so strip them there; GNU tar has no such flags.
 strip=()
 tar --version 2>/dev/null | grep -q bsdtar && strip=(--no-xattrs --no-mac-metadata)
-git ls-files -co --exclude-standard \
-    sigil jac.toml observatory.jac src docs web examples LICENSE README.md docker \
-  | COPYFILE_DISABLE=1 tar "${strip[@]}" -cf - -T - \
+# The agent is one project of a two-project repo: its own files come from here,
+# and docs/, examples/, the licence and the README from the repo root. The image
+# keeps the flat layout it always had (/opt/sigil/app/{src,docs,examples,...}).
+ROOT="$(cd .. && pwd)"
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
+git ls-files -co --exclude-standard sigil jac.toml observatory.jac src web docker \
+  | tar -cf - -T - | tar -xf - -C "$stage"
+(cd "$ROOT" && git ls-files -co --exclude-standard docs examples LICENSE README.md | tar -cf - -T -) \
+  | tar -xf - -C "$stage"
+(cd "$stage" && find . -mindepth 1 | sed 's|^\./||' | sort | COPYFILE_DISABLE=1 tar "${strip[@]}" --no-recursion -cf - -T -) \
   | docker build -f docker/Dockerfile --build-arg "JAC_VERSION=$JAC_VERSION" -t "$TAG" -

@@ -10,9 +10,14 @@ import glob;
 import from src.compiler.ai.gates { compile_gate, gate_type_unification }
 
 def cookbook_dir() -> str {
-    # this module: src/compiler/mechanical/ -> repo root is three up
+    # this module: src/compiler/mechanical/ -> the agent's root is three up; in the
+    # monorepo docs/ sits one above that
     here = os.path.dirname(os.path.abspath(__file__));
     base = os.path.abspath(os.path.join(here, "..", "..", ".."));
+    for b in [base, os.path.dirname(base)] {
+        d = os.path.join(b, "docs", "reference", "agir-cookbook");
+        if os.path.isdir(d) { return d; }
+    }
     return os.path.join(base, "docs", "reference", "agir-cookbook");
 }
 

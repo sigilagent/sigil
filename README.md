@@ -190,7 +190,7 @@ one do / maybe / don't answer both settles the obligation and writes the sentenc
 that encodes it durably into the `SKILL.md`. Standalone:
 `sigil lint <SKILL.md> [--fix]`.
 
-Full walkthrough: [`src/compiler/README.md`](src/compiler/README.md) and
+Full walkthrough: [`src/compiler/README.md`](agent/src/compiler/README.md) and
 [`docs/reference/skill-compilation.md`](docs/reference/skill-compilation.md).
 
 ## Ejecting
@@ -246,27 +246,30 @@ for compiling skills, running them and watching every run's tokens.
 ## Layout
 
 ```
-observatory.jac          full-stack server entrypoint — API + web UI
-                         (root: jac derives the client entry from the basename)
-src/
-  main.jac               CLI entrypoint (compile / solve / chat / serve / …)
-  sigilc.jac             the lean compiler's entrypoint (check / lower / skill)
-  compiler/              THE COMPILER
-    ai/                    LIFT: spec_loop · workflow · flows · assemble · gates · repair · eject
-    mechanical/            LOWER: the AG-IR → OSP transpiler + runtime assets, and the
-                           ADK / OpenAI Agents SDK / Agent Framework targets
-    check.jac              the compile oracle on one AG-IR, shared by sigil and sigilc
-    skill/SKILL.md         the skill file `sigilc skill` prints
-  contracts/             the AG-IR standard (primitives · authoring contract)
-  sigil.jac              graph model + routing + the compile/execute cognition
-  chat_agent.jac         the conversational ReAct agent
-  sigil_skill_tools.jac  every compiled skill as a gated tool on that agent
-  sigil_workspace.jac    tool-belt: file tools, gated exec, SSRF-guarded web
-web/                     the web console (one module per page)
-tools/sandbox/           containerized harness for running compiled agents
-tools/build-lean.sh      builds sigilc as one binary, from the files in tools/lean-files.txt
-npm/ · npm-sigilc/       the npm launchers for sigil and sigilc
-.jac/data/               (runtime) the persistent graph
+agent/                   the Sigil agent (a jac project; everything below is inside it)
+  observatory.jac          full-stack server entrypoint — API + web UI
+                           (root: jac derives the client entry from the basename)
+  src/
+    main.jac               CLI entrypoint (compile / solve / chat / serve / …)
+    sigilc.jac             the lean compiler's entrypoint (check / lower / skill)
+    compiler/              THE COMPILER
+      ai/                    LIFT: spec_loop · workflow · flows · assemble · gates · repair · eject
+      mechanical/            LOWER: the AG-IR → OSP transpiler + runtime assets, and the
+                             ADK / OpenAI Agents SDK / Agent Framework targets
+      check.jac              the compile oracle on one AG-IR, shared by sigil and sigilc
+      skill/SKILL.md         the skill file `sigilc skill` prints
+    contracts/             the AG-IR standard (primitives · authoring contract)
+    sigil.jac              graph model + routing + the compile/execute cognition
+    chat_agent.jac         the conversational ReAct agent
+    sigil_skill_tools.jac  every compiled skill as a gated tool on that agent
+    sigil_workspace.jac    tool-belt: file tools, gated exec, SSRF-guarded web
+  web/                     the web console (one module per page)
+  tools/sandbox/           containerized harness for running compiled agents
+  tools/build-lean.sh      builds sigilc as one binary, from the files in tools/lean-files.txt
+  npm/ · npm-sigilc/       the npm launchers for sigil and sigilc
+  .jac/data/               (runtime) the persistent graph
+docs/                    the reference and the site (shared)
+examples/                example skills, AG-IRs and what they lower to (shared)
 ```
 
 The user reference lives in [`docs/reference/`](docs/reference/) — loaded at
