@@ -26,7 +26,7 @@ paper's pipeline.
 - explain: the honest exit note — what failed, what the ladder tried, and the
   next concrete step per finding.
 
-SIGIL_STRICT=1 (or `sigil compile --strict`) additionally fails on warnings.
+SIGIL_STRICT=1 (or `sigil-agent compile --strict`) additionally fails on warnings.
 """
 
 import os;
@@ -219,7 +219,7 @@ def explain(lr: LiftResult) -> str {
     if lr.status == "failed" {
         lines.append("");
         lines.append("next steps:");
-        lines.append("  - iterate on the IR against the same oracle:  sigil gate <file.agir> <name>");
+        lines.append("  - iterate on the IR against the same oracle:  sigil-agent gate <file.agir> <name>");
         lines.append("  - escalate to an agent repair session:        SIGIL_CLAUDE_REPAIR=1 (or --claude)");
     }
     return "\n".join(lines);

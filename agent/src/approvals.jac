@@ -111,7 +111,7 @@ def _pend(p: ExecPolicy, cmd: str) -> dict[str, any] {
     # Deduplicate. Headless — a daemon-fired job, an agent retrying — nobody is
     # at a prompt to answer, so the same blocked command comes back around every
     # run and used to mint a fresh Approval node each time. The queue grew until
-    # `sigil approvals` was unreadable and the graph carried thousands of copies
+    # `sigil-agent approvals` was unreadable and the graph carried thousands of copies
     # of one question. One question, asked once, with the time it was last asked.
     pending = [a for a in [p -->[?:Approval]] if a.status == "pending"];
     for a in pending {
@@ -156,7 +156,7 @@ def peek_exec(cmd: str) -> str {
     # `check_exec` is not a predicate: a miss queues an Approval and an elevated
     # allow writes an audit record, so asking it just to render a table would fill
     # the operator's pending queue with questions nobody asked. Read-only views
-    # (`/skills`, `sigil tools`) ask here instead.
+    # (`/skills`, `sigil-agent tools`) ask here instead.
     p = _policy();
     if p.elevated_until_ms > now_ms() { return "allow"; }
     if p.security == "deny" { return "deny"; }

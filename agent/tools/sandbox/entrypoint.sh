@@ -6,7 +6,7 @@ set -uo pipefail
 # One-shot commands: no scheduler, no Observatory left behind.
 export SIGIL_NO_DAEMON=1 SIGIL_NO_SERVE=1
 mkdir -p /tmp/work && cd /tmp/work
-Q() { sigil "$@" 2>&1 | grep -vE "^(Preparing application|  Restoring prepared application|jac run: takeover)"; }
+Q() { sigil-agent "$@" 2>&1 | grep -vE "^(Preparing application|  Restoring prepared application|jac run: takeover)"; }
 
 TASK="${1:-write a haiku about the ocean and save it to haiku.txt}"
 

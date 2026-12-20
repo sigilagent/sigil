@@ -4,10 +4,10 @@ import from .sigil_runtime { _lock_acquire, _lock_release }
 
 # --- the cold-graph seed ----------------------------------------------------
 # Waking an EMPTY store used to leave the seed dirty for the life of the
-# process — jac commits on exit, so `sigil chat` sat on a brand-new root anchor
+# process — jac commits on exit, so `sigil-agent chat` sat on a brand-new root anchor
 # for as long as the REPL was open. On a store with real row locks every
 # sibling process blocks on that anchor, which is how the auto-started
-# scheduler broke the first `sigil chat` on a fresh checkout (postgres lock
+# scheduler broke the first `sigil-agent chat` on a fresh checkout (postgres lock
 # timeout on the anchors index, 60s in). The seed now runs through graph_write:
 # locked, and committed on the spot.
 #

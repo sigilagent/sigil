@@ -24,9 +24,9 @@ never feed a tier, a tier suggestion or the setup gate.
 Status checks never spend a model call. The one network probe is the local
 Ollama port, which answers in milliseconds or not at all.
 
-`sigil setup` requires a connection: it does not finish until the frontier tier
+`sigil-agent setup` requires a connection: it does not finish until the frontier tier
 has a live route. `ready_tiers()` is the check behind that, and behind the gate
-that sends an interactive `sigil chat` to setup when nothing is connected
+that sends an interactive `sigil-agent chat` to setup when nothing is connected
 (`SIGIL_REQUIRE_CONNECTION=0` turns the gate off).
 """
 
@@ -516,11 +516,11 @@ def disconnect(pid: str) -> dict[str, any] {
 
 def how_to(pid: str) -> str {
     # One line: what connecting this route takes, for a screen that cannot do it.
-    if pid == "chatgpt" { return "sigil connect chatgpt — opens a ChatGPT sign-in in your browser"; }
-    if pid == "openrouter" { return "sigil connect openrouter — opens an OpenRouter sign-in in your browser"; }
-    if pid in SEARCH_SIGNIN { return "sigil connect " + pid + " — opens a " + provider_label(pid) + " sign-in in your browser"; }
-    if pid == "claude-code" { return "install Claude Code, then `claude auth login` (or `sigil connect claude-code`)"; }
+    if pid == "chatgpt" { return "sigil-agent connect chatgpt — opens a ChatGPT sign-in in your browser"; }
+    if pid == "openrouter" { return "sigil-agent connect openrouter — opens an OpenRouter sign-in in your browser"; }
+    if pid in SEARCH_SIGNIN { return "sigil-agent connect " + pid + " — opens a " + provider_label(pid) + " sign-in in your browser"; }
+    if pid == "claude-code" { return "install Claude Code, then `claude auth login` (or `sigil-agent connect claude-code`)"; }
     if pid == "ollama" { return "install Ollama (ollama.com/download), then `ollama pull qwen3:8b`, or `ollama signin` for :cloud models"; }
-    if pid in KEYED { return "sigil connect " + pid + " — paste a key from " + str(KEYED[pid][3]); }
+    if pid in KEYED { return "sigil-agent connect " + pid + " — paste a key from " + str(KEYED[pid][3]); }
     return "";
 }

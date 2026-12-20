@@ -158,7 +158,7 @@ test "the authoring meta-skill ships with the contracts and is a real SKILL.md" 
     assert skill_description(text).startswith("Use when");
     # it has to teach the three things the gates check
     assert "traces_to" in text;
-    assert "sigil gate agent.ir" in text;
+    assert "sigil-agent gate agent.ir" in text;
     assert "verbatim" in text;
 }
 

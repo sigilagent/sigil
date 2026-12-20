@@ -77,7 +77,7 @@ test "credential record: status, expiry and sign-out without the network" {
     assert dict(auth_status("tavily"))["connected"] == False;
     assert list(signed_in()) == [];
     raised = False;
-    try { access_token("tavily"); } except SearchAuthError as e { raised = "sigil connect tavily" in str(e); }
+    try { access_token("tavily"); } except SearchAuthError as e { raised = "sigil-agent connect tavily" in str(e); }
     assert raised;
     _write(str(creds_path("tavily")), {"provider": "tavily", "access_token": "AT", "client_id": "c",
                                   "registration": {"client_id": "c"}, "account": "me@example.com",

@@ -7,7 +7,7 @@ daily (OpenClaw's daily reset). `session_context` projects the recent turns as
 run-time context (bounded), and `channels.inbound` records each turn.
 
 A `ChannelChat` node is the same conversation as the chat agent sees it: the
-message list a `sigil chat` turn carries (user turns, replies, tool calls and
+message list a `sigil-agent chat` turn carries (user turns, replies, tool calls and
 their results), keyed like the Session. It is what makes a channel an ongoing
 chat rather than a string of unrelated tasks. It does not reset daily; it is
 bounded instead, and `/new` from the channel starts over. It is its own node, not

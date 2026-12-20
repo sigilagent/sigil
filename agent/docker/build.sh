@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build the Sigil agent image from this checkout (run from anywhere).
 #
-#   ./docker/build.sh                 # tags sigil:local
-#   ./docker/build.sh sigil:dev       # any tag
+#   ./docker/build.sh                 # tags sigil-agent:local
+#   ./docker/build.sh sigil-agent:dev # any tag
 #
 # Reads the jac pin from jac.toml (the one place it lives) and passes it as
 # JAC_VERSION, so the base image is always the jac this tree runs on.
@@ -14,7 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-TAG="${1:-sigil:local}"
+TAG="${1:-sigil-agent:local}"
 JAC_VERSION="$(sed -n 's/^jac-version *= *"=*\([0-9][0-9.]*\)".*/\1/p' jac.toml | head -1)"
 [ -n "$JAC_VERSION" ] || { echo "no jac-version pin in jac.toml" >&2; exit 1; }
 

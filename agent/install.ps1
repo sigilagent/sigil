@@ -1,4 +1,4 @@
-# Sigil installer for Windows - https://sigilagent.com
+# The Sigil agent's installer for Windows - https://sigilagent.com
 #
 #   irm https://github.com/sigilagent/sigil/releases/latest/download/install.ps1 | iex
 #
@@ -12,7 +12,7 @@
 #   wsl     Sigil inside a WSL2 distro, installed by the same install.sh macOS and
 #           Linux use. Picked when Docker is not running and a distro exists.
 #
-# Either way you get a `sigil` command on your Windows PATH that forwards to it,
+# Either way you get a `sigil-agent` command on your Windows PATH that forwards to it,
 # translating the folder you are in and any paths you pass, and the Observatory
 # at http://localhost:8199.
 #
@@ -22,12 +22,12 @@
 #   SIGIL_MODE        docker | wsl            (default: docker if running, else wsl)
 #   SIGIL_REF         branch / tag to install (default: main in the repo copy; a
 #                     release asset is rewritten to pin its own tag)
-#   SIGIL_IMAGE       docker: the image to run (default: ghcr.io/sigilagent/sigil:<tag>,
+#   SIGIL_IMAGE       docker: the image to run (default: ghcr.io/sigilagent/sigil-agent:<tag>,
 #                     built from source when it cannot be pulled)
 #   SIGIL_WORKSPACE   docker: the folder mounted at /host  (default: your user folder)
 #   SIGIL_WSL_DISTRO  wsl: the distro                      (default: the WSL default)
-#   SIGIL_BIN_DIR     where `sigil.cmd` goes  (default: %LOCALAPPDATA%\Sigil\bin)
-#   SIGIL_WIZARD=0    skip `sigil setup` at the end
+#   SIGIL_BIN_DIR     where `sigil-agent.cmd` goes  (default: %LOCALAPPDATA%\Sigil\bin)
+#   SIGIL_WIZARD=0    skip `sigil-agent setup` at the end
 #   SIGIL_AUTOSTART=1|0  wsl: start Sigil when you log in to Windows (asks otherwise)
 
 & {
@@ -54,7 +54,7 @@ function Ask($q, $default) {
   return $a -match '^[Yy]'
 }
 
-Write-Host "`n  * Sigil installer (Windows)`n" -ForegroundColor Magenta
+Write-Host "`n  * Sigil agent installer (Windows)`n" -ForegroundColor Magenta
 
 $Home_ = $env:USERPROFILE
 $State = Join-Path $env:LOCALAPPDATA 'Sigil'
@@ -103,7 +103,7 @@ if ($Mode -eq 'docker') {
   # ---- docker ----------------------------------------------------------------
   if (-not (Docker-Running)) { Die 'Docker is not running. Start Docker Desktop and re-run.' }
   $Tag = if ($Ref -match '^v\d') { $Ref.Substring(1) } else { 'latest' }
-  $Image = if ($env:SIGIL_IMAGE) { $env:SIGIL_IMAGE } else { "ghcr.io/sigilagent/sigil:$Tag" }
+  $Image = if ($env:SIGIL_IMAGE) { $env:SIGIL_IMAGE } else { "ghcr.io/sigilagent/sigil-agent:$Tag" }
   Info "Pulling $Image"
   & docker pull $Image
   if ($LASTEXITCODE -ne 0) {
@@ -133,7 +133,7 @@ if ($Mode -eq 'docker') {
     # The image must run the jac the tree pins, so read the pin first.
     $toml = Get-Content -Raw (Join-Path $ctx 'jac.toml')
     if ($toml -notmatch '(?m)^jac-version\s*=\s*"=*([0-9][0-9.]*)"') { Die "no jac-version pin in jac.toml at '$Ref'." }
-    $Image = 'sigil:local'
+    $Image = 'sigil-agent:local'
     & docker build -t $Image --build-arg "JAC_VERSION=$($Matches[1])" -f (Join-Path $ctx 'docker\Dockerfile') $ctx
     $built = $LASTEXITCODE
     Remove-Item -Recurse -Force $src -ErrorAction SilentlyContinue
@@ -195,9 +195,12 @@ if ($Mode -eq 'docker') {
   $linuxHome = (Wsl-Out @d --exec sh -c 'echo $HOME').Trim()
   if (-not $linuxHome) { Die 'could not read your home folder inside WSL.' }
   $Cfg.distro = $name
-  $Cfg.sigil = "$linuxHome/.local/bin/sigil"
+  $Cfg.sigil = "$linuxHome/.local/bin/sigil-agent"
 
   $auto = $env:SIGIL_AUTOSTART
+  # A login task from an earlier install starts the agent by its old path
+  # (~/.local/bin/sigil, the compiler's command now): keep the task, on the new one.
+  if (-not $auto -and (Get-ScheduledTask -TaskName 'Sigil' -ErrorAction SilentlyContinue)) { $auto = '1' }
   if (-not $auto -and (Interactive)) { $auto = if (Ask 'Start Sigil when you log in to Windows?' 'Y') { '1' } else { '0' } }
   if ($auto -eq '1') {
     # The daemon in the foreground, as the macOS/Linux login service runs it, with
@@ -213,33 +216,38 @@ if ($Mode -eq 'docker') {
       Info 'Sigil starts when you log in (scheduled task "Sigil"). Undo: Unregister-ScheduledTask Sigil'
     } catch {
       Warn "could not add the login task: $($_.Exception.Message)"
-      Warn '  start it by hand instead: sigil daemon start'
+      Warn '  start it by hand instead: sigil-agent daemon start'
     }
   }
 }
 
-# ---- the `sigil` command -----------------------------------------------------
+# ---- the `sigil-agent` command -----------------------------------------------
 ($Cfg | ConvertTo-Json) | Set-Content -Encoding UTF8 (Join-Path $State 'config.json')
 
+# Until the compiler took the name, the agent's command was `sigil`: an earlier
+# install wrote sigil.cmd and sigil-shim.ps1 here. This folder is the agent's own,
+# so they go; the compiler's `sigil` is installed elsewhere.
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $BinDir 'sigil.cmd'), (Join-Path $BinDir 'sigil-shim.ps1')
+
 # A .cmd, not a .ps1 on PATH: Windows' default execution policy blocks scripts, and
-# PowerShell would pick a sigil.ps1 over sigil.cmd. The .cmd hands off to the shim
-# with the policy bypassed for that one process.
-Set-Content -Encoding ASCII (Join-Path $BinDir 'sigil.cmd') @"
+# PowerShell would pick a sigil-agent.ps1 over sigil-agent.cmd. The .cmd hands off
+# to the shim with the policy bypassed for that one process.
+Set-Content -Encoding ASCII (Join-Path $BinDir 'sigil-agent.cmd') @"
 @echo off
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0sigil-shim.ps1" %*
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0sigil-agent-shim.ps1" %*
 exit /b %ERRORLEVEL%
 "@
 
-Set-Content -Encoding UTF8 (Join-Path $BinDir 'sigil-shim.ps1') @'
-# sigil-shim.ps1: forwards `sigil` from Windows to Sigil in Docker or WSL.
+Set-Content -Encoding UTF8 (Join-Path $BinDir 'sigil-agent-shim.ps1') @'
+# sigil-agent-shim.ps1: forwards `sigil-agent` from Windows to the agent in Docker or WSL.
 # Written by install.ps1, which records the pathway in %LOCALAPPDATA%\Sigil\config.json.
 # Continue, not Stop: under Stop, Windows PowerShell 5.1 makes docker's stderr fatal.
 $cfgPath = Join-Path $env:LOCALAPPDATA 'Sigil\config.json'
-if (-not (Test-Path $cfgPath)) { [Console]::Error.WriteLine("sigil: not installed - run the installer again."); exit 1 }
+if (-not (Test-Path $cfgPath)) { [Console]::Error.WriteLine("sigil-agent: not installed - run the installer again."); exit 1 }
 $cfg = Get-Content -Raw $cfgPath | ConvertFrom-Json
 $cwd = (Get-Location).ProviderPath
 
-# `sigil update` re-runs this installer: inside Docker, install.sh would update a
+# `sigil-agent update` re-runs this installer: inside Docker, install.sh would update a
 # container that is about to be replaced; in WSL it would skip the Windows side.
 if ($args.Count -gt 0 -and $args[0] -eq 'update') {
   $u = 'https://github.com/sigilagent/sigil/releases/latest/download/install.ps1'
@@ -248,7 +256,7 @@ if ($args.Count -gt 0 -and $args[0] -eq 'update') {
 }
 
 # Windows paths -> Linux paths, for the folder you are in and for any argument that
-# names an existing file or folder (`sigil compile .\SKILL.md`, `C:\data\a.csv`).
+# names an existing file or folder (`sigil-agent compile .\SKILL.md`, `C:\data\a.csv`).
 function Map-Path([string]$p) {
   $full = [IO.Path]::GetFullPath((Join-Path $cwd $p))
   if ($cfg.mode -eq 'docker') {
@@ -273,24 +281,26 @@ $fwd = @(foreach ($a in $args) {
 if ($cfg.mode -eq 'docker') {
   $state = (& docker container inspect -f '{{.State.Running}}' $cfg.container 2>$null)
   if ($LASTEXITCODE -ne 0) {
-    [Console]::Error.WriteLine("sigil: Docker is not running, or the '$($cfg.container)' container is gone. Start Docker Desktop; if that is not it, re-run the installer.")
+    [Console]::Error.WriteLine("sigil-agent: Docker is not running, or the '$($cfg.container)' container is gone. Start Docker Desktop; if that is not it, re-run the installer.")
     exit 1
   }
   if ($state -ne 'true') { & docker start $cfg.container | Out-Null }
   $inside = Map-Path '.'
   if (-not $inside) {
-    [Console]::Error.WriteLine("sigil: $cwd is outside $($cfg.workspace), the folder Sigil's container can see; running from there instead.")
+    [Console]::Error.WriteLine("sigil-agent: $cwd is outside $($cfg.workspace), the folder Sigil's container can see; running from there instead.")
     $inside = '/host'
   }
   $flags = @('exec', '-i', '-w', $inside, '-e', "SIGIL_PWD=$inside")
   # -t only on a real terminal: a pipe (Claude Code's MCP stdio, a script) must
   # stay a plain stream, and docker refuses -t without a TTY.
   if (-not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) { $flags += '-t' }
-  & docker @flags $cfg.container sigil @fwd
+  & docker @flags $cfg.container sigil-agent @fwd
   exit $LASTEXITCODE
 }
 
-& wsl.exe -d $cfg.distro --cd $cwd --exec $cfg.sigil @fwd
+# A config written before the rename names the old launcher; the new one is beside it.
+$launcher = ([string]$cfg.sigil) -replace '/sigil$', '/sigil-agent'
+& wsl.exe -d $cfg.distro --cd $cwd --exec $launcher @fwd
 exit $LASTEXITCODE
 '@
 
@@ -305,14 +315,14 @@ if (-not (($env:Path -split ';') -contains $BinDir)) { $env:Path = "$env:Path;$B
 # ---- first run ---------------------------------------------------------------
 # WSL ran install.sh's own wizard already; the container has not met you yet.
 if ($Mode -eq 'docker' -and $env:SIGIL_WIZARD -ne '0' -and (Interactive)) {
-  & (Join-Path $BinDir 'sigil.cmd') setup
-  if ($LASTEXITCODE -ne 0) { Warn 'setup did not finish - run `sigil setup` when you are ready.' }
+  & (Join-Path $BinDir 'sigil-agent.cmd') setup
+  if ($LASTEXITCODE -ne 0) { Warn 'setup did not finish - run `sigil-agent setup` when you are ready.' }
 }
 
-Write-Host "`n  OK: Sigil installed ($Mode)`n" -ForegroundColor Green
+Write-Host "`n  OK: Sigil agent installed ($Mode)`n" -ForegroundColor Green
 Write-Host @"
-    sigil                              # chat with your agent
-    sigil compile .\SKILL.md           # compile a skill
+    sigil-agent                        # chat with your agent
+    sigil-agent compile .\SKILL.md     # compile a skill
     http://localhost:8199              # the Observatory (first start takes a minute or two)
 
   Docs: https://github.com/$Repo/blob/main/docs/reference/windows.md

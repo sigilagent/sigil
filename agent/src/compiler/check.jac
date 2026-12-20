@@ -8,7 +8,7 @@
     check_report   structure, then gate_report, then each target (Jac and the agent
                    frameworks) lowers the text and the program it emits parses
 
-Everything in the agent that judges an AG-IR calls gate_report here: `sigil gate`,
+Everything in the agent that judges an AG-IR calls gate_report here: `sigil-agent gate`,
 the Studio editor and the chat's AG-IR tools (through src/sigil_builder.jac). One
 function, so none of them can disagree about what passes. The compiler
 (compiler/ at the repository root) runs the same three checks in `sigil check`.
@@ -49,7 +49,7 @@ def jac_available() -> bool {
 
 # The compile oracle on one text: {ok, report}. The `gate` verb prints this
 # report, so the editor, the chat's tools and an authoring agent running
-# `sigil gate` all judge an AG-IR the same way.
+# `sigil-agent gate` all judge an AG-IR the same way.
 def gate_report(ir_src: str, name: str = "", typecheck: bool = True) -> dict[str, any] {
     import from .ai.gates { compile_gate, gate_type_unification, det_overloaded }
     import from .ai.author_direct { _views_from_ir }
@@ -93,7 +93,7 @@ def is_target(target: str) -> bool {
 
 
 # AG-IR text -> one runnable Jac program (`./<name>.jac "<task>"`). The same two
-# calls `sigil lower --target jac` and `sigil compile -e` make.
+# calls `sigil lower --target jac` and `sigil-agent compile -e` make.
 def lower_jac(ir_src: str, name: str) -> str {
     import from .mechanical.compiler { transpile_ir }
     import from .ai.eject { eject_program }

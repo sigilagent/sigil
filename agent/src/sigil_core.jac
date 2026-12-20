@@ -12,7 +12,7 @@ the views, and `run_compiled` — executing a procedure that already exists.
 In `sigil.jac`: authoring one that does not.
 
 Nothing in this file may import the compiler. That constraint is what makes
-`sigil eject-agent` able to produce a runtime with no compiler in it, and there
+`sigil-agent eject-agent` able to produce a runtime with no compiler in it, and there
 is a test asserting it.
 """
 
@@ -387,12 +387,12 @@ def awaken() -> Soul {
         soul = found[0];
     } else {
         # Seeded inline, this write stayed DIRTY for the life of the process:
-        # a jac process commits on exit, so `sigil chat` held its brand-new root
+        # a jac process commits on exit, so `sigil-agent chat` held its brand-new root
         # anchor for as long as the REPL was open (measured: the store file does
         # not exist until it quits) and a supervisor holds it for days. On a
         # store with real row locks that is not a private inconvenience — every
         # sibling process blocks on the anchor until the store gives up. Which
-        # is exactly how the auto-started scheduler broke the first `sigil chat`
+        # is exactly how the auto-started scheduler broke the first `sigil-agent chat`
         # on a fresh checkout: "canceling statement due to lock timeout ... while
         # inserting index tuple (0,1) in relation anchors", 60s in (postgres, jac
         # 0.36.1).
