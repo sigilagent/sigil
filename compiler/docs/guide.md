@@ -66,6 +66,10 @@ python out/<name>/agent.py "<task>" [--<input> <value> ...]
 
 Exit status: `0` ok, `1` the AG-IR failed a check, `2` the command line was wrong.
 
+Until the compiler took the name, `sigil` was the agent's command. An agent command
+given here (`sigil chat`, `sigil compile`, `sigil gate` …) exits `2` with the
+`sigil-agent` command to run instead, and how to install the agent.
+
 `check --json` prints one JSON document: `ok`, `report`, `typechecked`, `structure[]`
 and `targets[]`. Each target entry has `ok`, `deviations[]` and `error`.
 

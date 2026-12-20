@@ -133,7 +133,13 @@ impl test_targets_version_and_help -> None {
     (rc, out, err) = _run([]);
     assert (rc == 0) and ("sigil check" in out);
     (rc, out, err) = _run(["solve", "something"]);
-    assert rc == 2;
+    assert (rc == 2) and ("sigil-agent solve" in err) and ("unknown command" not in err), err;
+    (rc, out, err) = _run(["gate", "agent.ir"]);
+    assert (rc == 2) and ("sigil-agent gate" in err) and ("sigil check" in err), err;
+    (rc, out, err) = _run(["frobnicate"]);
+    assert (rc == 2)
+        and ("unknown command 'frobnicate'" in err)
+        and ("sigil-agent" not in err), err;
 }
 
 impl test_structure_names_what_points_at_nothing -> None {
