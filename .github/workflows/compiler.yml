@@ -12,6 +12,7 @@ on:
       - "compiler/**"
       - "examples/**"
       - ".github/workflows/compiler.yml"
+      - ".gitattributes"
   # mono/**: the branches of the stack that brings compiler/ in. A workflow that is
   # not on main yet cannot be dispatched, so they run it on push. Drop it once the
   # stack has merged.
@@ -21,6 +22,7 @@ on:
       - "compiler/**"
       - "examples/**"
       - ".github/workflows/compiler.yml"
+      - ".gitattributes"
   workflow_dispatch:
 
 # One run per ref; a new push cancels the previous in-flight run.
