@@ -12,9 +12,6 @@ schedule a job?") and it answers from these pages. Or read them directly:
 | [overview](overview.md) | What Sigil is and how a request flows through it |
 | [skill-compilation](skill-compilation.md) | The compiler: SKILL.md → AG-IR → runnable agent, the gates, eject |
 | [writing-ag-ir](writing-ag-ir.md) | Hand-authoring an AG-IR: the document, the opcodes, carries, tools, the gates |
-| [agent-framework-targets](agent-framework-targets.md) | Lowering an AG-IR to Google ADK, the OpenAI Agents SDK and Microsoft Agent Framework |
-| [sigilc](sigilc.md) | The compiler alone: one binary that checks and lowers an AG-IR, with no model call |
-| [sigilc-security](sigilc-security.md) | What sigilc does on your machine: network, model calls, files, and how to verify each |
 | [ais-spec](ais-spec.md) | The Agent Instruction Set: the opcodes, operands, calling convention, and conformance rules an AG-IR obeys |
 | [configuration](configuration.md) | Every `configure` key and what it does |
 | [chat-and-tools](chat-and-tools.md) | Chat mode and the full tool-belt |
@@ -28,6 +25,12 @@ schedule a job?") and it answers from these pages. Or read them directly:
 | [connections](connections.md) | Connecting a model: ChatGPT sign-in, Claude Code, OpenRouter, Ollama, API keys, and the setup that requires one |
 | [models](models.md) | Model tiers, aliases, fallbacks, and providers |
 | [claude-code](claude-code.md) | Running on your Claude Code CLI, and serving compiled skills to it — setup, costs, limits |
+
+The compiler, `sigil`, has its own pages in [`compiler/docs/`](../../compiler/docs/):
+[the guide](../../compiler/docs/guide.md) (install, the commands, running what it
+emits), [what it does on your machine](../../compiler/docs/security.md), and
+[the targets](../../compiler/docs/targets.md) (how each AG-IR instruction lowers to
+Google ADK, the OpenAI Agents SDK and Microsoft Agent Framework).
 
 From the CLI: `sigil docs` lists topics, `sigil docs <topic>` prints one. In the chat
 REPL: `/docs` and `/docs <topic>`.

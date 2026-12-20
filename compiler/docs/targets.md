@@ -11,22 +11,23 @@
 | `maf` | [Microsoft Agent Framework](https://learn.microsoft.com/agent-framework/) | a `WorkflowBuilder` graph: executors, conditional edges, fan-in edge groups | `python agent.py`, `workflow.run(...)`, DevUI |
 
 ```bash
-# an AG-IR you already have (hand-written, drawn, or from an earlier compile) — no lift, no model call
+sigil check ticket-triage.agir --target maf        # names, the gate, then the target
 sigil lower ticket-triage.agir --target maf -o out/
-# or: compile a SKILL.md and also emit a framework package
-sigil compile ./SKILL.md --target openai-agents --target-out out/
 
 python out/ticket_triage/agent.py "triage ticket.txt"
 SIGIL_MODEL=gemini-3.5-flash-lite python out/ticket_triage/agent.py "..."   # any target, any model
 ```
 
-[`sigilc`](sigilc.md) is these two verbs as one binary, for a machine that should have
-the compiler and nothing else: `sigilc check` and `sigilc lower`.
+The AG-IR can be hand-written, drawn in the Observatory's editor, written by a coding
+agent from `sigil skill`, or lifted from a `SKILL.md` by the Sigil agent
+(`sigil-agent compile ./SKILL.md --target openai-agents --target-out out/`, which
+calls this compiler for the last step).
 
 The package is `out/<name>/agent.py` plus an `__init__.py` exporting the entry object
 (`root_agent` for ADK, `run_workflow` for the Agents SDK, `workflow` for MAF). It needs
-its framework and nothing of Sigil. Without Sigil, `python src/compiler/mechanical/agir_lower.py
-<file.agir> <out_dir> --target <t>` does the same.
+its framework and nothing of Sigil. From a checkout, without building the compiler,
+`python compiler/src/compiler/mechanical/agir_lower.py <file.agir> <out_dir> --target <t>`
+does the same.
 
 ## Why
 
@@ -118,12 +119,14 @@ identical across targets. Current ones:
 
 ## Layout
 
+Paths are under `compiler/`, except `examples/`, which is at the repository root.
+
 | File | Role |
 |---|---|
-| `src/compiler/mechanical/targets.jac` | the seam to Sigil: reads the AG-IR with `load_agir`, shares the builtin tool library |
+| `src/compiler/mechanical/targets.jac` | the seam to the rest of the compiler: reads the AG-IR with `load_agir`, shares the builtin tool library |
 | `src/compiler/mechanical/agir_lower.py` | shared analysis, the per-instruction plan, shared emitters, the standalone CLI |
 | `src/compiler/mechanical/{adk,openai_agents,maf}_lower.py` | one emitter per target |
 | `src/compiler/mechanical/assets/agir_core_runtime.py.txt` | the runtime core inlined into every program |
 | `src/compiler/mechanical/assets/{adk,openai_agents,maf}_runtime.py.txt` | the per-framework adapters |
-| `src/compiler/mechanical/targets_test.py` | offline tests, every behavioural test on every target: `pytest src/compiler/mechanical/targets_test.py` |
-| `examples/ticket-triage/` | a hand-written AG-IR, run on all three |
+| `src/compiler/mechanical/targets_test.py` | offline tests, every behavioural test on every target: `cd compiler && pytest src/compiler/mechanical/targets_test.py` |
+| `examples/ticket-triage/` (repository root) | a hand-written AG-IR, run on all three |

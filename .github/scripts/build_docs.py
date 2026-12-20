@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
 SITE = ROOT / "_site"
 REF = DOCS / "reference"
+# The compiler's own pages (compiler/docs/), rendered as a section of their own.
+COMPILER_DOCS = ROOT / "compiler" / "docs"
 BLOG = DOCS / "blog"
 
 PAGE = """<!doctype html>
@@ -27,7 +29,7 @@ PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · Sigil docs</title>
-<meta name="description" content="Sigil reference — {title}">
+<meta name="description" content="Sigil {kicker} — {title}">
 <style>
 :root{{
   --bg:#08080d; --bg-2:#0d0d16; --panel:#111119;
@@ -71,15 +73,16 @@ main blockquote{{border-left:3px solid var(--violet);padding:2px 0 2px 16px;marg
 </head>
 <body>
 <nav><div class="nav-inner">
-  <a class="brand" href="../">sigil</a><span class="crumb">/ docs / {slug}</span>
+  <a class="brand" href="../">sigil</a><span class="crumb">/ {crumb} / {slug}</span>
   <div class="nav-right">
-    <a href="index.html">All topics</a>
+    <a href="../reference/">Reference</a>
+    <a href="../compiler/">Compiler</a>
     <a href="../blog/">Blog</a>
     <a href="https://github.com/sigilagent/sigil" target="_blank" rel="noopener">GitHub</a>
   </div>
 </div></nav>
 <div class="layout">
-<aside><div class="kicker">Reference</div>{sidebar}</aside>
+<aside><div class="kicker">{kicker}</div>{sidebar}</aside>
 <main>{body}</main>
 </div>
 </body>
@@ -481,16 +484,28 @@ def render(md_text: str) -> str:
     return MERMAID_RE.sub(r'<pre class="mermaid">\1</pre>', html)
 
 
-def main() -> None:
-    if SITE.exists():
-        shutil.rmtree(SITE)
-    shutil.copytree(DOCS, SITE)
+def site_links(text: str) -> str:
+    """Point .md links at the rendered pages: a page beside this one (x.md), and a
+    page in the other section, by the relative path that works on GitHub
+    (../../docs/reference/x.md from compiler/docs, ../../compiler/docs/x.md from
+    docs/reference). Anchors are kept."""
+    text = re.sub(r"\(\.\./\.\./docs/reference/([\w-]+)\.md(#[^)\s]*)?\)",
+                  lambda m: f"(../reference/{m[1]}.html{m[2] or ''})", text)
+    text = re.sub(r"\(\.\./\.\./compiler/docs/([\w-]+)\.md(#[^)\s]*)?\)",
+                  lambda m: f"(../compiler/{m[1]}.html{m[2] or ''})", text)
+    text = text.replace("(../../compiler/docs/)", "(../compiler/)")
+    return re.sub(r"\(([\w-]+)\.md(#[^)\s]*)?\)",
+                  lambda m: f"({m[1]}.html{m[2] or ''})", text)
 
-    pages = sorted(p for p in REF.glob("*.md") if p.name != "README.md")
-    # overview and the compiler first — the two front doors
-    order = ["overview", "skill-compilation"]
+
+def build_section(src: Path, out_name: str, kicker: str, order: list[str],
+                  index_md: str | None) -> int:
+    """Render every .md in src (but README.md) to _site/<out_name>/<stem>.html with a
+    shared sidebar, and an index.html from index_md (or the first page)."""
+    out_dir = SITE / out_name
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pages = sorted(p for p in src.glob("*.md") if p.name != "README.md")
     pages.sort(key=lambda p: (order.index(p.stem) if p.stem in order else 99, p.stem))
-
     entries = [(p.stem, title_of(p.read_text(), p.stem)) for p in pages]
 
     def sidebar(current: str) -> str:
@@ -499,25 +514,37 @@ def main() -> None:
             for slug, title in entries
         )
 
+    crumb = "docs" if out_name == "reference" else out_name
     for p in pages:
         text = p.read_text()
-        # intra-reference links: point at the rendered pages
-        body = render(re.sub(r"\(([\w-]+)\.md\)", r"(\1.html)", text))
-        out = SITE / "reference" / f"{p.stem}.html"
+        body = render(site_links(text))
         if 'class="mermaid"' in body:
             body += MERMAID_JS
-        out.write_text(
-            PAGE.format(title=title_of(text, p.stem), slug=p.stem,
-                        sidebar=sidebar(p.stem), body=body)
+        (out_dir / f"{p.stem}.html").write_text(
+            PAGE.format(title=title_of(text, p.stem), slug=p.stem, kicker=kicker,
+                        crumb=crumb, sidebar=sidebar(p.stem), body=body)
         )
 
-    # the index page: rendered from the directory README
-    idx_md = (REF / "README.md").read_text()
-    idx_body = render(re.sub(r"\(([\w-]+)\.md\)", r"(\1.html)", idx_md))
-    (SITE / "reference" / "index.html").write_text(
-        PAGE.format(title="Reference", slug="index", sidebar=sidebar(""), body=idx_body)
+    idx_md = index_md if index_md is not None else pages[0].read_text()
+    (out_dir / "index.html").write_text(
+        PAGE.format(title=kicker, slug="index", kicker=kicker, crumb=crumb,
+                    sidebar=sidebar(""), body=render(site_links(idx_md)))
     )
-    print(f"built {len(pages) + 1} pages -> {SITE / 'reference'}")
+    print(f"built {len(pages) + 1} pages -> {out_dir}")
+    return len(pages) + 1
+
+
+def main() -> None:
+    if SITE.exists():
+        shutil.rmtree(SITE)
+    shutil.copytree(DOCS, SITE)
+
+    # overview and the agent's compiler pipeline first: the two front doors
+    build_section(REF, "reference", "Reference", ["overview", "skill-compilation"],
+                  (REF / "README.md").read_text())
+    if COMPILER_DOCS.is_dir():
+        build_section(COMPILER_DOCS, "compiler", "Compiler", ["guide", "targets", "security"],
+                      None)
 
     if BLOG.is_dir():
         posts = build_blog()

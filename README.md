@@ -99,33 +99,29 @@ them from `SIGIL_FRONTIER`, `SIGIL_SMALL` and `SIGIL_ROUTER`. An ejected runnabl
 picks its model from `SIGIL_MODEL`. Details:
 [`docs/reference/connections.md`](docs/reference/connections.md).
 
-## Just the compiler: `sigilc`
+## The compiler alone: `sigil`
 
-If you want the compiler and nothing else, `sigilc` is one binary that checks an
-AG-IR and lowers it to the agent framework you already run: **Google ADK**, the
-**OpenAI Agents SDK** or **Microsoft Agent Framework**. It makes no model call, opens
-no connection and needs no setup. The coding agent you already use writes the AG-IR;
-`sigilc skill` prints the file that teaches it how.
-
-```bash
-curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install-sigilc.sh | bash
-# or: npm install -g @sigilagent/sigilc
-# or: docker run --rm -v "$PWD:/work" ghcr.io/sigilagent/sigilc check agent.agir
-```
+The compiler is its own program, in [`compiler/`](compiler/). It checks an AG-IR and
+lowers it to the agent framework you already run (**Google ADK**, the **OpenAI
+Agents SDK** or **Microsoft Agent Framework**) or to Jac. It makes no model call,
+opens no connection and needs no setup. It is built with
+[neojac](https://github.com/jaseci-labs/neojac) into one self-contained program for
+Linux, macOS and Windows. The coding agent you already use writes the AG-IR;
+`sigil skill` prints the file that teaches it how.
 
 ```bash
-sigilc skill -o SKILL.md                      # give this to Cursor, Copilot, Gemini or Claude Code
-sigilc check agent.agir                       # names, the gate, then every target
-sigilc lower agent.agir --target adk -o out/  # or openai-agents, maf, jac
+sigil skill -o SKILL.md                      # give this to Cursor, Copilot, Gemini or Claude Code
+sigil check agent.agir                       # names, the gate, then every target
+sigil lower agent.agir --target adk -o out/  # or openai-agents, maf, jac
 python out/<name>/agent.py "<task>"
 ```
 
 In the emitted program a model only fills typed slots, and every transition is a
 guard evaluated in code, so the same AG-IR behaves the same on all three frameworks
 and on Jac, Sigil's own back-end (`--target jac`).
-Guide: [`docs/reference/sigilc.md`](docs/reference/sigilc.md). What it does on your
-machine, and how to verify it:
-[`docs/reference/sigilc-security.md`](docs/reference/sigilc-security.md).
+Install and guide: [`compiler/docs/guide.md`](compiler/docs/guide.md). What it does
+on your machine, and how to verify it:
+[`compiler/docs/security.md`](compiler/docs/security.md).
 
 ## Works with Claude Code — both directions
 
@@ -246,18 +242,23 @@ for compiling skills, running them and watching every run's tokens.
 ## Layout
 
 ```
+compiler/                Sigil, the compiler (a neojac project): `sigil check` / `lower`
+  src/sigil.jac            the commands (check / lower / targets / skill / version)
+  src/compiler/            check.jac, the gate (COMPILE · G4 · G2_OVERLOAD), and the
+                           LOWER back-end: Jac, ADK, OpenAI Agents SDK, Agent Framework
+  skill/SKILL.md           the skill file `sigil skill` prints
+  docs/                    the compiler's guide, security page and target mapping
+  install.sh · install.ps1 · npm/ · docker/   how a release hands it out
 agent/                   the Sigil agent (a jac project; everything below is inside it)
   observatory.jac          full-stack server entrypoint — API + web UI
                            (root: jac derives the client entry from the basename)
   src/
     main.jac               CLI entrypoint (compile / solve / chat / serve / …)
-    sigilc.jac             the lean compiler's entrypoint (check / lower / skill)
-    compiler/              THE COMPILER
+    compiler/              the agent's compiler pipeline
       ai/                    LIFT: spec_loop · workflow · flows · assemble · gates · repair · eject
       mechanical/            LOWER: the AG-IR → OSP transpiler + runtime assets, and the
                              ADK / OpenAI Agents SDK / Agent Framework targets
-      check.jac              the compile oracle on one AG-IR, shared by sigil and sigilc
-      skill/SKILL.md         the skill file `sigilc skill` prints
+      check.jac              the compile oracle on one AG-IR
     contracts/             the AG-IR standard (primitives · authoring contract)
     sigil.jac              graph model + routing + the compile/execute cognition
     chat_agent.jac         the conversational ReAct agent
@@ -265,10 +266,9 @@ agent/                   the Sigil agent (a jac project; everything below is ins
     sigil_workspace.jac    tool-belt: file tools, gated exec, SSRF-guarded web
   web/                     the web console (one module per page)
   tools/sandbox/           containerized harness for running compiled agents
-  tools/build-lean.sh      builds sigilc as one binary, from the files in tools/lean-files.txt
-  npm/ · npm-sigilc/       the npm launchers for sigil and sigilc
+  npm/                     the agent's npm launcher
   .jac/data/               (runtime) the persistent graph
-docs/                    the reference and the site (shared)
+docs/                    the reference and the site (shared; the AIS spec and AG-IR guide)
 examples/                example skills, AG-IRs and what they lower to (shared)
 ```
 
