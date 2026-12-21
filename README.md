@@ -99,6 +99,30 @@ them from `SIGIL_FRONTIER`, `SIGIL_SMALL` and `SIGIL_ROUTER`. An ejected runnabl
 picks its model from `SIGIL_MODEL`. Details:
 [`docs/reference/connections.md`](docs/reference/connections.md).
 
+## The compiler alone: `sigil`
+
+The compiler is its own program, in [`compiler/`](compiler/). It checks an AG-IR and
+lowers it to the agent framework you already run (**Google ADK**, the **OpenAI
+Agents SDK** or **Microsoft Agent Framework**) or to Jac. It makes no model call,
+opens no connection and needs no setup. It is built with
+[neojac](https://github.com/jaseci-labs/neojac) into one self-contained program for
+Linux, macOS and Windows. The coding agent you already use writes the AG-IR;
+`sigil skill` prints the file that teaches it how.
+
+```bash
+sigil skill -o SKILL.md                      # give this to Cursor, Copilot, Gemini or Claude Code
+sigil check agent.agir                       # names, the gate, then every target
+sigil lower agent.agir --target adk -o out/  # or openai-agents, maf, jac
+python out/<name>/agent.py "<task>"
+```
+
+In the emitted program a model only fills typed slots, and every transition is a
+guard evaluated in code, so the same AG-IR behaves the same on all three frameworks
+and on Jac, Sigil's own back-end (`--target jac`).
+Install and guide: [`compiler/docs/guide.md`](compiler/docs/guide.md). What it does
+on your machine, and how to verify it:
+[`compiler/docs/security.md`](compiler/docs/security.md).
+
 ## Works with Claude Code — both directions
 
 Sigil plugs into the harness you already use, and needs no API key to do it.
@@ -162,7 +186,7 @@ one do / maybe / don't answer both settles the obligation and writes the sentenc
 that encodes it durably into the `SKILL.md`. Standalone:
 `sigil lint <SKILL.md> [--fix]`.
 
-Full walkthrough: [`src/compiler/README.md`](src/compiler/README.md) and
+Full walkthrough: [`src/compiler/README.md`](agent/src/compiler/README.md) and
 [`docs/reference/skill-compilation.md`](docs/reference/skill-compilation.md).
 
 ## Ejecting
@@ -218,21 +242,34 @@ for compiling skills, running them and watching every run's tokens.
 ## Layout
 
 ```
-observatory.jac          full-stack server entrypoint — API + web UI
-                         (root: jac derives the client entry from the basename)
-src/
-  main.jac               CLI entrypoint (compile / solve / chat / serve / …)
-  compiler/              THE COMPILER
-    ai/                    LIFT: spec_loop · workflow · flows · assemble · gates · repair · eject
-    mechanical/            LOWER: the AG-IR → OSP transpiler + runtime assets
-  contracts/             the AG-IR standard (primitives · authoring contract)
-  sigil.jac              graph model + routing + the compile/execute cognition
-  chat_agent.jac         the conversational ReAct agent
-  sigil_skill_tools.jac  every compiled skill as a gated tool on that agent
-  sigil_workspace.jac    tool-belt: file tools, gated exec, SSRF-guarded web
-web/                     the web console (one module per page)
-tools/sandbox/           containerized harness for running compiled agents
-.jac/data/               (runtime) the persistent graph
+compiler/                Sigil, the compiler (a neojac project): `sigil check` / `lower`
+  src/sigil.jac            the commands (check / lower / targets / skill / version)
+  src/compiler/            check.jac, the gate (COMPILE · G4 · G2_OVERLOAD), and the
+                           LOWER back-end: Jac, ADK, OpenAI Agents SDK, Agent Framework
+  skill/SKILL.md           the skill file `sigil skill` prints
+  docs/                    the compiler's guide, security page and target mapping
+  install.sh · install.ps1 · npm/ · docker/   how a release hands it out
+agent/                   the Sigil agent (a jac project; everything below is inside it)
+  observatory.jac          full-stack server entrypoint — API + web UI
+                           (root: jac derives the client entry from the basename)
+  src/
+    main.jac               CLI entrypoint (compile / solve / chat / serve / …)
+    compiler/              the agent's compiler pipeline
+      ai/                    LIFT: spec_loop · workflow · flows · assemble · gates · repair · eject
+      mechanical/            LOWER: the AG-IR → OSP transpiler + runtime assets, and the
+                             ADK / OpenAI Agents SDK / Agent Framework targets
+      check.jac              the compile oracle on one AG-IR
+    contracts/             the AG-IR standard (primitives · authoring contract)
+    sigil.jac              graph model + routing + the compile/execute cognition
+    chat_agent.jac         the conversational ReAct agent
+    sigil_skill_tools.jac  every compiled skill as a gated tool on that agent
+    sigil_workspace.jac    tool-belt: file tools, gated exec, SSRF-guarded web
+  web/                     the web console (one module per page)
+  tools/sandbox/           containerized harness for running compiled agents
+  npm/                     the agent's npm launcher
+  .jac/data/               (runtime) the persistent graph
+docs/                    the reference and the site (shared; the AIS spec and AG-IR guide)
+examples/                example skills, AG-IRs and what they lower to (shared)
 ```
 
 The user reference lives in [`docs/reference/`](docs/reference/) — loaded at

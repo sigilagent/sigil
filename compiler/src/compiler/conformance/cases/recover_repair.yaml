@@ -1,0 +1,68 @@
+name: recover_repair
+covers: [OBSERVE, DELEGATE, BRANCH, COMPUTE]
+doc: A tool that fails is repaired and run again (ais-spec §10.6). The repair changes the tool's input, the same instruction re-runs, and only its own success leads on. When the attempts run out with no escalation, the run faults.
+observe: [text, size, read_file__ok, read_file__tries]
+agir: |
+  walker:
+    name: RecoverRepair
+    carries:
+      task: {type: str, role: input}
+      path: {type: str, role: input}
+      text: {type: str, produced_by: read_file}
+      size: {type: int, produced_by: measure}
+  nodes:
+    - id: read_file
+      type: OBSERVE
+      tool: read_text
+      reads: [path]
+      writes: [text]
+      recover:
+        attempts: 2
+        repair:
+          doc: "The file could not be read. Work out which file the task meant and correct the path."
+    - {id: measure, type: COMPUTE, tool: count_chars, reads: [text], writes: [size]}
+    - {id: done, type: RETURN, reads: [text, size]}
+  edges:
+    - {from: read_file, to: measure}
+    - {from: measure, to: done}
+  tools:
+    read_text:
+      sig: "(path) -> str"
+      surface: OBSERVE
+      serves: [read_file]
+      body: |
+        def read_text(path):
+            with open(path) as f:
+                return f.read()
+    count_chars:
+      sig: "(text) -> int"
+      surface: OBSERVE
+      serves: [measure]
+      body: |
+        def count_chars(text):
+            return len(text or "")
+runs:
+  - id: first_try
+    params: {path: "data.txt"}
+    files: {data.txt: "hello"}
+    expect:
+      visits: {read_file: 1, read_file__check: 1, measure: 1, done: 1}
+      snapshot: {text: "hello", size: 5, read_file__ok: true, read_file__tries: 0}
+  - id: repaired_once
+    params: {path: "dat.txt"}
+    files: {data.txt: "hello"}
+    calls:
+      - [read_file__repair, {path: "data.txt"}]
+    expect:
+      visits: {read_file: 2, read_file__check: 2, read_file__repair: 1, read_file__count: 1, measure: 1, done: 1}
+      snapshot: {text: "hello", size: 5, read_file__ok: true, read_file__tries: 1}
+      prompts:
+        read_file__repair: ["FileNotFoundError", "dat.txt", "Do not produce its result yourself"]
+  - id: attempts_exhausted
+    params: {path: "dat.txt"}
+    files: {data.txt: "hello"}
+    calls:
+      - [read_file__repair, {path: "dta.txt"}]
+      - [read_file__repair, {path: "da.txt"}]
+    expect:
+      fault: true

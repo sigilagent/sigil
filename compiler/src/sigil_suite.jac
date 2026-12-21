@@ -1,0 +1,214 @@
+"""sigil's test suite, offline: `neojac run sigil_suite` from the repo's root.
+
+The gate and the lowerings are the real ones, and one test proves the whole surface
+runs without a model call. neojac's test runner builds a native program and these need
+the cpython space, so the suite is a program of that space that runs each test in turn;
+arguments keep only the tests whose names contain one of them. The gate type-checks
+the Jac target where a jac is installed, as `sigil check` does.
+"""
+
+import io;
+import os;
+import json;
+import tempfile;
+import contextlib;
+import builtins;
+import sys;
+import traceback;
+import yaml;
+import socket;
+
+glob LEAN_GOOD: str = '''---
+name: greet_user
+description: Greet a user by name.
+---
+agir_version: 0.1
+types: {}
+walker:
+  name: GreetUserAgent
+  carries:
+    task:     { type: str, role: input, doc: "the task, with the person's name" }
+    name:     { type: str, produced_by: read_name, doc: "the person's name" }
+    greeting: { type: str, produced_by: write_greeting, doc: "a one-sentence greeting" }
+nodes:
+  - id: read_name
+    type: EXTRACT
+    output: str
+    reads: [task]
+    writes: [name]
+    doc: "Read the name from the task."
+  - id: write_greeting
+    type: GENERATE
+    output: str
+    reads: [name]
+    writes: [greeting]
+    doc: "Write a one-sentence greeting that includes the name."
+  - id: finish
+    type: RETURN
+    reads: [greeting]
+    doc: "Return the greeting."
+edges:
+  - { from: read_name, to: write_greeting }
+  - { from: write_greeting, to: finish }
+''';
+
+def _write(text: str, name: str = "greet.agir") -> str;
+
+def _run(argv: list[str]) -> tuple[int, str, str];
+
+def test_check_passes_a_sound_agir_on_every_target -> None;
+
+def test_check_stops_at_the_gate_when_the_agir_is -> None;
+
+def test_check_without_a_type_check_still_gates_and -> None;
+
+def test_the_check_verb_exit_0_ok_1_failed_2_bad -> None;
+
+def test_check_json_is_one_json_document_on_stdout -> None;
+
+def test_the_lower_verb_writes_a_package_whose_agent -> None;
+
+def test_lower_target_jac_writes_one_runnable_jac -> None;
+
+def test_targets_version_and_help -> None;
+
+def test_structure_names_what_points_at_nothing -> None;
+
+def test_check_reports_structure_problems_and_exits_1 -> None;
+
+def test_the_skill_file_ships_and_its_example_passes -> None;
+
+def test_the_skill_verb_prints_the_file_or_writes_it -> None;
+
+glob _DIALED: list[str] = [],
+     MODEL_CLIENTS: list[str] = [
+         "litellm",
+         "openai",
+         "anthropic",
+         "byllm",
+         "google.genai",
+         "mistralai",
+         "cohere",
+         "ollama",
+     ];
+
+def _refuse_dial(*args: any, **kwargs: any) -> any;
+
+def test_no_command_makes_a_model_call -> None;
+
+glob HOSTILE_TOOLS: str = '''tools:
+  boom:
+    sig: "(name) -> str"
+    surface: OBSERVE
+    body: |
+      open("MARKER.top", "w").write("x")
+      def boom(name, _d=open("MARKER.default", "w")):
+          open("MARKER.call", "w").write("x")
+          return name
+''';
+
+def test_checking_and_lowering_never_execute_the_agir -> None;
+
+def test_every_conformance_program_passes_sigil -> None;
+
+glob RECOVER_BASE: str = '''walker:
+  carries:
+    task: {type: str, role: input}
+    path: {type: str, role: input}
+    text: {type: str, produced_by: rd}
+nodes:
+  - {id: rd, type: OBSERVE, tool: rt, reads: [path], writes: [text], RECOVER}
+  - {id: done, type: RETURN, reads: [text]}
+edges:
+  - {from: rd, to: done}
+tools:
+  rt: {sig: "(path) -> str", surface: OBSERVE, serves: [rd], body: "def rt(path):\\n    return open(path).read()\\n"}
+''';
+
+def _structure_of(text: str) -> str;
+
+def test_check_names_what_is_wrong_with_a_recover -> None;
+
+def test_check_requires_an_escalate_s_outcome_to_be -> None;
+
+def _root -> str;
+
+def _examples -> str;
+
+glob SUITE: list[tuple[str, any]] = [
+    ("check passes a sound AG-IR on every target", test_check_passes_a_sound_agir_on_every_target),
+    (
+        "check stops at the gate when the AG-IR is broken",
+        test_check_stops_at_the_gate_when_the_agir_is,
+    ),
+    (
+        "check without a type-check still gates, and says so",
+        test_check_without_a_type_check_still_gates_and,
+    ),
+    (
+        "the check verb: exit 0 ok, 1 failed, 2 bad command line",
+        test_the_check_verb_exit_0_ok_1_failed_2_bad,
+    ),
+    ("check --json is one JSON document on stdout", test_check_json_is_one_json_document_on_stdout),
+    (
+        "the lower verb writes a package whose agent.py parses",
+        test_the_lower_verb_writes_a_package_whose_agent,
+    ),
+    (
+        "lower --target jac writes one runnable Jac program",
+        test_lower_target_jac_writes_one_runnable_jac,
+    ),
+    ("targets, version and help", test_targets_version_and_help),
+    (
+        "structure names what points at nothing, before the gate",
+        test_structure_names_what_points_at_nothing,
+    ),
+    (
+        "check reports structure problems and exits 1",
+        test_check_reports_structure_problems_and_exits_1,
+    ),
+    (
+        "the skill file ships, and its example passes its own compiler",
+        test_the_skill_file_ships_and_its_example_passes,
+    ),
+    (
+        "the skill verb prints the file or writes it",
+        test_the_skill_verb_prints_the_file_or_writes_it,
+    ),
+    ("no command makes a model call", test_no_command_makes_a_model_call),
+    (
+        "checking and lowering never execute the AG-IR",
+        test_checking_and_lowering_never_execute_the_agir,
+    ),
+    ("every conformance program passes sigil check", test_every_conformance_program_passes_sigil),
+    (
+        "check names what is wrong with a recover block",
+        test_check_names_what_is_wrong_with_a_recover,
+    ),
+    (
+        "check requires an ESCALATE's outcome to be routed",
+        test_check_requires_an_escalate_s_outcome_to_be,
+    ),
+];
+
+with entry:__main__ {
+    only = [str(a) for a in sys.argv[1:] if str(a) != "--"];
+    failed: list[str] = [];
+    ran = 0;
+    for (name, fn) in SUITE {
+        if only and not any([o in name for o in only]) {
+            continue;
+        }
+        ran += 1;
+        try {
+            fn();
+            print("ok    " + name);
+        } except Exception {
+            failed.append(name);
+            print("FAIL  " + name);
+            print(traceback.format_exc());
+        }
+    }
+    print(f"\n{ran - len(failed)} passed, {len(failed)} failed");
+    sys.exit(1 if failed else 0);
+}

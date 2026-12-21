@@ -1,0 +1,48 @@
+name: faults
+covers: [BRANCH, LOOP]
+doc: A run that cannot go on must abort, not report success (ais-spec §10.1). A branch with several guards, none of which holds, and no default is a route dead-end.
+observe: [n]
+agir: |
+  walker:
+    name: Faults
+    carries:
+      task: {type: str, role: input}
+      n: {type: int, produced_by: parse}
+      out: {type: str, produced_by: low}
+  nodes:
+    - {id: parse, type: COMPUTE, tool: parse, reads: [task], writes: [n]}
+    - {id: route, type: BRANCH, reads: [n]}
+    - {id: low, type: COMPUTE, tool: mark, reads: [n], writes: [out]}
+    - {id: high, type: COMPUTE, tool: mark, reads: [n], writes: [out]}
+    - {id: done, type: RETURN, reads: [out]}
+  edges:
+    - {from: parse, to: route}
+    - {from: route, to: low, guard: "n < 5"}
+    - {from: route, to: high, guard: "n > 50"}
+    - {from: low, to: done}
+    - {from: high, to: done}
+  tools:
+    parse:
+      sig: "(task) -> int"
+      surface: OBSERVE
+      serves: [parse]
+      body: |
+        def parse(task):
+            return int(task)
+    mark:
+      sig: "(n) -> str"
+      surface: OBSERVE
+      serves: [low, high]
+      body: |
+        def mark(n):
+            return "n=" + str(n)
+runs:
+  - id: a_guard_holds
+    task: "3"
+    expect:
+      visits: {parse: 1, route: 1, low: 1, done: 1}
+      snapshot: {n: 3}
+  - id: route_dead_end
+    task: "20"
+    expect:
+      fault: true

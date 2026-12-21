@@ -1,9 +1,9 @@
 name: CI
 
-# Run the Jac test suite on every PR into main (and on main itself).
+# Run the Jac test suite on every PR, whatever its base (a PR stacked on another
+# one too), and on main itself.
 on:
   pull_request:
-    branches: [main]
     paths-ignore:
       - "docs/**"
       - "*.md"
@@ -25,6 +25,13 @@ concurrency:
 
 permissions:
   contents: read
+
+# The agent is one project of a two-project repo (agent/ is jaclang; the compiler
+# lives in compiler/ on its own workflow). Every step here runs inside agent/;
+# docs/ and examples/ are at the repo root, one above it.
+defaults:
+  run:
+    working-directory: agent
 
 jobs:
   test:
@@ -130,6 +137,17 @@ jobs:
       # so they are named explicitly.
       - name: Run test suite
         run: jac test src/*.test.jac src/report_fix_tests.jac src/lowering_fix_tests.jac
+      # The mechanical compiler's own tests. They were never in this file, and
+      # compiler.test.jac had stopped importing (a relative import past the package
+      # root) without anyone seeing, so a change to the lowering it pins went through
+      # green. A separate process, like the AI-compiler suite below.
+      - name: Run mechanical-compiler test suite
+        run: jac test src/compiler/mechanical/*.test.jac
+      # The cross-backend conformance suite, this backend's half: every case in
+      # src/compiler/conformance/cases/ lowered to Jac and run with a scripted model.
+      # The `agent-framework targets` job runs the same cases on the other three.
+      - name: Run conformance suite (Jac backend)
+        run: jac test src/conformance_tests.jac
       # SEPARATE process on purpose: loading these annexes in the same jac test
       # invocation as another src module resets the by-llm slot's __globals__
       # (py3.14 lazy-annotation eval then dies with NameError on the slot's own
@@ -149,6 +167,35 @@ jobs:
           jac run --no-serve src/compiler/ai/scenarios/lift_direct.jac
           jac run --no-serve src/compiler/ai/scenarios/runtime_budget.jac
           jac run --no-serve src/compiler/ai/scenarios/raise2_canonicalize.jac
+
+  # The agent-framework targets (`sigil lower --target adk|openai-agents|maf`). The
+  # generators are Python and their tests run each emitted program inside the real
+  # framework with a scripted model, so this job needs the three frameworks and no
+  # jac. Offline: no key, no model call. The pins are the versions the lowerings
+  # were written against; move them together with the lowering that needs it.
+  targets:
+    name: agent-framework targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install the frameworks
+        run: pip install "google-adk==2.15.1" "openai-agents==0.26.0" "agent-framework==1.26.0" pyyaml pytest
+
+      - name: Run the target tests
+        run: pytest src/compiler/mechanical/targets_test.py -q
+
+      # Every case in src/compiler/conformance/cases/ on each of the three frameworks.
+      # The `jac test` job runs the same cases on the Jac backend.
+      - name: Run conformance suite (ADK, OpenAI Agents SDK, Agent Framework)
+        run: pytest src/compiler/mechanical/conformance_test.py -q
 
   # What a user actually gets: install.sh, then the `sigil` launcher on PATH. The
   # job above drives src/main.jac directly, so it never touches the installer,
@@ -179,8 +226,8 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/jac" --version
 
-      # The installer clones SIGIL_REF from GitHub, so check it got this commit:
-      # its fallback clones the default branch when the ref is missing.
+      # The installer downloads SIGIL_REF from GitHub, so check it got this commit
+      # (it records the commit it installed in ~/.sigil/app/.sigil-source).
       - name: Install Sigil from this commit
         env:
           SIGIL_REF: ${{ github.head_ref || github.ref_name }}
@@ -189,7 +236,7 @@ jobs:
           want="$(sed -n 's/^jac-version *= *"=*\([0-9][0-9.]*\)".*/\1/p' jac.toml | head -1)"
           have="$(jac --version | awk '{print $2}')"
           [ "$have" = "$want" ] || { echo "::error::install.sh left jac $have on PATH; this tree pins $want"; exit 1; }
-          at="$(git -C "$HOME/.sigil/app" rev-parse HEAD)"
+          at="$(awk '{print $2}' "$HOME/.sigil/app/.sigil-source")"
           [ "$at" = "${{ github.event.pull_request.head.sha || github.sha }}" ] \
             || { echo "::error::installed $at, not this commit"; exit 1; }
 
