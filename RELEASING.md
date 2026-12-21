@@ -6,7 +6,7 @@ Sigil is two programs, and each has a release line of its own. One workflow,
 | | tag | a release carries |
 |---|---|---|
 | the compiler, `sigil` ([`compiler/`](compiler/)) | `vX.Y.Z` | `sigil-linux-x86_64.tar.gz`, `sigil-linux-aarch64.tar.gz`, `sigil-macos-aarch64.tar.gz`, `sigil-windows-x86_64.zip`, a `.sha256` beside each, `SHA256SUMS`, `install.sh` and `install.ps1` pinned to the tag, the provenance bundle; `@sigilagent/sigil` on npm; `ghcr.io/sigilagent/sigil` |
-| the agent, `sigil-agent` ([`agent/`](agent/)) | `agent-vX.Y.Z` | `install.sh` and `install.ps1` pinned to the tag; `@sigilagent/sigil-agent` on npm; `ghcr.io/sigilagent/sigil-agent`, with the compiler inside |
+| the agent, `sigil-agent` ([`agent/`](agent/)) | `agent-vX.Y.Z` | `install.sh` and `install.ps1` pinned to the tag; `@sigilagent/sigil-agent` on npm; `ghcr.io/sigilagent/sigil-agent`, with the newest compiler release inside |
 
 The compiler's newest release is the repository's latest release, so
 `releases/latest/download/install.sh` is always the compiler's installer

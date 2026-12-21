@@ -549,9 +549,11 @@ jobs:
           npm publish --access public --provenance
 
   # ghcr.io/<repo>-agent: what install.ps1's Docker pathway pulls, with the compiler
-  # inside. Each architecture builds natively on its own runner (jac's install under
-  # QEMU is slow enough to time out), pushes an arch-suffixed tag, and the manifest
-  # job joins them under the version tag.
+  # inside: the newest compiler release, the one the agent's installer installs
+  # beside it (this commit's compiler/ only while there is no compiler release).
+  # Each architecture builds natively on its own runner (jac's install under QEMU is
+  # slow enough to time out), pushes an arch-suffixed tag, and the manifest job
+  # joins them under the version tag.
   agent-image:
     name: agent image (${{ matrix.arch }})
     needs: [resolve, agent-release]
@@ -559,8 +561,10 @@ jobs:
       matrix:
         include:
           - arch: amd64
+            platform: linux-x86_64
             runner: ubuntu-latest
           - arch: arm64
+            platform: linux-aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     defaults:
@@ -577,12 +581,27 @@ jobs:
           password: ${{ github.token }}
       - name: Build and push
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.resolve.outputs.version }}
           ARCH: ${{ matrix.arch }}
+          PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
           repo="ghcr.io/${GITHUB_REPOSITORY,,}-agent"
-          ../.github/scripts/build-compiler.sh
+          # The latest release is the compiler's newest; one with no build for this
+          # platform is from before the split (the agent's), so there is none yet.
+          a="sigil-$PLATFORM.tar.gz"
+          c="$RUNNER_TEMP/compiler"
+          mkdir -p "$c"
+          if gh release download -R "$GITHUB_REPOSITORY" -p "$a" -p "$a.sha256" -D "$c" 2>/dev/null; then
+            (cd "$c" && sha256sum -c "$a.sha256")
+            tar -xzf "$c/$a" -C "$c"
+            export SIGIL_COMPILER_DIST="$c/sigil"
+            echo "the image carries the newest compiler release: $("$c/sigil/sigil" version)"
+          else
+            echo "::warning::no compiler release yet: the image carries this commit's compiler/"
+            ../.github/scripts/build-compiler.sh
+          fi
           SIGIL_REQUIRE_COMPILER=1 ./docker/build.sh "$repo:$VERSION-$ARCH"
           docker push "$repo:$VERSION-$ARCH"
 
