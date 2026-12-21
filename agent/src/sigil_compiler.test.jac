@@ -106,6 +106,31 @@ test "lower_with_compiler reads the compiler's report, and passes its refusal on
 }
 
 
+test "a file is lowered where it is, and named by the compiler unless a name is given" {
+    saved = _saved();
+    d = tempfile.mkdtemp(prefix="sigil_cc_");
+    try {
+        args_log = os.path.join(d, "args");
+        os.environ["SIGIL_COMPILER"] = _script(os.path.join(d, "sigil"),
+            'echo "$@" > "' + args_log + '"\n'
+            + 'echo "lowered to adk: /out/greet_user/agent.py"');
+        ir = os.path.join(d, "draft.agir");
+        with open(ir, "w") as f { f.write("name: greet_user\n"); }
+        r = lower_file_with_compiler(ir, "", "adk", "/out");
+        assert r["ok"] and (r["path"] == "/out/greet_user/agent.py"), r;
+        with open(args_log) as f { argv = f.read().split(); }
+        assert argv == ["lower", ir, "--target", "adk", "-o", "/out"], argv;
+        # a name that is a path stays inside the temporary directory
+        r = lower_with_compiler("name: x\n", "../../escaped/x", "adk", "/out");
+        assert r["ok"], r;
+        with open(args_log) as f { argv = f.read().split(); }
+        assert os.path.basename(argv[1]) == "_.._escaped_x.agir", argv;
+        assert argv[-2:] == ["--name", "../../escaped/x"], argv;
+        assert not os.path.exists(os.path.join(os.path.dirname(os.path.dirname(argv[1])), "escaped"));
+    } finally { _restore(saved); }
+}
+
+
 test "the agent's Jac lowering is the compiler's, byte for byte" {
     import from .compiler.mechanical.compiler { transpile_ir }
     import from .compiler.ai.eject { eject_program }

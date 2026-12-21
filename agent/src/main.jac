@@ -1373,14 +1373,15 @@ with entry:__main__ {
                 if adk_target and (adk_target != "jac") and r.get("agir") {
                     # The framework package is the compiler's (`sigil lower`): the
                     # agent lowered the skill to AG-IR, the compiler lowers that.
-                    import from src.sigil_compiler { lower_with_compiler, is_framework_target, FRAMEWORK_TARGETS }
+                    import from src.sigil_compiler { lower_file_with_compiler, is_framework_target, FRAMEWORK_TARGETS }
                     if not is_framework_target(adk_target) {
                         print("  (note: unknown --target '" + adk_target + "'; one of " + ", ".join(FRAMEWORK_TARGETS) + ")");
                     } else {
-                        with open(str(r["agir"])) as adk_f { adk_text = adk_f.read(); }
+                        # beside the ejected program, else where the command was typed
+                        # (this process runs in the project dir, not there)
                         adk_dir = user_path(adk_target_out) if adk_target_out else (
-                            os.path.dirname(eject_path) if eject_path else os.getcwd());
-                        adk_res = lower_with_compiler(adk_text, str(r["signature"]), adk_target, adk_dir);
+                            os.path.dirname(eject_path) if eject_path else (_PWD0 or os.getcwd()));
+                        adk_res = lower_file_with_compiler(str(r["agir"]), str(r["signature"]), adk_target, adk_dir);
                         if adk_res["ok"] {
                             print("lowered to " + str(adk_res["target"]) + ": " + str(adk_res["path"]));
                             for adk_dev in list(adk_res["deviations"] or []) { print("  (deviation) " + str(adk_dev)); }
@@ -1471,20 +1472,20 @@ with entry:__main__ {
                 lw_i += 1;
             }
             lw_ir_path = user_path(lw_ir_path);
-            if lw_out { lw_out = user_path(lw_out); }
-            with open(lw_ir_path) as lw_f { lw_ir_text = lw_f.read(); }
-            if not lw_name { lw_name = os.path.splitext(os.path.basename(lw_ir_path))[0]; }
+            if not os.path.isfile(lw_ir_path) {
+                print("lower: no such file: " + lw_ir_path, file=sys.stderr);
+                sys.exit(2);
+            }
             # Lowering an AG-IR is the compiler's job: `sigil lower`, the same
-            # program, with the same flags. The agent only fills in its defaults.
-            import from src.sigil_compiler { lower_with_compiler, is_framework_target, FRAMEWORK_TARGETS }
+            # program, with the same flags and the same defaults. The output goes
+            # where the command was typed (this process runs in the project dir).
+            import from src.sigil_compiler { lower_file_with_compiler, is_framework_target, FRAMEWORK_TARGETS }
             if (lw_target != "jac") and (not is_framework_target(lw_target)) {
                 print("lower: unknown target '" + lw_target + "' (" + ", ".join(FRAMEWORK_TARGETS) + ", jac)");
                 sys.exit(2);
             }
-            if lw_target == "jac" {
-                lw_dest = lw_out if lw_out else os.path.join(os.getcwd(), lw_name.replace("-", "_") + ".jac");
-            } else { lw_dest = lw_out if lw_out else os.getcwd(); }
-            lw_res = lower_with_compiler(lw_ir_text, lw_name, lw_target, lw_dest);
+            lw_dest = user_path(lw_out) if lw_out else (_PWD0 or os.getcwd());
+            lw_res = lower_file_with_compiler(lw_ir_path, lw_name, lw_target, lw_dest);
             if not lw_res["ok"] {
                 print("lower: " + str(lw_res["error"]), file=sys.stderr);
                 sys.exit(1);

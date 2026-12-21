@@ -16,6 +16,7 @@ Which compiler, first found:
 """
 
 import os;
+import re;
 import shutil;
 import tempfile;
 import subprocess;
@@ -109,19 +110,16 @@ def compiler_version() -> str {
 }
 
 
-# Lower one AG-IR text with the compiler: `sigil lower --target <t>`. `out` is the
-# directory (or, for jac, the .jac file) to write. Returns {ok, target, path,
+# Lower one AG-IR file with the compiler: `sigil lower <path> --target <t>`. `out` is
+# the directory (or, for jac, the .jac file) to write. `name` is passed as --name
+# only when given, so with none the compiler names the program as `sigil lower`
+# would (the AG-IR's own name, else the file's). Returns {ok, target, path,
 # deviations, error}; `error` is the compiler's own message when it refused.
-def lower_with_compiler(ir_text: str, name: str, target: str, out: str) -> dict[str, any] {
+def lower_file_with_compiler(path: str, name: str, target: str, out: str) -> dict[str, any] {
     res: dict[str, any] = {"ok": False, "target": str(target), "path": "", "deviations": [], "error": ""};
-    tmp = tempfile.mkdtemp(prefix="sigil_agent_lower_");
-    try {
-        src = os.path.join(tmp, (name or "agent") + ".agir");
-        with open(src, "w", encoding="utf-8") as f { f.write(ir_text); }
-        args = ["lower", src, "--target", str(target), "-o", out if out else os.getcwd()];
-        if name { args += ["--name", name]; }
-        (rc, so, se) = run_compiler(args);
-    } finally { shutil.rmtree(tmp, ignore_errors=True); }
+    args = ["lower", str(path), "--target", str(target), "-o", out if out else os.getcwd()];
+    if name { args += ["--name", str(name)]; }
+    (rc, so, se) = run_compiler(args);
     for line in so.splitlines() {
         if line.startswith("lowered to ") and (": " in line) {
             head = line[len("lowered to "):];
@@ -134,4 +132,17 @@ def lower_with_compiler(ir_text: str, name: str, target: str, out: str) -> dict[
     res["ok"] = (rc == 0) and bool(res["path"]);
     if not res["ok"] { res["error"] = (se.strip() or so.strip() or ("exit status " + str(rc))); }
     return res;
+}
+
+
+# Lower one AG-IR text: written to a temporary file (named for `name`, with only the
+# characters a file name may safely hold), then lower_file_with_compiler.
+def lower_with_compiler(ir_text: str, name: str, target: str, out: str) -> dict[str, any] {
+    tmp = tempfile.mkdtemp(prefix="sigil_agent_lower_");
+    try {
+        stem = re.sub(r"[^0-9A-Za-z_.-]", "_", str(name or "agent")).strip(".") or "agent";
+        src = os.path.join(tmp, stem + ".agir");
+        with open(src, "w", encoding="utf-8") as f { f.write(ir_text); }
+        return lower_file_with_compiler(src, name, target, out);
+    } finally { shutil.rmtree(tmp, ignore_errors=True); }
 }
