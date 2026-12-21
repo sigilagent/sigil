@@ -6,18 +6,16 @@ name: Compiler
 # on Linux x86_64, run with the network off, traced for network calls, and run as
 # its container image. The agent has its own workflow (ci.yml).
 on:
+  # Every pull request, whatever its base: a PR stacked on another one is checked
+  # too (a workflow is read from the PR's own merge commit).
   pull_request:
-    branches: [main]
     paths:
       - "compiler/**"
       - "examples/**"
       - ".github/workflows/compiler.yml"
       - ".gitattributes"
-  # mono/**: the branches of the stack that brings compiler/ in. A workflow that is
-  # not on main yet cannot be dispatched, so they run it on push. Drop it once the
-  # stack has merged.
   push:
-    branches: [main, "mono/**"]
+    branches: [main]
     paths:
       - "compiler/**"
       - "examples/**"
