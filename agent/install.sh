@@ -293,7 +293,11 @@ if [ "${SIGIL_COMPILER_INSTALLED:-0}" != 1 ] && [ "${SIGIL_NO_COMPILER:-0}" != 1
   cbase="https://github.com/$REPO/releases/latest/download"
   if curl -fsIL -o /dev/null "$cbase/sigil-linux-x86_64.tar.gz" 2>/dev/null; then
     info "Installing the compiler (sigil), its newest release…"
-    if ! curl -fsSL "$cbase/install.sh" | SIGIL_COMPILER_ONLY=1 SIGIL_BIN_DIR="$BIN_DIR" bash; then
+    # `sigil` is a command for you: on PATH with the launcher, except where the npm
+    # package keeps the launcher off PATH (SIGIL_PATH_CHECK=0), where it goes to the
+    # compiler's own default.
+    cbin="$BIN_DIR"; [ "${SIGIL_PATH_CHECK:-1}" = 0 ] && cbin="$HOME/.local/bin"
+    if ! curl -fsSL "$cbase/install.sh" | SIGIL_COMPILER_ONLY=1 SIGIL_BIN_DIR="$cbin" bash; then
       warn "the compiler did not install (above); later: curl -fsSL $cbase/install.sh | SIGIL_COMPILER_ONLY=1 bash"
     fi
   else

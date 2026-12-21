@@ -119,9 +119,16 @@ case "$cmd" in
               else exec "$JAC" run --no-serve "$HERE/src/main.jac" -- serve "${SIGIL_PORT:-8199}"; fi ;;
   login)      login ;;
   # The latest release's installer is the compiler's: it updates the compiler, then
-  # (--agent) hands over to the newest agent release's installer.
+  # (--agent) hands over to the newest agent release's installer. Until the
+  # compiler's first release, the latest release is the agent's last one from
+  # before the split, and its installer would put that agent back: main's then.
+  # A new bash runs it, as the update rewrites this file.
   update)     echo "Updating the Sigil agent and the compiler to their latest releases…"
-              exec bash -c 'curl -fsSL "${SIGIL_INSTALL_URL:-https://github.com/sigilagent/sigil/releases/latest/download/install.sh}" | bash -s -- --agent' ;;
+              up_base="https://github.com/sigilagent/sigil/releases/latest/download"
+              up_url="$up_base/install.sh"
+              curl -fsIL -o /dev/null "$up_base/sigil-linux-x86_64.tar.gz" 2>/dev/null \
+                || up_url="https://raw.githubusercontent.com/sigilagent/sigil/main/agent/install.sh"
+              exec bash -c 'curl -fsSL "$1" | bash -s -- --agent' sigil-agent-update "${SIGIL_INSTALL_URL:-$up_url}" ;;
   help)       usage ;;
   # Bare `sigil-agent` on a terminal is the chat: the agent's front door. Anywhere
   # that can't hold a conversation (a pipe, a script, CI) it stays this help,

@@ -259,6 +259,10 @@ $cwd = (Get-Location).ProviderPath
 # container that is about to be replaced; in WSL it would skip the Windows side.
 if ($args.Count -gt 0 -and $args[0] -eq 'update') {
   $u = 'https://github.com/sigilagent/sigil/releases/latest/download/install.ps1'
+  # Until the compiler's first release, the latest release is the agent's last one
+  # from before the split, and its installer would put that agent back: main's then.
+  & curl.exe -fsIL -o NUL 'https://github.com/sigilagent/sigil/releases/latest/download/sigil-windows-x86_64.zip' 2>$null
+  if ($LASTEXITCODE -ne 0) { $u = 'https://raw.githubusercontent.com/sigilagent/sigil/main/agent/install.ps1' }
   if ($env:SIGIL_INSTALL_PS1_URL) { $u = $env:SIGIL_INSTALL_PS1_URL }
   # The compiler's installer: it updates sigil.exe, then hands over to the newest agent release's.
   $env:SIGIL_AGENT = '1'
