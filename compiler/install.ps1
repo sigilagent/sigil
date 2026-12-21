@@ -27,6 +27,8 @@
 #   SIGIL_COMPILER_NO_PATH     set to leave PATH alone
 #   SIGIL_AGENT=1              install the agent too
 #   SIGIL_COMPILER_ONLY=1      the compiler alone, even where an agent is installed
+#   SIGIL_REF                  with the agent: the ref its installer installs (agent-v0.8.0);
+#                      default the newest agent release
 
 # One script block: run through iex, the script's variables and its Stop preference
 # would otherwise stay behind in your session.
@@ -38,6 +40,7 @@ $ProgressPreference = "SilentlyContinue"
 # the installer attached to a release installs that release's build.
 $DefaultTag = "latest"
 $Tag = if ($env:SIGIL_COMPILER_VERSION) { $env:SIGIL_COMPILER_VERSION } else { $DefaultTag }
+if ($Tag -match '^\d') { $Tag = "v$Tag" }   # 0.8.0 is the tag v0.8.0
 $Repo = if ($env:SIGIL_COMPILER_REPO) { $env:SIGIL_COMPILER_REPO } else { "sigilagent/sigil" }
 $AppHome = if ($env:SIGIL_COMPILER_HOME) { $env:SIGIL_COMPILER_HOME } else { Join-Path $env:LOCALAPPDATA "Programs\sigil" }
 $Asset = "sigil-windows-x86_64.zip"
@@ -118,12 +121,21 @@ try {
   $wantAgent = ($env:SIGIL_AGENT -eq '1') -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Sigil\config.json'))
   if ($env:SIGIL_COMPILER_ONLY -eq '1') { $wantAgent = $false }
   if ($wantAgent) {
-    $atag = $null
-    try {
-      $atag = (Invoke-RestMethod "https://api.github.com/repos/$Repo/releases?per_page=50" |
-        Where-Object { $_.tag_name -like 'agent-v*' } | Select-Object -First 1).tag_name
-    } catch { }
-    $url = if ($atag) { "https://github.com/$Repo/releases/download/$atag/install.ps1" } else { "https://raw.githubusercontent.com/$Repo/main/agent/install.ps1" }
+    if ($env:SIGIL_REF) {
+      $atag = $env:SIGIL_REF
+      $url = "https://raw.githubusercontent.com/$Repo/$atag/agent/install.ps1"
+    } else {
+      try { $rels = Invoke-RestMethod "https://api.github.com/repos/$Repo/releases?per_page=100" }
+      catch { Fail "could not ask GitHub for the newest agent release ($($_.Exception.Message)). Try again later, or name one: `$env:SIGIL_REF = 'agent-vX.Y.Z'" }
+      # Piped from a variable, so Windows PowerShell 5.1 passes the releases one by
+      # one (piped straight from Invoke-RestMethod, the whole list is one object).
+      # The newest by version, never a draft or a prerelease: the API lists by date.
+      $atag = ($rels |
+        Where-Object { ($_.tag_name -match '^agent-v\d+\.\d+\.\d+') -and (-not $_.draft) -and (-not $_.prerelease) } |
+        Sort-Object { [version](($_.tag_name -replace '^agent-v', '') -replace '[-+].*$', '') } -Descending |
+        Select-Object -First 1).tag_name
+      $url = if ($atag) { "https://github.com/$Repo/releases/download/$atag/install.ps1" } else { "https://raw.githubusercontent.com/$Repo/main/agent/install.ps1" }
+    }
     Write-Host ""
     Write-Host "the Sigil agent: handing over to its installer ($(if ($atag) { $atag } else { 'main' }))"
     $env:SIGIL_COMPILER_INSTALLED = '1'

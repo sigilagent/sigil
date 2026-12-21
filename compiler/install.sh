@@ -27,6 +27,8 @@
 #   SIGIL_COMPILER_REPO      owner/repo to download from (default sigilagent/sigil)
 #   SIGIL_AGENT=1            install the agent too, as --agent does
 #   SIGIL_COMPILER_ONLY=1    the compiler alone, even where an agent is installed
+#   SIGIL_REF                with the agent: the ref its installer installs (agent-v0.8.0);
+#                            default the newest agent release
 #
 # Builds exist for linux-x86_64, linux-aarch64 and macos-aarch64 (glibc on Linux),
 # and for windows-x86_64 (install.ps1, or npm). Elsewhere, use the
@@ -37,6 +39,7 @@ set -euo pipefail
 # the installer attached to a release installs that release's build.
 DEFAULT_TAG="latest"
 TAG="${SIGIL_COMPILER_VERSION:-$DEFAULT_TAG}"
+case "$TAG" in [0-9]*) TAG="v$TAG" ;; esac   # 0.8.0 is the tag v0.8.0
 REPO="${SIGIL_COMPILER_REPO:-sigilagent/sigil}"
 BIN_DIR="${SIGIL_BIN_DIR:-$HOME/.local/bin}"
 APP_HOME="${SIGIL_COMPILER_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/sigil}"
@@ -69,7 +72,7 @@ esac
 if [ "$os" = macos ] && [ "$arch" = x86_64 ]; then
   die "no sigil build for Intel Macs. Use the container image: docker run --rm -v \"\$PWD:/work\" ghcr.io/sigilagent/sigil check agent.agir"
 fi
-if [ "$os" = linux ] && (ldd --version 2>&1 || true) | grep -qi musl; then
+if [ "$os" = linux ] && (ldd --version 2>&1 || true) | grep -i musl >/dev/null; then
   die "this is a musl system (Alpine); the sigil build needs glibc. Use the container image: ghcr.io/sigilagent/sigil"
 fi
 asset="sigil-$os-$arch.tar.gz"
@@ -133,13 +136,30 @@ case ":$PATH:" in
 esac
 
 # The agent, on its own release line (agent-v* tags): its installer, from the
-# newest agent release (main's before there is one). It skips the compiler, which
-# is installed above.
+# newest agent release (main's before there is one), or from SIGIL_REF, the ref the
+# agent's installer then installs. It skips the compiler, which is installed above.
 if [ "$WANT_AGENT" = 1 ]; then
-  atag="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=50" 2>/dev/null \
-    | grep -o '"tag_name": *"agent-v[^"]*"' | head -1 | sed 's/.*"\(agent-v[^"]*\)"$/\1/' || true)"
-  if [ -n "$atag" ]; then url="https://github.com/$REPO/releases/download/$atag/install.sh"
-  else url="https://raw.githubusercontent.com/$REPO/main/agent/install.sh"; fi
+  if [ -n "${SIGIL_REF:-}" ]; then
+    atag="$SIGIL_REF"
+    url="https://raw.githubusercontent.com/$REPO/$SIGIL_REF/agent/install.sh"
+  else
+    rels="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100" 2>/dev/null)" || rels=""
+    case "$rels" in
+      "["*) ;;
+      *) die "could not ask GitHub for the newest agent release (a rate limit, or the network). Try again later, or name one: SIGIL_REF=agent-vX.Y.Z" ;;
+    esac
+    # The newest by version, not the newest made (the API lists by date: a backport
+    # comes first), and never a draft or a prerelease. GitHub writes tag_name, then
+    # draft, then prerelease in each release.
+    atag="$(printf '%s\n' "$rels" | grep -oE '"(tag_name|draft|prerelease)": *("[^"]*"|true|false)' \
+      | awk -F': *' '/^"tag_name"/ { t = $2; gsub(/"/, "", t); d = ""; next }
+                     /^"draft"/ { d = $2; next }
+                     /^"prerelease"/ { if ($2 == "false" && d != "true" && t ~ /^agent-v[0-9]+[.][0-9]+[.][0-9]+/) print substr(t, 8); t = "" }' \
+      | sort -V | tail -1)"
+    [ -n "$atag" ] && atag="agent-v$atag"
+    if [ -n "$atag" ]; then url="https://github.com/$REPO/releases/download/$atag/install.sh"
+    else url="https://raw.githubusercontent.com/$REPO/main/agent/install.sh"; fi
+  fi
   say ""
   say "the Sigil agent: handing over to its installer (${atag:-main})"
   curl -fsSL "$url" | SIGIL_COMPILER_INSTALLED=1 bash || die "the agent's installer failed (above)"
