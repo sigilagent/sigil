@@ -52,7 +52,7 @@ def _read(path: str) -> str;
 
 def _default_name(path: str, text: str) -> str;
 
-def _parse(args: list[str], bare: list[str]) -> tuple[list[str], dict[str, list[str]]];
+def _parse(args: list[str], bare: list[str], takes: list[str]) -> tuple[list[str], dict[str, list[str]]];
 
 def _opt(opts: dict[str, list[str]], names: list[str]) -> str;
 
