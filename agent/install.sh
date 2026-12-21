@@ -119,6 +119,14 @@ else
 fi
 [ -f "$stage/src/main.jac" ] || die "Sigil source looks incomplete (no src/main.jac for '$REF')."
 
+# A git repository here is the checkout an earlier installer made (a clone with
+# --depth 1, so it has .git/shallow), and .sigil-files takes its place below. Any
+# other repository is someone's own clone: its files would be replaced and its
+# history deleted, so stop before touching anything.
+if [ -e "$SIGIL_HOME/.git" ] && ! { [ -d "$SIGIL_HOME/.git" ] && [ -f "$SIGIL_HOME/.git/shallow" ]; }; then
+  die "$SIGIL_HOME is a git repository with history, not an install. Installing would replace its files and delete that history. Point SIGIL_HOME at another directory (the default is ~/.sigil/app), or remove $SIGIL_HOME/.git yourself first."
+fi
+
 export LC_ALL=C
 : > "$work/old.txt"
 if [ -f "$SIGIL_HOME/.sigil-files" ]; then
@@ -134,7 +142,8 @@ done
 (cd "$stage" && tar -cf - .) | (cd "$SIGIL_HOME" && tar -xf -) || die "could not write $SIGIL_HOME."
 cp "$work/new.txt" "$SIGIL_HOME/.sigil-files"
 printf '%s %s\n' "$REF" "${commit:-unknown}" > "$SIGIL_HOME/.sigil-source"
-# An earlier installer kept a git checkout here; .sigil-files has replaced it.
+# An earlier installer kept a shallow git checkout here (checked above); its file
+# list is .sigil-files now.
 rm -rf "$SIGIL_HOME/.git"
 unset LC_ALL
 # An install that reports success while running last month's code is the one
