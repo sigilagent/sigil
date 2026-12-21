@@ -1,7 +1,7 @@
 impl _write(text: str, name: str = "greet.agir") -> str {
     d = tempfile.mkdtemp(prefix="sigil_test_");
     p = os.path.join(d, name);
-    with open(p, "w") as f {
+    with open(p, "w", encoding="utf-8") as f {
         f.write(text);
     }
     return p;
@@ -102,7 +102,7 @@ impl test_lower_target_jac_writes_one_runnable_jac -> None {
     prog = os.path.join(out_dir, "greet_user.jac");
     assert os.path.isfile(prog), out;
     assert os.access(prog, os.X_OK);
-    with open(prog) as f {
+    with open(prog, encoding="utf-8") as f {
         src = f.read();
     }
     assert src.startswith("#!/usr/bin/env -S jac run");
@@ -113,6 +113,16 @@ impl test_lower_target_jac_writes_one_runnable_jac -> None {
     named = os.path.join(tempfile.mkdtemp(prefix="sigil_out_"), "agent.jac");
     (rc, out, err) = _run(["lower", _write(LEAN_GOOD), "--target", "jac", "-o", named]);
     assert (rc == 0) and os.path.isfile(named), out + err;
+    wide = LEAN_GOOD.replace("Greet a user by name.", "Greet a user by name — café, 你好, ✓.");
+    assert wide != LEAN_GOOD;
+    wide_out = tempfile.mkdtemp(prefix="sigil_out_");
+    (rc, out, err) = _run(["lower", _write(wide), "--target", "jac", "-o", wide_out]);
+    assert rc == 0, out + err;
+    with open(os.path.join(wide_out, "greet_user.jac"), "rb") as fb {
+        raw = fb.read();
+    }
+    assert "—".encode("utf-8") in raw;
+    raw.decode("utf-8");
 }
 
 impl test_targets_version_and_help -> None {

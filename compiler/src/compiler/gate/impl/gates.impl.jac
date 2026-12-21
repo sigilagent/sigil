@@ -616,7 +616,7 @@ impl compile_gate(ir_text: str, name: str, check: bool = True) -> CompileVerdict
     tmp = tempfile.mkdtemp(prefix="sigil_g4_");
     path = os.path.join(tmp, re.sub(r"[^0-9a-zA-Z_]", "_", str(name)) + ".jac");
     try {
-        with open(path, "w") as f {
+        with open(path, "w", encoding="utf-8") as f {
             f.write(osp);
         }
         (jac_argv, jac_env) = jac_command();
