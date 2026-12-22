@@ -15,11 +15,25 @@ is never marked latest. The agent's installer installs the newest compiler.
 
 ## Cutting a release
 
-1. In a pull request, set `version` in `compiler/jac.toml` (the compiler) or
-   `agent/jac.toml` (the agent) to the new version, and merge it. `main` is
-   protected, and the workflow refuses a tag whose tree says another version.
-2. Actions → Release → Run workflow, on `main`, with the tag: `v0.8.0` for the
-   compiler, `agent-v0.8.0` for the agent. The release makes the tag.
+Actions → Release → Run workflow, on `main`, with:
+
+- **program**: `both` (the default), `compiler` or `agent`;
+- **version**: `X.Y.Z`, or `patch`, `minor` or `major` to raise the version the
+  program's `jac.toml` has (the default is `patch`).
+
+That is all. The run writes the version into `compiler/jac.toml` or
+`agent/jac.toml`, commits it to `main` (`chore(release): compiler 0.8.1 (…)`), and
+releases that commit as `v0.8.1` or `agent-v0.8.1`; the release makes the tag. With
+`both`, the compiler goes first, and the agent is released only once the compiler
+is, since the agent's installer and image take the newest compiler release. With
+`patch` each program goes up from its own version, so the two can differ; give a
+number to release both as the same one. The compiler's versions start at 0.8.0:
+`v0.7.x` and `@sigilagent/sigil` below 0.8.0 are the agent's, from before the split.
+
+The commit needs the secret `RELEASE_TOKEN` (below), because `main`'s ruleset
+admits a pull request only. Without it, set `version` in a pull request, merge it,
+and run the release with that version: a `jac.toml` that already says it needs no
+commit.
 
 The workflow runs by hand only, from `main`. The Windows signing identity trusts
 this repository's `main` branch (below), so a run on a pushed tag would be refused.
@@ -30,14 +44,33 @@ platform: check, the suite, the build, the installers and the npm launcher, and,
 once it is set up, the Windows signing and a check of every signature. The release
 is made from what that run built.
 
-When both programs change, release the compiler first: the agent's installer
-installs the newest compiler release.
-
-Run the workflow again with a tag that has a release, and that release's assets are
-rebuilt from the commit it was cut from. npm never takes a version twice, so the
-npm jobs then skip.
+Run the workflow again with a version that has a release, and that release's assets
+are rebuilt from the commit it was cut from, with nothing committed. npm never takes
+a version twice, so the npm jobs then skip. A run with `patch` always raises the
+version: to retry a run that failed after its commit, give the number instead.
 
 ## Set up once
+
+### The version bump: `RELEASE_TOKEN`
+
+A workflow's own token cannot pass `main`'s ruleset (it requires a pull request),
+and GitHub does not let that token onto a ruleset's bypass list. The release
+commits the version with a token of someone who is on it:
+
+1. GitHub → your avatar → Settings → Developer settings → Personal access tokens →
+   Fine-grained tokens → Generate new token. Resource owner: `sigilagent`.
+   Repository access: Only select repositories → `sigil`. Permissions → Repository
+   permissions → Contents: Read and write (Metadata: Read-only comes with it).
+   Pick an expiry and note it: a release after it fails at the commit and says so.
+   If the organization holds fine-grained tokens for approval, approve it under
+   sigilagent → Settings → Personal access tokens → Pending requests.
+2. The repository → Settings → Secrets and variables → Actions → New repository
+   secret: name `RELEASE_TOKEN`, the token as its value.
+
+The token's owner must stay on the bypass list of the `main` ruleset (Settings →
+Rules → Rulesets → main → Bypass list), with "Always allow". The commit is then
+theirs, made through the API, and starts the CI on `main` as any push does.
+
 
 ### Windows signing: Azure Artifact Signing
 

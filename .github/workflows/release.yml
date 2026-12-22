@@ -15,19 +15,30 @@ name: Release
 #
 # One workflow for both: npm's trusted publishing names this file.
 #
-# Bump `version` in that program's jac.toml in a pull request first (main is
-# protected) and merge it. Then, on main: Actions → Release → Run workflow →
-# tag = v0.8.0 or agent-v0.8.0. The release makes the tag. It runs by hand only,
-# never on a pushed tag: the Windows signing's Azure identity trusts this
-# repository's main branch, and a tag's run would be refused. Run it again for a
-# release that exists, and its assets are rebuilt from the commit it was cut from.
-# RELEASING.md has the steps, and what is set up once.
+# Actions → Release → Run workflow, on main: the program (compiler, agent or both)
+# and the version, X.Y.Z or patch / minor / major to raise the one its jac.toml
+# has. The run writes that version into the program's jac.toml and commits it to
+# main, then releases that commit; the release makes the tag. With both, the
+# compiler goes first. main's ruleset admits a pull request only, so the commit
+# needs the secret RELEASE_TOKEN, a token of someone on the ruleset's bypass list
+# (RELEASING.md); without it, bump jac.toml in a pull request and run again.
+#
+# It runs by hand only, never on a pushed tag: the Windows signing's Azure identity
+# trusts this repository's main branch, and a tag's run would be refused. Run it
+# again with a version that has a release, and its assets are rebuilt from the
+# commit it was cut from.
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Tag to release: vX.Y.Z for the compiler, agent-vX.Y.Z for the agent"
+      program:
+        description: "What to release"
+        type: choice
+        options: [both, compiler, agent]
+        default: both
+      version:
+        description: "X.Y.Z, or patch / minor / major to raise the version in jac.toml"
         required: true
+        default: patch
 
 # contents: the release and its tag. id-token: npm trusted publishing (the
 # registry trusts this workflow's OIDC token, so no NPM_TOKEN exists to leak), the
@@ -39,9 +50,9 @@ permissions:
   attestations: write
   packages: write
 
-# Never release the same tag twice concurrently.
+# One release at a time: each one may commit a version bump to main.
 concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  group: release
   cancel-in-progress: false
 
 jobs:
@@ -49,102 +60,143 @@ jobs:
     name: resolve the release
     runs-on: ubuntu-latest
     outputs:
-      tag: ${{ steps.v.outputs.tag }}
-      line: ${{ steps.v.outputs.line }}
-      version: ${{ steps.v.outputs.version }}
-      target: ${{ steps.sync.outputs.target }}
-      newest: ${{ steps.sync.outputs.newest }}
+      compiler_tag: ${{ steps.r.outputs.compiler_tag }}
+      compiler_version: ${{ steps.r.outputs.compiler_version }}
+      compiler_target: ${{ steps.r.outputs.compiler_target }}
+      compiler_newest: ${{ steps.r.outputs.compiler_newest }}
+      agent_tag: ${{ steps.r.outputs.agent_tag }}
+      agent_version: ${{ steps.r.outputs.agent_version }}
+      agent_target: ${{ steps.r.outputs.agent_target }}
+      agent_newest: ${{ steps.r.outputs.agent_newest }}
     steps:
-      - name: Which program, which version
-        id: v
-        env:
-          INPUT_TAG: ${{ github.event.inputs.tag }}
-        run: |
-          set -euo pipefail
-          tag="$INPUT_TAG"
-          case "$tag" in
-            agent-v[0-9]*) line=agent;    version="${tag#agent-v}" ;;
-            v[0-9]*)       line=compiler; version="${tag#v}" ;;
-            *) echo "::error::tag '$tag' is neither vX.Y.Z (the compiler) nor agent-vX.Y.Z (the agent)"; exit 1 ;;
-          esac
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] \
-            || { echo "::error::'$version' (from $tag) is not a version: X.Y.Z"; exit 1; }
-          { echo "tag=$tag"; echo "line=$line"; echo "version=$version"; } >> "$GITHUB_OUTPUT"
-          echo "releasing the $line, $version, as $tag"
-
-      # The commit to release, and the version it must say. Both programs report the
-      # version in their jac.toml (`sigil version`, the agent's banner), and the
-      # agent's npm launcher reinstalls whenever its own version and the installed
-      # tree's differ: a release whose tree says another version is refused.
+      # For each program: the version, the tag, the commit to release, and whether
+      # it is the newest of its line. Both programs report the version in their
+      # jac.toml (`sigil version`, the agent's banner), and the agent's npm launcher
+      # reinstalls whenever its own version and the installed tree's differ, so a
+      # release is always of a commit whose jac.toml says its version.
       #
-      # A release that exists already is rebuilt from the commit it was cut from,
-      # and a tag that exists without one is released where it is. Otherwise the
-      # release is cut from the commit this run is on, after a try, when that is
-      # the default branch, at syncing the program's jac.toml there to the tag (a
-      # version-bump commit through the Contents API). On a protected default
-      # branch that push is refused: bump the version in a pull request first.
-      - name: The commit to release
-        id: sync
+      # A version that has a release already is rebuilt from the commit it was cut
+      # from, and a tag that exists without one is released where it is. Otherwise
+      # the release is of main's head, after committing the version to the
+      # program's jac.toml there when it says another (through the Contents API,
+      # with RELEASE_TOKEN when it is set).
+      - name: What to release, and the version bump
+        id: r
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.v.outputs.tag }}
-          LINE: ${{ steps.v.outputs.line }}
-          VERSION: ${{ steps.v.outputs.version }}
+          BUMP_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
+          PROGRAM: ${{ github.event.inputs.program }}
+          WANT: ${{ github.event.inputs.version }}
           BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           R="$GITHUB_REPOSITORY"
-          file="$LINE/jac.toml"
+          case "$PROGRAM" in
+            both) lines="compiler agent" ;;
+            compiler|agent) lines="$PROGRAM" ;;
+            *) echo "::error::program '$PROGRAM' is not compiler, agent or both"; exit 1 ;;
+          esac
+          want="$(printf '%s' "$WANT" | tr -d '[:space:]')"
+          want="${want#agent-}"; want="${want#v}"
+          case "$want" in
+            patch|minor|major) ;;
+            *) [[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] \
+                 || { echo "::error::'$WANT' is neither a version (X.Y.Z) nor patch, minor or major"; exit 1; } ;;
+          esac
           version_at() {
-            gh api "repos/$R/contents/$file?ref=$1" --jq .content | base64 -d \
+            gh api "repos/$R/contents/$1?ref=$2" --jq .content | base64 -d \
               | sed -n 's/^version *= *"\(.*\)".*/\1/p' | head -1
           }
-          target="$GITHUB_SHA"
-          if gh release view "$TAG" -R "$R" >/dev/null 2>&1; then
-            target="$(gh api "repos/$R/commits/$TAG" --jq .sha)"
-            # The v* releases from before the split are the agent's: never put the
-            # compiler's assets into one.
-            if [ "$LINE" = compiler ] && ! gh release view "$TAG" -R "$R" --json assets --jq '.assets[].name' \
-                 | grep -qx 'sigil-linux-x86_64.tar.gz'; then
-              echo "::error::release $TAG exists and is not the compiler's (a v* release from before the split is the agent's). Release the compiler as a newer version."
+          # On main, the commit to release is main's head (each bump moves it);
+          # from another branch, this run's commit, and nothing is committed.
+          if [ "$GITHUB_REF" = "refs/heads/$BRANCH" ]; then
+            on_main=true; head="$(gh api "repos/$R/commits/$BRANCH" --jq .sha)"
+          else
+            on_main=false; head="$GITHUB_SHA"
+          fi
+          for line in $lines; do
+            file="$line/jac.toml"
+            if [ "$line" = agent ]; then pre='agent-v'; else pre='v'; fi
+            cur="$(version_at "$file" "$head")"
+            case "$want" in
+              patch|minor|major)
+                IFS=. read -r ma mi pa <<<"${cur%%[-+]*}"
+                case "$want" in
+                  patch) pa=$((pa + 1)) ;;
+                  minor) mi=$((mi + 1)); pa=0 ;;
+                  major) ma=$((ma + 1)); mi=0; pa=0 ;;
+                esac
+                v="$ma.$mi.$pa" ;;
+              *) v="$want" ;;
+            esac
+            # The v0.7.x releases and @sigilagent/sigil below 0.8.0 are the agent's,
+            # from before the split: the compiler's versions start at 0.8.0.
+            if [ "$line" = compiler ] && [ "$(printf '%s\n%s\n' "$v" 0.8.0 | sort -V | head -1)" != 0.8.0 ]; then
+              echo "::error::the compiler's first version is 0.8.0 (v0.7.x is the agent's, from before the split): run with version 0.8.0"
               exit 1
             fi
-            echo "release $TAG exists: its assets are rebuilt from $target"
-          elif gh api "repos/$R/git/ref/tags/$TAG" >/dev/null 2>&1; then
-            target="$(gh api "repos/$R/commits/$TAG" --jq .sha)"
-            echo "tag $TAG exists (no release yet): releasing it where it is, $target"
-          elif [ "$GITHUB_REF" = "refs/heads/$BRANCH" ]; then
-            cur="$(version_at "$BRANCH")"
-            hi="$(printf '%s\n%s\n' "$cur" "$VERSION" | sort -V | tail -1)"
-            if [ "$cur" != "$VERSION" ] && [ "$hi" = "$VERSION" ]; then
-              sha="$(gh api "repos/$R/contents/$file?ref=$BRANCH" --jq .sha)"
-              gh api "repos/$R/contents/$file?ref=$BRANCH" --jq .content | base64 -d \
-                | awk -v v="$VERSION" '!done && /^version *= */ {print "version = \"" v "\""; done=1; next} {print}' > "$RUNNER_TEMP/jac.toml"
-              if resp="$(gh api -X PUT "repos/$R/contents/$file" \
-                   -f message="chore(release): $file says $VERSION, for $TAG" \
-                   -f branch="$BRANCH" -f sha="$sha" \
-                   -f content="$(base64 -w0 < "$RUNNER_TEMP/jac.toml")")"; then
-                target="$(jq -r .commit.sha <<<"$resp")"
-                echo "pushed the bump $cur -> $VERSION to $BRANCH ($target)"
-              else
-                echo "::warning::could not push the bump to $BRANCH (branch protection?)."
+            tag="$pre$v"
+            if gh release view "$tag" -R "$R" >/dev/null 2>&1; then
+              target="$(gh api "repos/$R/commits/$tag" --jq .sha)"
+              if [ "$line" = compiler ] && ! gh release view "$tag" -R "$R" --json assets --jq '.assets[].name' \
+                   | grep -qx 'sigil-linux-x86_64.tar.gz'; then
+                echo "::error::release $tag exists and is not the compiler's (a v* release from before the split is the agent's). Release the compiler as a newer version."
+                exit 1
               fi
+              echo "release $tag exists: its assets are rebuilt from $target"
+            elif gh api "repos/$R/git/ref/tags/$tag" >/dev/null 2>&1; then
+              target="$(gh api "repos/$R/commits/$tag" --jq .sha)"
+              echo "tag $tag exists (no release yet): releasing it where it is, $target"
+            else
+              if [ "$cur" != "$v" ]; then
+                hi="$(printf '%s\n%s\n' "$cur" "$v" | sort -V | tail -1)"
+                if [ "$hi" != "$v" ]; then
+                  echo "::error::$file says $cur, and $v is older. Release a newer version."
+                  exit 1
+                fi
+                if [ "$on_main" != true ]; then
+                  echo "::error::$file says $cur, not $v, and this run is not on $BRANCH, so nothing is committed. Run it on $BRANCH."
+                  exit 1
+                fi
+                sha="$(gh api "repos/$R/contents/$file?ref=$head" --jq .sha)"
+                gh api "repos/$R/contents/$file?ref=$head" --jq .content | base64 -d \
+                  | awk -v v="$v" '!done && /^version *= */ {print "version = \"" v "\""; done=1; next} {print}' > "$RUNNER_TEMP/jac.toml"
+                if resp="$(GH_TOKEN="$BUMP_TOKEN" gh api -X PUT "repos/$R/contents/$file" \
+                     -f message="chore(release): $line $v ($file)" \
+                     -f branch="$BRANCH" -f sha="$sha" \
+                     -f content="$(base64 -w0 < "$RUNNER_TEMP/jac.toml")" 2>"$RUNNER_TEMP/put.err")"; then
+                  head="$(jq -r .commit.sha <<<"$resp")"
+                  echo "committed $file: $cur -> $v ($head)"
+                else
+                  cat "$RUNNER_TEMP/put.err" >&2
+                  if [ "$HAS_RELEASE_TOKEN" = true ]; then
+                    echo "::error::RELEASE_TOKEN could not commit $file to $BRANCH (above). It must belong to someone on the bypass list of $BRANCH's ruleset, with Contents: read and write on $R, and not be expired. RELEASING.md has the steps."
+                  else
+                    echo "::error::the workflow's own token cannot commit to $BRANCH: its ruleset admits a pull request only, and that token cannot be on the bypass list. Add the repository secret RELEASE_TOKEN (RELEASING.md, 'The version bump'), or set version = \"$v\" in $file in a pull request, merge it, and run again."
+                  fi
+                  exit 1
+                fi
+              fi
+              target="$head"
             fi
-          fi
-          have="$(version_at "$target")"
-          if [ "$have" != "$VERSION" ]; then
-            echo "::error::$file at ${target:0:12} says '$have', not $VERSION. Bump it to $VERSION in a pull request, merge it, then release again."
-            exit 1
-          fi
-          # Is this the newest release of its line? The compiler's newest is the
-          # repository's latest release, and each image's :latest follows its line.
-          if [ "$LINE" = agent ]; then pre='agent-v'; else pre='v'; fi
-          seen="$(gh release list -R "$R" --exclude-drafts --exclude-pre-releases --limit 200 --json tagName --jq '.[].tagName' \
-                  | grep -E "^${pre}[0-9]" | sed "s/^${pre}//" || true)"
-          hi="$(printf '%s\n%s\n' "$seen" "$VERSION" | sed '/^$/d' | sort -V | tail -1)"
-          newest=false; [ "$hi" = "$VERSION" ] && newest=true
-          { echo "target=$target"; echo "newest=$newest"; } >> "$GITHUB_OUTPUT"
-          echo "$TAG: commit $target, newest of its line: $newest"
+            have="$(version_at "$file" "$target")"
+            if [ "$have" != "$v" ]; then
+              echo "::error::$file at ${target:0:12} says '$have', not $v."
+              exit 1
+            fi
+            # Is this the newest release of its line? The compiler's newest is the
+            # repository's latest release, and each image's :latest follows its line.
+            seen="$(gh release list -R "$R" --exclude-drafts --exclude-pre-releases --limit 200 --json tagName --jq '.[].tagName' \
+                    | grep -E "^${pre}[0-9]" | sed "s/^${pre}//" || true)"
+            hi="$(printf '%s\n%s\n' "$seen" "$v" | sed '/^$/d' | sort -V | tail -1)"
+            newest=false; [ "$hi" = "$v" ] && newest=true
+            {
+              echo "${line}_tag=$tag"; echo "${line}_version=$v"
+              echo "${line}_target=$target"; echo "${line}_newest=$newest"
+            } >> "$GITHUB_OUTPUT"
+            echo "the $line: $tag, commit $target, newest of its line: $newest"
+          done
 
   # ---- the compiler ----------------------------------------------------------
 
@@ -153,14 +205,14 @@ jobs:
   compiler-build:
     name: compiler
     needs: resolve
-    if: needs.resolve.outputs.line == 'compiler'
+    if: needs.resolve.outputs.compiler_tag != ''
     permissions:
       contents: read
       id-token: write
     uses: ./.github/workflows/compiler.yml
     with:
       sign: true
-      ref: ${{ needs.resolve.outputs.target }}
+      ref: ${{ needs.resolve.outputs.compiler_target }}
     secrets: inherit
 
   compiler-release:
@@ -174,7 +226,7 @@ jobs:
       - name: Checkout the released commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ needs.resolve.outputs.target }}
+          ref: ${{ needs.resolve.outputs.compiler_target }}
 
       - name: The builds the compiler workflow made
         uses: actions/download-artifact@v4
@@ -189,7 +241,7 @@ jobs:
       # instead of shipping unpinned.
       - name: Assets, pinned and checked
         env:
-          TAG: ${{ needs.resolve.outputs.tag }}
+          TAG: ${{ needs.resolve.outputs.compiler_tag }}
         run: |
           set -euo pipefail
           cd release
@@ -230,10 +282,10 @@ jobs:
       - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.resolve.outputs.tag }}
-          VERSION: ${{ needs.resolve.outputs.version }}
-          TARGET: ${{ needs.resolve.outputs.target }}
-          NEWEST: ${{ needs.resolve.outputs.newest }}
+          TAG: ${{ needs.resolve.outputs.compiler_tag }}
+          VERSION: ${{ needs.resolve.outputs.compiler_version }}
+          TARGET: ${{ needs.resolve.outputs.compiler_target }}
+          NEWEST: ${{ needs.resolve.outputs.compiler_newest }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
           SIGNED: ${{ vars.AZURE_SIGNING_ACCOUNT != '' }}
         run: |
@@ -317,13 +369,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.resolve.outputs.target }}
+          ref: ${{ needs.resolve.outputs.compiler_target }}
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
       - name: Publish
         env:
-          VERSION: ${{ needs.resolve.outputs.version }}
+          VERSION: ${{ needs.resolve.outputs.compiler_version }}
         run: |
           set -euo pipefail
           name="$(node -p 'require("./package.json").name')"
@@ -351,7 +403,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.resolve.outputs.target }}
+          ref: ${{ needs.resolve.outputs.compiler_target }}
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -360,8 +412,8 @@ jobs:
       - name: Build and push
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.resolve.outputs.tag }}
-          VERSION: ${{ needs.resolve.outputs.version }}
+          TAG: ${{ needs.resolve.outputs.compiler_tag }}
+          VERSION: ${{ needs.resolve.outputs.compiler_version }}
           ARCH: ${{ matrix.arch }}
           PLATFORM: ${{ matrix.platform }}
         run: |
@@ -391,8 +443,8 @@ jobs:
       - name: Join the architectures
         id: join
         env:
-          VERSION: ${{ needs.resolve.outputs.version }}
-          NEWEST: ${{ needs.resolve.outputs.newest }}
+          VERSION: ${{ needs.resolve.outputs.compiler_version }}
+          NEWEST: ${{ needs.resolve.outputs.compiler_newest }}
         run: |
           set -euo pipefail
           repo="ghcr.io/${GITHUB_REPOSITORY,,}"
@@ -411,10 +463,15 @@ jobs:
 
   # ---- the agent -------------------------------------------------------------
 
+  # With both, after the compiler and only once it is released: the agent's installer
+  # and its image take the newest compiler release.
   agent-release:
     name: agent release
-    needs: resolve
-    if: needs.resolve.outputs.line == 'agent'
+    needs: [resolve, compiler-build, compiler-release]
+    if: >-
+      ${{ !cancelled() && needs.resolve.outputs.agent_tag != ''
+      && contains(fromJSON('["success", "skipped"]'), needs.compiler-build.result)
+      && contains(fromJSON('["success", "skipped"]'), needs.compiler-release.result) }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -423,7 +480,7 @@ jobs:
       - name: Checkout the released commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ needs.resolve.outputs.target }}
+          ref: ${{ needs.resolve.outputs.agent_target }}
 
       # Self-pinning: the installers attached to the release install exactly this
       # tag's tree, not whatever main is when someone runs them; the repo copies
@@ -431,7 +488,7 @@ jobs:
       # and after, so an installer that drifted fails the release.
       - name: Installers, pinned and checked
         env:
-          TAG: ${{ needs.resolve.outputs.tag }}
+          TAG: ${{ needs.resolve.outputs.agent_tag }}
         run: |
           set -euo pipefail
           grep -q '^DEFAULT_REF="main"$' install.sh \
@@ -456,9 +513,9 @@ jobs:
       - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.resolve.outputs.tag }}
-          VERSION: ${{ needs.resolve.outputs.version }}
-          TARGET: ${{ needs.resolve.outputs.target }}
+          TAG: ${{ needs.resolve.outputs.agent_tag }}
+          VERSION: ${{ needs.resolve.outputs.agent_version }}
+          TARGET: ${{ needs.resolve.outputs.agent_target }}
         run: |
           set -euo pipefail
           notes="$RUNNER_TEMP/notes.md"
@@ -520,6 +577,7 @@ jobs:
   agent-npm:
     name: agent on npm
     needs: [resolve, agent-release]
+    if: ${{ !cancelled() && needs.agent-release.result == 'success' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -527,15 +585,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.resolve.outputs.target }}
+          ref: ${{ needs.resolve.outputs.agent_target }}
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.resolve.outputs.tag }}
-          VERSION: ${{ needs.resolve.outputs.version }}
+          TAG: ${{ needs.resolve.outputs.agent_tag }}
+          VERSION: ${{ needs.resolve.outputs.agent_version }}
         run: |
           set -euo pipefail
           name="$(node -p 'require("./package.json").name')"
@@ -557,6 +615,7 @@ jobs:
   agent-image:
     name: agent image (${{ matrix.arch }})
     needs: [resolve, agent-release]
+    if: ${{ !cancelled() && needs.agent-release.result == 'success' }}
     strategy:
       matrix:
         include:
@@ -573,7 +632,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.resolve.outputs.target }}
+          ref: ${{ needs.resolve.outputs.agent_target }}
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -582,7 +641,7 @@ jobs:
       - name: Build and push
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.resolve.outputs.version }}
+          VERSION: ${{ needs.resolve.outputs.agent_version }}
           ARCH: ${{ matrix.arch }}
           PLATFORM: ${{ matrix.platform }}
         run: |
@@ -608,6 +667,7 @@ jobs:
   agent-image-manifest:
     name: agent image manifest
     needs: [resolve, agent-image]
+    if: ${{ !cancelled() && needs.agent-image.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: docker/login-action@v3
@@ -618,8 +678,8 @@ jobs:
       - name: Join the architectures
         id: join
         env:
-          VERSION: ${{ needs.resolve.outputs.version }}
-          NEWEST: ${{ needs.resolve.outputs.newest }}
+          VERSION: ${{ needs.resolve.outputs.agent_version }}
+          NEWEST: ${{ needs.resolve.outputs.agent_newest }}
         run: |
           set -euo pipefail
           repo="ghcr.io/${GITHUB_REPOSITORY,,}-agent"
