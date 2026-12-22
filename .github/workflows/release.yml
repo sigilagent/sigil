@@ -10,18 +10,23 @@ name: Release
 #                 compiler's installer; `--agent` installs the agent as well.
 #   agent-vX.Y.Z  the agent, `sigil-agent` (agent/): its installers,
 #                 @sigilagent/sigil-agent on npm and the image ghcr.io/<repo>-agent,
-#                 which carries the compiler. Never the latest release. Its
-#                 installer installs the newest compiler.
+#                 which carries the compiler. Never the latest release. It pins
+#                 the compiler it runs: its installers and its image install that one.
 #
 # One workflow for both: npm's trusted publishing names this file.
 #
-# Actions → Release → Run workflow, on main: the program (compiler, agent or both)
-# and the version, X.Y.Z or patch / minor / major to raise the one its jac.toml
-# has. The run writes that version into the program's jac.toml and commits it to
-# main, then releases that commit; the release makes the tag. With both, the
-# compiler goes first. main's ruleset admits a pull request only, so the commit
-# needs the secret RELEASE_TOKEN, a token of someone on the ruleset's bypass list
-# (RELEASING.md); without it, bump jac.toml in a pull request and run again.
+# The two count on one number. Actions → Release → Run workflow, on main, with the
+# version: X.Y.Z, or patch / minor / major to raise the higher of the two jac.toml
+# versions. Every run releases the agent, since a new compiler changes what the
+# agent does; it releases the compiler too only when compiler/ (or the compiler
+# workflow) changed since the compiler's newest release. So the agent counts up one
+# release at a time and the compiler skips numbers: agent-v0.8.2 runs v0.8.0, the
+# newest compiler at or below its own number. The run writes the version into the
+# jac.toml of each program it releases, commits that to main, then releases that
+# commit; the release makes the tag. main's ruleset admits a pull request only, so
+# the commit needs the secret RELEASE_TOKEN, a token of someone on the ruleset's
+# bypass list (RELEASING.md); without it, bump jac.toml in a pull request and run
+# again.
 #
 # It runs by hand only, never on a pushed tag: the Windows signing's Azure identity
 # trusts this repository's main branch, and a tag's run would be refused. Run it
@@ -30,13 +35,8 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
-      program:
-        description: "What to release"
-        type: choice
-        options: [both, compiler, agent]
-        default: both
       version:
-        description: "X.Y.Z, or patch / minor / major to raise the version in jac.toml"
+        description: "X.Y.Z, or patch / minor / major to raise the current version"
         required: true
         default: patch
 
@@ -68,35 +68,32 @@ jobs:
       agent_version: ${{ steps.r.outputs.agent_version }}
       agent_target: ${{ steps.r.outputs.agent_target }}
       agent_newest: ${{ steps.r.outputs.agent_newest }}
+      agent_compiler: ${{ steps.r.outputs.agent_compiler }}
     steps:
-      # For each program: the version, the tag, the commit to release, and whether
-      # it is the newest of its line. Both programs report the version in their
-      # jac.toml (`sigil version`, the agent's banner), and the agent's npm launcher
-      # reinstalls whenever its own version and the installed tree's differ, so a
-      # release is always of a commit whose jac.toml says its version.
+      # The version, and for each program the tag, the commit to release, and
+      # whether it is the newest of its line; for the agent, the compiler it pins.
+      # Both programs report the version in their jac.toml (`sigil version`, the
+      # agent's banner), and the agent's npm launcher reinstalls whenever its own
+      # version and the installed tree's differ, so a release is always of a commit
+      # whose jac.toml says its version.
       #
       # A version that has a release already is rebuilt from the commit it was cut
-      # from, and a tag that exists without one is released where it is. Otherwise
-      # the release is of main's head, after committing the version to the
-      # program's jac.toml there when it says another (through the Contents API,
-      # with RELEASE_TOKEN when it is set).
+      # from, and a tag that exists without one is released where it is; neither
+      # makes a new compiler release. Otherwise the release is of main's head, after
+      # one commit there that writes the version into the jac.toml of each program
+      # that is released and says another (through the Git data API, with
+      # RELEASE_TOKEN when it is set).
       - name: What to release, and the version bump
         id: r
         env:
           GH_TOKEN: ${{ github.token }}
           BUMP_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
           HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
-          PROGRAM: ${{ github.event.inputs.program }}
           WANT: ${{ github.event.inputs.version }}
           BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           R="$GITHUB_REPOSITORY"
-          case "$PROGRAM" in
-            both) lines="compiler agent" ;;
-            compiler|agent) lines="$PROGRAM" ;;
-            *) echo "::error::program '$PROGRAM' is not compiler, agent or both"; exit 1 ;;
-          esac
           want="$(printf '%s' "$WANT" | tr -d '[:space:]')"
           want="${want#agent-}"; want="${want#v}"
           case "$want" in
@@ -104,99 +101,183 @@ jobs:
             *) [[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] \
                  || { echo "::error::'$WANT' is neither a version (X.Y.Z) nor patch, minor or major"; exit 1; } ;;
           esac
+          ge() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" = "$2" ]; }
+          gt() { [ "$1" != "$2" ] && ge "$1" "$2"; }
           version_at() {
             gh api "repos/$R/contents/$1?ref=$2" --jq .content | base64 -d \
               | sed -n 's/^version *= *"\(.*\)".*/\1/p' | head -1
           }
-          # On main, the commit to release is main's head (each bump moves it);
-          # from another branch, this run's commit, and nothing is committed.
+          has_release() { gh release view "$1" -R "$R" >/dev/null 2>&1; }
+          has_tag() { gh api "repos/$R/git/ref/tags/$1" >/dev/null 2>&1; }
+          commit_of() { gh api "repos/$R/commits/$1" --jq .sha; }
+          releases="$(gh release list -R "$R" --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')"
+          newest_of() {
+            local seen hi
+            seen="$(printf '%s\n' "$releases" | grep -E "^$1[0-9]" | sed "s/^$1//" || true)"
+            hi="$(printf '%s\n%s\n' "$seen" "$2" | sed '/^$/d' | sort -V | tail -1)"
+            if [ "$hi" = "$2" ]; then echo true; else echo false; fi
+          }
+          # The compiler's releases, oldest first: the v* releases from 0.8.0 on. The
+          # v0.7.x releases (and @sigilagent/sigil below 0.8.0) are the agent's, from
+          # before the split, so the versions start at 0.8.0.
+          compilers="$(printf '%s\n' "$releases" | sed -n 's/^v\([0-9][0-9.]*\)$/\1/p' | sort -V \
+                       | while read -r c; do if ge "$c" 0.8.0; then echo "$c"; fi; done)"
+          last="$(printf '%s\n' "$compilers" | sed '/^$/d' | tail -1)"
+
+          # On main, the commit to release is main's head (the bump moves it); from
+          # another branch, this run's commit, and nothing is committed.
           if [ "$GITHUB_REF" = "refs/heads/$BRANCH" ]; then
-            on_main=true; head="$(gh api "repos/$R/commits/$BRANCH" --jq .sha)"
+            on_main=true; head="$(commit_of "$BRANCH")"
           else
             on_main=false; head="$GITHUB_SHA"
           fi
-          for line in $lines; do
-            file="$line/jac.toml"
-            if [ "$line" = agent ]; then pre='agent-v'; else pre='v'; fi
-            cur="$(version_at "$file" "$head")"
-            case "$want" in
-              patch|minor|major)
-                IFS=. read -r ma mi pa <<<"${cur%%[-+]*}"
-                case "$want" in
-                  patch) pa=$((pa + 1)) ;;
-                  minor) mi=$((mi + 1)); pa=0 ;;
-                  major) ma=$((ma + 1)); mi=0; pa=0 ;;
-                esac
-                v="$ma.$mi.$pa" ;;
-              *) v="$want" ;;
-            esac
-            # The v0.7.x releases and @sigilagent/sigil below 0.8.0 are the agent's,
-            # from before the split: the compiler's versions start at 0.8.0.
-            if [ "$line" = compiler ] && [ "$(printf '%s\n%s\n' "$v" 0.8.0 | sort -V | head -1)" != 0.8.0 ]; then
-              echo "::error::the compiler's first version is 0.8.0 (v0.7.x is the agent's, from before the split): run with version 0.8.0"
+          ac="$(version_at agent/jac.toml "$head")"
+          cc="$(version_at compiler/jac.toml "$head")"
+          case "$want" in
+            patch|minor|major)
+              base="$(printf '%s\n%s\n' "$ac" "$cc" | sort -V | tail -1)"
+              IFS=. read -r ma mi pa <<<"${base%%[-+]*}"
+              case "$want" in
+                patch) pa=$((pa + 1)) ;;
+                minor) mi=$((mi + 1)); pa=0 ;;
+                major) ma=$((ma + 1)); mi=0; pa=0 ;;
+              esac
+              v="$ma.$mi.$pa" ;;
+            *) v="$want" ;;
+          esac
+          if ! ge "$v" 0.8.0; then
+            echo "::error::the versions start at 0.8.0 (v0.7.x is the agent's, from before the split), and $v is below it: run with version 0.8.0, or minor"
+            exit 1
+          fi
+          atag="agent-v$v"; ctag="v$v"
+          bump=()
+
+          # The agent: in every release.
+          atarget=""
+          if has_release "$atag"; then
+            atarget="$(commit_of "$atag")"
+            echo "release $atag exists: its assets are rebuilt from $atarget"
+          elif has_tag "$atag"; then
+            atarget="$(commit_of "$atag")"
+            echo "tag $atag exists (no release yet): releasing it where it is, $atarget"
+          elif [ "$ac" != "$v" ]; then
+            gt "$v" "$ac" || { echo "::error::agent/jac.toml says $ac, and $v is older. Release a newer version."; exit 1; }
+            bump+=(agent/jac.toml)
+          fi
+
+          # The compiler: when it changed since its newest release. The comparison
+          # lists 300 files at most, so one that lists 300 may be cut short and
+          # counts as a change; so does one that fails.
+          ctarget=""; compiler=false
+          if has_release "$ctag"; then
+            ctarget="$(commit_of "$ctag")"; compiler=true
+            if ! gh release view "$ctag" -R "$R" --json assets --jq '.assets[].name' | grep -qx 'sigil-linux-x86_64.tar.gz'; then
+              echo "::error::release $ctag exists and is not the compiler's. Release a newer version."
               exit 1
             fi
-            tag="$pre$v"
-            if gh release view "$tag" -R "$R" >/dev/null 2>&1; then
-              target="$(gh api "repos/$R/commits/$tag" --jq .sha)"
-              if [ "$line" = compiler ] && ! gh release view "$tag" -R "$R" --json assets --jq '.assets[].name' \
-                   | grep -qx 'sigil-linux-x86_64.tar.gz'; then
-                echo "::error::release $tag exists and is not the compiler's (a v* release from before the split is the agent's). Release the compiler as a newer version."
-                exit 1
+            echo "release $ctag exists: its assets are rebuilt from $ctarget"
+          elif has_tag "$ctag"; then
+            ctarget="$(commit_of "$ctag")"; compiler=true
+            echo "tag $ctag exists (no release yet): releasing it where it is, $ctarget"
+          elif [ -n "$atarget" ]; then
+            echo "the compiler: not released ($atag exists, and $ctag does not)"
+          elif [ -z "$last" ]; then
+            compiler=true; echo "the compiler: released (it has no release yet)"
+          else
+            if files="$(gh api "repos/$R/compare/$(commit_of "v$last")...$head" --jq '.files[]?.filename')"; then
+              hit="$(printf '%s\n' "$files" | grep -E '^(compiler/|\.github/workflows/compiler\.yml$)' | head -5 | tr '\n' ' ' || true)"
+              n="$(printf '%s\n' "$files" | sed '/^$/d' | wc -l)"
+              if [ -n "$hit" ]; then
+                compiler=true; echo "the compiler: released (changed since v$last: $hit)"
+              elif [ "$n" -ge 300 ]; then
+                compiler=true; echo "the compiler: released (the comparison with v$last lists $n files, and may be cut short)"
+              else
+                echo "the compiler: not released (unchanged since v$last)"
               fi
-              echo "release $tag exists: its assets are rebuilt from $target"
-            elif gh api "repos/$R/git/ref/tags/$tag" >/dev/null 2>&1; then
-              target="$(gh api "repos/$R/commits/$tag" --jq .sha)"
-              echo "tag $tag exists (no release yet): releasing it where it is, $target"
             else
-              if [ "$cur" != "$v" ]; then
-                hi="$(printf '%s\n%s\n' "$cur" "$v" | sort -V | tail -1)"
-                if [ "$hi" != "$v" ]; then
-                  echo "::error::$file says $cur, and $v is older. Release a newer version."
-                  exit 1
-                fi
-                if [ "$on_main" != true ]; then
-                  echo "::error::$file says $cur, not $v, and this run is not on $BRANCH, so nothing is committed. Run it on $BRANCH."
-                  exit 1
-                fi
-                sha="$(gh api "repos/$R/contents/$file?ref=$head" --jq .sha)"
-                gh api "repos/$R/contents/$file?ref=$head" --jq .content | base64 -d \
-                  | awk -v v="$v" '!done && /^version *= */ {print "version = \"" v "\""; done=1; next} {print}' > "$RUNNER_TEMP/jac.toml"
-                if resp="$(GH_TOKEN="$BUMP_TOKEN" gh api -X PUT "repos/$R/contents/$file" \
-                     -f message="chore(release): $line $v ($file)" \
-                     -f branch="$BRANCH" -f sha="$sha" \
-                     -f content="$(base64 -w0 < "$RUNNER_TEMP/jac.toml")" 2>"$RUNNER_TEMP/put.err")"; then
-                  head="$(jq -r .commit.sha <<<"$resp")"
-                  echo "committed $file: $cur -> $v ($head)"
-                else
-                  cat "$RUNNER_TEMP/put.err" >&2
-                  if [ "$HAS_RELEASE_TOKEN" = true ]; then
-                    echo "::error::RELEASE_TOKEN could not commit $file to $BRANCH (above). It must belong to someone on the bypass list of $BRANCH's ruleset, with Contents: read and write on $R, and not be expired. RELEASING.md has the steps."
-                  else
-                    echo "::error::the workflow's own token cannot commit to $BRANCH: its ruleset admits a pull request only, and that token cannot be on the bypass list. Add the repository secret RELEASE_TOKEN (RELEASING.md, 'The version bump'), or set version = \"$v\" in $file in a pull request, merge it, and run again."
-                  fi
-                  exit 1
-                fi
-              fi
-              target="$head"
+              compiler=true; echo "::warning::could not compare main with v$last: the compiler is released"
             fi
-            have="$(version_at "$file" "$target")"
-            if [ "$have" != "$v" ]; then
-              echo "::error::$file at ${target:0:12} says '$have', not $v."
+          fi
+          if [ "$compiler" = true ] && [ -z "$ctarget" ]; then
+            if [ -n "$last" ] && ! gt "$v" "$last"; then
+              echo "::error::the compiler's newest release is v$last, and $v is not newer. Release a newer version."
               exit 1
             fi
-            # Is this the newest release of its line? The compiler's newest is the
-            # repository's latest release, and each image's :latest follows its line.
-            seen="$(gh release list -R "$R" --exclude-drafts --exclude-pre-releases --limit 200 --json tagName --jq '.[].tagName' \
-                    | grep -E "^${pre}[0-9]" | sed "s/^${pre}//" || true)"
-            hi="$(printf '%s\n%s\n' "$seen" "$v" | sed '/^$/d' | sort -V | tail -1)"
-            newest=false; [ "$hi" = "$v" ] && newest=true
+            if [ "$cc" != "$v" ]; then
+              gt "$v" "$cc" || { echo "::error::compiler/jac.toml says $cc, and $v is older. Release a newer version."; exit 1; }
+              bump=(compiler/jac.toml "${bump[@]}")
+            fi
+          fi
+
+          # One commit for the bump.
+          if [ "${#bump[@]}" -gt 0 ]; then
+            names="$(printf '%s\n' "${bump[@]}" | paste -sd, - | sed 's/,/ and /')"
+            if [ "$on_main" != true ]; then
+              echo "::error::$names must say $v, and this run is not on $BRANCH, so nothing is committed. Run it on $BRANCH."
+              exit 1
+            fi
+            entries='[]'
+            for f in "${bump[@]}"; do
+              gh api "repos/$R/contents/$f?ref=$head" --jq .content | base64 -d \
+                | awk -v v="$v" '!done && /^version *= */ {print "version = \"" v "\""; done=1; next} {print}' > "$RUNNER_TEMP/new.toml"
+              entries="$(jq --arg p "$f" --rawfile c "$RUNNER_TEMP/new.toml" '. + [{path: $p, mode: "100644", type: "blob", content: $c}]' <<<"$entries")"
+            done
+            what="$(printf '%s\n' "${bump[@]}" | sed 's|/jac.toml$||' | paste -sd, - | sed 's/,/ and /')"
+            err="$RUNNER_TEMP/bump.err"
+            refused() {
+              cat "$err" >&2
+              if grep -qi 'fast.forward' "$err"; then
+                echo "::error::$BRANCH moved while this ran, so the bump was not committed. Run it again."
+              elif [ "$HAS_RELEASE_TOKEN" = true ]; then
+                echo "::error::RELEASE_TOKEN could not commit $names to $BRANCH (above). It must belong to someone on the bypass list of $BRANCH's ruleset, with Contents: read and write on $R, and not be expired. RELEASING.md has the steps."
+              else
+                echo "::error::the workflow's own token cannot commit to $BRANCH: its ruleset admits a pull request only, and that token cannot be on the bypass list. Add the repository secret RELEASE_TOKEN (RELEASING.md, 'The version bump'), or set version = \"$v\" in $names in a pull request, merge it, and run again."
+              fi
+              exit 1
+            }
+            tree="$(jq -n --arg b "$(gh api "repos/$R/git/commits/$head" --jq .tree.sha)" --argjson t "$entries" '{base_tree: $b, tree: $t}' \
+                    | GH_TOKEN="$BUMP_TOKEN" gh api -X POST "repos/$R/git/trees" --input - --jq .sha 2>"$err")" || refused
+            new="$(jq -n --arg m "chore(release): $what $v" --arg t "$tree" --arg p "$head" '{message: $m, tree: $t, parents: [$p]}' \
+                   | GH_TOKEN="$BUMP_TOKEN" gh api -X POST "repos/$R/git/commits" --input - --jq .sha 2>"$err")" || refused
+            GH_TOKEN="$BUMP_TOKEN" gh api -X PATCH "repos/$R/git/refs/heads/$BRANCH" -f sha="$new" -F force=false >/dev/null 2>"$err" || refused
+            echo "committed $names: $v ($new)"
+            head="$new"
+          fi
+          [ -n "$atarget" ] || atarget="$head"
+          if [ "$compiler" = true ] && [ -z "$ctarget" ]; then ctarget="$head"; fi
+
+          check() {
+            local have
+            have="$(version_at "$1" "$2")"
+            if [ "$have" != "$v" ]; then echo "::error::$1 at ${2:0:12} says '$have', not $v."; exit 1; fi
+          }
+          check agent/jac.toml "$atarget"
+          # The compiler the agent runs: this release's, or the newest at or below
+          # its number.
+          if [ "$compiler" = true ]; then
+            check compiler/jac.toml "$ctarget"
+            pin="$ctag"
             {
-              echo "${line}_tag=$tag"; echo "${line}_version=$v"
-              echo "${line}_target=$target"; echo "${line}_newest=$newest"
+              echo "compiler_tag=$ctag"; echo "compiler_version=$v"
+              echo "compiler_target=$ctarget"; echo "compiler_newest=$(newest_of v "$v")"
             } >> "$GITHUB_OUTPUT"
-            echo "the $line: $tag, commit $target, newest of its line: $newest"
-          done
+          else
+            pin="$(printf '%s\n' "$compilers" | while read -r c; do if [ -n "$c" ] && ge "$v" "$c"; then echo "$c"; fi; done | tail -1)"
+            [ -n "$pin" ] || { echo "::error::no compiler release at or below $v for the agent to run."; exit 1; }
+            pin="v$pin"
+          fi
+          {
+            echo "agent_tag=$atag"; echo "agent_version=$v"
+            echo "agent_target=$atarget"; echo "agent_newest=$(newest_of agent-v "$v")"
+            echo "agent_compiler=$pin"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Sigil $v"
+            echo
+            if [ "$compiler" = true ]; then echo "- the compiler: \`$ctag\`, from \`${ctarget:0:12}\`"; else echo "- the compiler: not released, unchanged"; fi
+            echo "- the agent: \`$atag\`, from \`${atarget:0:12}\`, running the compiler \`$pin\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "the agent: $atag, commit $atarget, running the compiler $pin"
 
   # ---- the compiler ----------------------------------------------------------
 
@@ -463,8 +544,8 @@ jobs:
 
   # ---- the agent -------------------------------------------------------------
 
-  # With both, after the compiler and only once it is released: the agent's installer
-  # and its image take the newest compiler release.
+  # After the compiler, when it is released too, and only once it is: the agent's
+  # installers and its image install the compiler it pins, which may be that one.
   agent-release:
     name: agent release
     needs: [resolve, compiler-build, compiler-release]
@@ -483,22 +564,33 @@ jobs:
           ref: ${{ needs.resolve.outputs.agent_target }}
 
       # Self-pinning: the installers attached to the release install exactly this
-      # tag's tree, not whatever main is when someone runs them; the repo copies
-      # track main, and SIGIL_REF overrides either. The anchors are checked before
-      # and after, so an installer that drifted fails the release.
+      # tag's tree, not whatever main is when someone runs them, and the compiler
+      # this release runs, not the newest; the repo copies track main and the newest
+      # compiler, and SIGIL_REF and SIGIL_COMPILER_VERSION override either. The
+      # anchors are checked before and after, so an installer that drifted fails the
+      # release.
       - name: Installers, pinned and checked
         env:
           TAG: ${{ needs.resolve.outputs.agent_tag }}
+          COMPILER: ${{ needs.resolve.outputs.agent_compiler }}
         run: |
           set -euo pipefail
           grep -q '^DEFAULT_REF="main"$' install.sh \
             || { echo "::error::install.sh lost its DEFAULT_REF=\"main\" anchor"; exit 1; }
           sed -i "s|^DEFAULT_REF=\"main\"\$|DEFAULT_REF=\"$TAG\"|" install.sh
           grep -q "^DEFAULT_REF=\"$TAG\"\$" install.sh || { echo "::error::install.sh pin failed"; exit 1; }
+          grep -q '^DEFAULT_COMPILER=""$' install.sh \
+            || { echo "::error::install.sh lost its DEFAULT_COMPILER=\"\" anchor"; exit 1; }
+          sed -i "s|^DEFAULT_COMPILER=\"\"\$|DEFAULT_COMPILER=\"$COMPILER\"|" install.sh
+          grep -q "^DEFAULT_COMPILER=\"$COMPILER\"\$" install.sh || { echo "::error::install.sh compiler pin failed"; exit 1; }
           grep -q "^\$DefaultRef = 'main'\$" install.ps1 \
             || { echo "::error::install.ps1 lost its \$DefaultRef = 'main' anchor"; exit 1; }
           sed -i "s|^\$DefaultRef = 'main'\$|\$DefaultRef = '$TAG'|" install.ps1
           grep -q "^\$DefaultRef = '$TAG'\$" install.ps1 || { echo "::error::install.ps1 pin failed"; exit 1; }
+          grep -q "^\$DefaultCompiler = ''\$" install.ps1 \
+            || { echo "::error::install.ps1 lost its \$DefaultCompiler = '' anchor"; exit 1; }
+          sed -i "s|^\$DefaultCompiler = ''\$|\$DefaultCompiler = '$COMPILER'|" install.ps1
+          grep -q "^\$DefaultCompiler = '$COMPILER'\$" install.ps1 || { echo "::error::install.ps1 compiler pin failed"; exit 1; }
           bash -n install.sh
           pwsh -NoProfile -Command '$e = $null; [System.Management.Automation.Language.Parser]::ParseFile("$PWD/install.ps1", [ref]$null, [ref]$e) | Out-Null; if ($e) { $e | ForEach-Object { "::error::install.ps1: $_" }; exit 1 }'
           for f in install.sh install.ps1; do sha256sum "$f" > "$f.sha256"; cat "$f.sha256"; done
@@ -516,14 +608,15 @@ jobs:
           TAG: ${{ needs.resolve.outputs.agent_tag }}
           VERSION: ${{ needs.resolve.outputs.agent_version }}
           TARGET: ${{ needs.resolve.outputs.agent_target }}
+          COMPILER: ${{ needs.resolve.outputs.agent_compiler }}
         run: |
           set -euo pipefail
           notes="$RUNNER_TEMP/notes.md"
           cat > "$notes" <<EOF
           **Sigil agent $TAG**: \`sigil-agent\` turns a SKILL.md into a typed, runnable agent,
           on one graph that holds your skills, config and memory. It lowers through the
-          compiler, \`sigil\`, which has releases of its own (the vX.Y.Z tags); the
-          installer installs the newest one.
+          compiler, \`sigil\`, and **runs the compiler [$COMPILER](https://github.com/$GITHUB_REPOSITORY/releases/tag/$COMPILER)**:
+          its installer and its image install that one.
 
           ## Install
 
@@ -544,10 +637,11 @@ jobs:
 
           The installer fetches the agent into \`~/.sigil/app\`, installs the native \`jac\`
           this release is pinned to (replacing a different one in \`~/.local/bin\`),
-          provisions everything jac.toml declares, installs the newest compiler, and puts a
+          provisions everything jac.toml declares, installs the compiler $COMPILER, and puts a
           \`sigil-agent\` launcher on your PATH. No root; safe to re-run, and
           \`sigil-agent update\` does that. This release's installer is **pinned to $TAG**:
-          it installs this commit, not main (\`SIGIL_REF\` overrides it). Check it against
+          it installs this commit, not main, and the compiler $COMPILER, not the newest
+          (\`SIGIL_REF\` and \`SIGIL_COMPILER_VERSION\` override them). Check it against
           \`install.sh.sha256\`, or its provenance: \`gh attestation verify install.sh -R $GITHUB_REPOSITORY\`.
 
           Then:
@@ -607,8 +701,7 @@ jobs:
           npm publish --access public --provenance
 
   # ghcr.io/<repo>-agent: what install.ps1's Docker pathway pulls, with the compiler
-  # inside: the newest compiler release, the one the agent's installer installs
-  # beside it (this commit's compiler/ only while there is no compiler release).
+  # inside: the one this agent release pins, as its installers do.
   # Each architecture builds natively on its own runner (jac's install under QEMU is
   # slow enough to time out), pushes an arch-suffixed tag, and the manifest job
   # joins them under the version tag.
@@ -642,25 +735,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.resolve.outputs.agent_version }}
+          COMPILER: ${{ needs.resolve.outputs.agent_compiler }}
           ARCH: ${{ matrix.arch }}
           PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
           repo="ghcr.io/${GITHUB_REPOSITORY,,}-agent"
-          # The latest release is the compiler's newest; one with no build for this
-          # platform is from before the split (the agent's), so there is none yet.
           a="sigil-$PLATFORM.tar.gz"
           c="$RUNNER_TEMP/compiler"
           mkdir -p "$c"
-          if gh release download -R "$GITHUB_REPOSITORY" -p "$a" -p "$a.sha256" -D "$c" 2>/dev/null; then
-            (cd "$c" && sha256sum -c "$a.sha256")
-            tar -xzf "$c/$a" -C "$c"
-            export SIGIL_COMPILER_DIST="$c/sigil"
-            echo "the image carries the newest compiler release: $("$c/sigil/sigil" version)"
-          else
-            echo "::warning::no compiler release yet: the image carries this commit's compiler/"
-            ../.github/scripts/build-compiler.sh
-          fi
+          gh release download "$COMPILER" -R "$GITHUB_REPOSITORY" -p "$a" -p "$a.sha256" -D "$c"
+          (cd "$c" && sha256sum -c "$a.sha256")
+          tar -xzf "$c/$a" -C "$c"
+          export SIGIL_COMPILER_DIST="$c/sigil"
+          have="$("$c/sigil/sigil" version)"
+          [ "$have" = "sigil ${COMPILER#v}" ] || { echo "::error::$a of $COMPILER says '$have'"; exit 1; }
+          echo "the image carries the compiler $COMPILER"
           SIGIL_REQUIRE_COMPILER=1 ./docker/build.sh "$repo:$VERSION-$ARCH"
           docker push "$repo:$VERSION-$ARCH"
 

@@ -34,6 +34,8 @@
 #   SIGIL_BIN_DIR     where `sigil-agent.cmd` goes  (default: %LOCALAPPDATA%\Sigil\bin)
 #   SIGIL_WIZARD=0    skip `sigil-agent setup` at the end
 #   SIGIL_AUTOSTART=1|0  wsl: start Sigil when you log in to Windows (asks otherwise)
+#   SIGIL_COMPILER_VERSION  the compiler, `sigil`, to install (v0.8.0; default: the
+#                     one this release runs, the newest in the repo copy)
 #   SIGIL_NO_COMPILER=1  skip installing the compiler, `sigil`, on Windows
 
 & {
@@ -47,6 +49,12 @@ $Repo = 'sigilagent/sigil'
 # the tag in the copy it attaches to a GitHub Release.
 $DefaultRef = 'main'
 $Ref = if ($env:SIGIL_REF) { $env:SIGIL_REF } else { $DefaultRef }
+# The compiler this agent runs, as install.sh: the release workflow rewrites this line
+# to its tag in the copy it attaches to a release; the repo copy installs the newest.
+$DefaultCompiler = ''
+$Compiler = if ($env:SIGIL_COMPILER_VERSION) { $env:SIGIL_COMPILER_VERSION } else { $DefaultCompiler }
+if ($Compiler -eq 'latest') { $Compiler = '' }
+if ($Compiler -match '^\d') { $Compiler = "v$Compiler" }
 
 function Info($m) { Write-Host ":: $m" -ForegroundColor Magenta }
 function Warn($m) { Write-Host "!! $m" -ForegroundColor Yellow }
@@ -196,7 +204,10 @@ if ($Mode -eq 'docker') {
   if ($Ref -match '^(agent-)?v\d') { $url = "https://github.com/$Repo/releases/download/$Ref/install.sh" }
   # Start-at-login is a Windows scheduled task below, not systemd: WSL stops an idle
   # distro, and a task holding `wsl.exe` open is what keeps it up.
-  & wsl.exe @d --exec env "SIGIL_REF=$Ref" SIGIL_AUTOSTART=0 "SIGIL_WIZARD=$(if ($env:SIGIL_WIZARD) { $env:SIGIL_WIZARD } else { '1' })" bash -c "curl -fsSL '$url' | bash"
+  # The compiler this release runs goes along: WSL does not see this environment.
+  $wslEnv = @("SIGIL_REF=$Ref", 'SIGIL_AUTOSTART=0', "SIGIL_WIZARD=$(if ($env:SIGIL_WIZARD) { $env:SIGIL_WIZARD } else { '1' })")
+  if ($Compiler) { $wslEnv += "SIGIL_COMPILER_VERSION=$Compiler" }
+  & wsl.exe @d --exec env @wslEnv bash -c "curl -fsSL '$url' | bash"
   if ($LASTEXITCODE -ne 0) { Die 'the install inside WSL failed (output above).' }
   # No double quotes in arguments to native commands: Windows PowerShell 5.1 passes
   # them unescaped, and WSL would receive a different command.
@@ -329,23 +340,41 @@ if (-not (($env:Path -split ';') -contains $BinDir)) { $env:Path = "$env:Path;$B
 # ---- the compiler ------------------------------------------------------------
 # The agent lowers through the compiler, `sigil`, a program of its own on its own
 # release line. Underneath, the agent has one already (the image carries it, and
-# install.sh puts one in WSL); `sigil` is a native Windows program as well, so its
-# newest release goes on this PATH too, through its own installer, unless that
-# installer is what handed over to this one (SIGIL_COMPILER_INSTALLED=1) or
-# SIGIL_NO_COMPILER=1. A latest release with no Windows build is not the
-# compiler's (the newest releases before the split were the agent's): skipped.
-if ($env:SIGIL_COMPILER_INSTALLED -ne '1' -and $env:SIGIL_NO_COMPILER -ne '1') {
-  $cbase = "https://github.com/$Repo/releases/latest/download"
-  & curl.exe -fsIL -o NUL "$cbase/sigil-windows-x86_64.zip" 2>$null
-  if ($LASTEXITCODE -eq 0) {
-    Info 'Installing the compiler (sigil), its newest release...'
-    $prevOnly = $env:SIGIL_COMPILER_ONLY; $env:SIGIL_COMPILER_ONLY = '1'
-    # A script block of its own, so its variables and its Stop preference stay in it.
-    try { & ([scriptblock]::Create([string](Invoke-RestMethod "$cbase/install.ps1"))) }
-    catch { Warn "the compiler did not install: $_" }
-    finally { $env:SIGIL_COMPILER_ONLY = $prevOnly }
-  } else {
-    Info 'No compiler release yet; `sigil-agent update` installs it once there is one.'
+# install.sh puts one in WSL); `sigil` is a native Windows program as well, so it
+# goes on this PATH too, through its own installer: the one this release runs
+# ($Compiler), unless it is installed already. The repo copy installs the newest,
+# unless that installer is what handed over to this one (SIGIL_COMPILER_INSTALLED=1);
+# a latest release with no Windows build is not the compiler's (the newest releases
+# before the split were the agent's): skipped. SIGIL_NO_COMPILER=1 skips all of it.
+function Install-Compiler($url, $tag) {
+  $prevOnly = $env:SIGIL_COMPILER_ONLY; $env:SIGIL_COMPILER_ONLY = '1'
+  $prevVer = $env:SIGIL_COMPILER_VERSION; if ($tag) { $env:SIGIL_COMPILER_VERSION = $tag }
+  # A script block of its own, so its variables and its Stop preference stay in it.
+  try { & ([scriptblock]::Create([string](Invoke-RestMethod $url))) }
+  catch { Warn "the compiler did not install: $_" }
+  finally { $env:SIGIL_COMPILER_ONLY = $prevOnly; $env:SIGIL_COMPILER_VERSION = $prevVer }
+}
+if ($env:SIGIL_NO_COMPILER -ne '1') {
+  if ($Compiler) {
+    $chome = if ($env:SIGIL_COMPILER_HOME) { $env:SIGIL_COMPILER_HOME } else { Join-Path $env:LOCALAPPDATA 'Programs\sigil' }
+    $cexe = Join-Path $chome 'app\sigil.exe'
+    $chave = ''
+    if (Test-Path $cexe) { $chave = ((& $cexe version 2>$null) | Out-String).Trim() -replace '^sigil\s+', '' }
+    if ("v$chave" -eq $Compiler) {
+      if ($env:SIGIL_COMPILER_INSTALLED -ne '1') { Info "The compiler (sigil) is $Compiler already, the one this release runs." }
+    } else {
+      Info "Installing the compiler (sigil) this release runs, $Compiler..."
+      Install-Compiler "https://github.com/$Repo/releases/download/$Compiler/install.ps1" $Compiler
+    }
+  } elseif ($env:SIGIL_COMPILER_INSTALLED -ne '1') {
+    $cbase = "https://github.com/$Repo/releases/latest/download"
+    & curl.exe -fsIL -o NUL "$cbase/sigil-windows-x86_64.zip" 2>$null
+    if ($LASTEXITCODE -eq 0) {
+      Info 'Installing the compiler (sigil), its newest release...'
+      Install-Compiler "$cbase/install.ps1" ''
+    } else {
+      Info 'No compiler release yet; `sigil-agent update` installs it once there is one.'
+    }
   }
 }
 

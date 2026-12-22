@@ -67,7 +67,7 @@ given `--agent`, hands over to the newest agent release's own installer, which l
 the agent in `~/.sigil/app`. The npm package is a launcher whose first run performs
 that install, pinned to the package's version, so `npm update -g
 @sigilagent/sigil-agent` is how an npm install moves to the next release. The agent's
-installer installs the newest compiler as well. Without `--agent` you get the
+installer installs the compiler it runs as well. Without `--agent` you get the
 compiler alone ([below](#the-compiler-alone-sigil)).
 
 On Windows, run this in PowerShell:

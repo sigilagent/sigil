@@ -6,29 +6,47 @@ Sigil is two programs, and each has a release line of its own. One workflow,
 | | tag | a release carries |
 |---|---|---|
 | the compiler, `sigil` ([`compiler/`](compiler/)) | `vX.Y.Z` | `sigil-linux-x86_64.tar.gz`, `sigil-linux-aarch64.tar.gz`, `sigil-macos-aarch64.tar.gz`, `sigil-windows-x86_64.zip`, a `.sha256` beside each, `SHA256SUMS`, `install.sh` and `install.ps1` pinned to the tag, the provenance bundle; `@sigilagent/sigil` on npm; `ghcr.io/sigilagent/sigil` |
-| the agent, `sigil-agent` ([`agent/`](agent/)) | `agent-vX.Y.Z` | `install.sh` and `install.ps1` pinned to the tag; `@sigilagent/sigil-agent` on npm; `ghcr.io/sigilagent/sigil-agent`, with the newest compiler release inside |
+| the agent, `sigil-agent` ([`agent/`](agent/)) | `agent-vX.Y.Z` | `install.sh` and `install.ps1` pinned to the tag; `@sigilagent/sigil-agent` on npm; `ghcr.io/sigilagent/sigil-agent`, with the compiler it runs inside |
 
 The compiler's newest release is the repository's latest release, so
 `releases/latest/download/install.sh` is always the compiler's installer
 (`--agent` hands over to the newest agent release's installer). An agent release
-is never marked latest. The agent's installer installs the newest compiler.
+is never marked latest. Each agent release runs one compiler release, and its
+installers and its image install that one.
 
 ## Cutting a release
 
-Actions → Release → Run workflow, on `main`, with:
+The two programs count on one number. Actions → Release → Run workflow, on `main`,
+with the **version**: `X.Y.Z`, or `patch`, `minor` or `major` to raise the higher
+of the two `jac.toml` versions (the default is `patch`). That is all.
 
-- **program**: `both` (the default), `compiler` or `agent`;
-- **version**: `X.Y.Z`, or `patch`, `minor` or `major` to raise the version the
-  program's `jac.toml` has (the default is `patch`).
+- **The agent is released every time**, as `agent-vX.Y.Z`: a new compiler changes
+  what the agent does, so it is a new agent too.
+- **The compiler is released only when it changed**, as `vX.Y.Z`: when anything in
+  [`compiler/`](compiler/) or the compiler workflow differs from its newest release.
+  Otherwise there is no compiler release with that number.
 
-That is all. The run writes the version into `compiler/jac.toml` or
-`agent/jac.toml`, commits it to `main` (`chore(release): compiler 0.8.1 (…)`), and
-releases that commit as `v0.8.1` or `agent-v0.8.1`; the release makes the tag. With
-`both`, the compiler goes first, and the agent is released only once the compiler
-is, since the agent's installer and image take the newest compiler release. With
-`patch` each program goes up from its own version, so the two can differ; give a
-number to release both as the same one. The compiler's versions start at 0.8.0:
-`v0.7.x` and `@sigilagent/sigil` below 0.8.0 are the agent's, from before the split.
+So the agent counts up one release at a time and the compiler skips numbers:
+
+| run | changed | the agent | the compiler |
+|---|---|---|---|
+| 1 | both | `agent-v0.8.0` | `v0.8.0` |
+| 2 | the agent | `agent-v0.8.1` | (still `v0.8.0`) |
+| 3 | the agent | `agent-v0.8.2` | (still `v0.8.0`) |
+| 4 | the compiler | `agent-v0.8.3` | `v0.8.3` |
+
+An agent release runs the newest compiler at or below its own number (`agent-v0.8.2`
+runs `v0.8.0`). Its installers and its image install that compiler, not the newest
+one, so its number says what it does; its release notes name the compiler, and
+`SIGIL_COMPILER_VERSION` overrides it. The installers in the repository (on `main`)
+install the newest compiler.
+
+The run writes the version into the `jac.toml` of each program it releases, commits
+that to `main` in one commit (`chore(release): compiler and agent 0.8.3`), and
+releases that commit; the release makes the tags. The compiler goes first, and the
+agent is released only once the compiler is. The versions start at 0.8.0: `v0.7.x`
+and `@sigilagent/sigil` below 0.8.0 are the agent's, from before the split, so the
+first run is `0.8.0` (or `minor`).
 
 The commit needs the secret `RELEASE_TOKEN` (below), because `main`'s ruleset
 admits a pull request only. Without it, set `version` in a pull request, merge it,
@@ -48,6 +66,7 @@ Run the workflow again with a version that has a release, and that release's ass
 are rebuilt from the commit it was cut from, with nothing committed. npm never takes
 a version twice, so the npm jobs then skip. A run with `patch` always raises the
 version: to retry a run that failed after its commit, give the number instead.
+Rebuilding an agent release whose number has no compiler release never makes one.
 
 ## Set up once
 

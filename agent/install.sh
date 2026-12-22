@@ -17,7 +17,8 @@
 #   4. drops a `sigil-agent` launcher onto your PATH  (~/.local/bin, override
 #      $SIGIL_BIN_DIR), and takes away the `sigil` shim an earlier install left there:
 #      `sigil` is the compiler's command now
-#   4b. installs the newest compiler, `sigil`, which the agent lowers through
+#   4b. installs the compiler, `sigil`, which the agent lowers through: the one this
+#      release runs (the repo copy: the newest), unless it is installed already
 #      (SIGIL_NO_COMPILER=1 skips it)
 #   5. compiles Sigil once, where it will run, so the first command starts warm
 #   6. on a fresh install at a terminal: connects a model (`sigil-agent setup`) and asks
@@ -41,8 +42,11 @@
 #   SIGIL_AUTOSTART=1|0 answer "start at login?" in advance, with or without a terminal
 #   SIGIL_START=1|0     start Sigil at the end (default: 1 at a terminal, 0 otherwise)
 #   SIGIL_STATE_HOME    Sigil's state dir, when it is not ~/.sigil (the npm launcher sets it)
+#   SIGIL_COMPILER_VERSION  the compiler to install in step 4b (v0.8.0; default: the
+#                       one this release runs, the newest in the repo copy)
 #   SIGIL_NO_COMPILER=1 skip step 4b (SIGIL_COMPILER_INSTALLED=1, set by the compiler's
-#                       installer when it hands over, skips it too)
+#                       installer when it hands over, skips it too, unless this
+#                       release runs another compiler than the one it installed)
 
 set -euo pipefail
 
@@ -55,6 +59,12 @@ BIN_DIR="${SIGIL_BIN_DIR:-$HOME/.local/bin}"
 # copy stays on main. SIGIL_REF always overrides either.
 DEFAULT_REF="main"
 REF="${SIGIL_REF:-$DEFAULT_REF}"
+# The compiler this agent runs: the release workflow rewrites DEFAULT_COMPILER to its
+# tag (v0.8.0) in the copy it attaches to a release, and step 4b installs that one;
+# the repo copy installs the newest. SIGIL_COMPILER_VERSION overrides either.
+DEFAULT_COMPILER=""
+COMPILER="${SIGIL_COMPILER_VERSION:-$DEFAULT_COMPILER}"
+case "$COMPILER" in latest) COMPILER="" ;; [0-9]*) COMPILER="v$COMPILER" ;; esac
 # The PATH you came in with: installing jac below prepends ~/.local/bin for this
 # script only, and the closing PATH advice has to describe your shell, not ours.
 ORIG_PATH="$PATH"
@@ -283,25 +293,40 @@ fi
 
 # ---- 4b. the compiler ----------------------------------------------------------
 # The agent lowers through the compiler, `sigil`, a program of its own on its own
-# release line. Install the newest one, with the compiler's own installer, unless
-# that installer just did (it hands over to this script with
-# SIGIL_COMPILER_INSTALLED=1) or SIGIL_NO_COMPILER=1. A release without a compiler
-# build is not the compiler's (the newest releases before the split were the
-# agent's), so it is skipped. Not fatal: the agent compiles and runs skills without
-# it; only lowering to a framework (`sigil-agent lower`) needs it.
-if [ "${SIGIL_COMPILER_INSTALLED:-0}" != 1 ] && [ "${SIGIL_NO_COMPILER:-0}" != 1 ]; then
-  cbase="https://github.com/$REPO/releases/latest/download"
-  if curl -fsIL -o /dev/null "$cbase/sigil-linux-x86_64.tar.gz" 2>/dev/null; then
-    info "Installing the compiler (sigil), its newest release…"
-    # `sigil` is a command for you: on PATH with the launcher, except where the npm
-    # package keeps the launcher off PATH (SIGIL_PATH_CHECK=0), where it goes to the
-    # compiler's own default.
-    cbin="$BIN_DIR"; [ "${SIGIL_PATH_CHECK:-1}" = 0 ] && cbin="$HOME/.local/bin"
-    if ! curl -fsSL "$cbase/install.sh" | SIGIL_COMPILER_ONLY=1 SIGIL_BIN_DIR="$cbin" bash; then
-      warn "the compiler did not install (above); later: curl -fsSL $cbase/install.sh | SIGIL_COMPILER_ONLY=1 bash"
+# release line. A release of the agent runs one compiler release, COMPILER above:
+# install it, with that release's own installer, unless it is the one installed
+# already. The repo copy installs the newest, unless the compiler's installer just
+# did (it hands over to this script with SIGIL_COMPILER_INSTALLED=1); a latest
+# release without a compiler build is not the compiler's (the newest releases before
+# the split were the agent's), so it is skipped. SIGIL_NO_COMPILER=1 skips all of
+# it. Not fatal: the agent compiles and runs skills without the compiler; only
+# lowering to a framework (`sigil-agent lower`) needs it.
+if [ "${SIGIL_NO_COMPILER:-0}" != 1 ]; then
+  # `sigil` is a command for you: on PATH with the launcher, except where the npm
+  # package keeps the launcher off PATH (SIGIL_PATH_CHECK=0), where it goes to the
+  # compiler's own default.
+  cbin="$BIN_DIR"; [ "${SIGIL_PATH_CHECK:-1}" = 0 ] && cbin="$HOME/.local/bin"
+  if [ -n "$COMPILER" ]; then
+    cbase="https://github.com/$REPO/releases/download/$COMPILER"
+    chave="$("$cbin/sigil" version 2>/dev/null | sed -n 's/^sigil \([0-9][0-9.]*\).*/\1/p' | head -1 || true)"
+    if [ "v$chave" = "$COMPILER" ]; then
+      [ "${SIGIL_COMPILER_INSTALLED:-0}" = 1 ] || info "The compiler (sigil) is $COMPILER already, the one this release runs."
+    else
+      info "Installing the compiler (sigil) this release runs, $COMPILER${chave:+ (in place of $chave)}…"
+      if ! curl -fsSL "$cbase/install.sh" | SIGIL_COMPILER_ONLY=1 SIGIL_COMPILER_VERSION="$COMPILER" SIGIL_BIN_DIR="$cbin" bash; then
+        warn "the compiler did not install (above); later: curl -fsSL $cbase/install.sh | SIGIL_COMPILER_ONLY=1 bash"
+      fi
     fi
-  else
-    info "No compiler release yet; \`sigil-agent update\` installs it once there is one."
+  elif [ "${SIGIL_COMPILER_INSTALLED:-0}" != 1 ]; then
+    cbase="https://github.com/$REPO/releases/latest/download"
+    if curl -fsIL -o /dev/null "$cbase/sigil-linux-x86_64.tar.gz" 2>/dev/null; then
+      info "Installing the compiler (sigil), its newest release…"
+      if ! curl -fsSL "$cbase/install.sh" | SIGIL_COMPILER_ONLY=1 SIGIL_BIN_DIR="$cbin" bash; then
+        warn "the compiler did not install (above); later: curl -fsSL $cbase/install.sh | SIGIL_COMPILER_ONLY=1 bash"
+      fi
+    else
+      info "No compiler release yet; \`sigil-agent update\` installs it once there is one."
+    fi
   fi
 fi
 

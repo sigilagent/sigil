@@ -15,7 +15,7 @@ $env:SIGIL_AGENT = '1'; irm https://github.com/sigilagent/sigil/releases/latest/
 That is the compiler's installer: it installs `sigil.exe`, then hands over to the
 installer of the newest agent release (the `agent-v` tags), which can also be run on
 its own (`irm https://github.com/sigilagent/sigil/releases/download/agent-v<version>/install.ps1 | iex`).
-The agent's installer installs the newest compiler as well; `$env:SIGIL_NO_COMPILER = '1'`
+The agent's installer installs the compiler it runs as well; `$env:SIGIL_NO_COMPILER = '1'`
 skips that.
 
 It needs no Administrator rights. Running it again updates the install, and so does `sigil-agent update`.
