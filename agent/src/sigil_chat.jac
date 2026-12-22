@@ -195,7 +195,7 @@ def _show_channel_guide(console: any, kind: str) {
 }
 
 def connect_slash(console: any, rest: str) -> str {
-    # `/connect [provider]`: the same flow as `sigil connect`, so chat and the CLI
+    # `/connect [provider]`: the same flow as `sigil-agent connect`, so chat and the CLI
     # mean one thing by "connect": a model provider. Channels are `/channel <kind>`.
     # Returns one line saying what happened (the full-screen chat shows it after
     # handing the terminal back).

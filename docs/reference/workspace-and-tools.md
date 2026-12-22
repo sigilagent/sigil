@@ -27,7 +27,7 @@ shell command, reaches anywhere the operator can.
 only `ws_exec` (real shell) is gated.
 
 Check the current workspace, sandbox mode, and any running shell jobs with `/workspace` in
-chat, or with `sigil soul`.
+chat, or with `sigil-agent soul`.
 
 ## The sandbox
 
@@ -42,7 +42,7 @@ contained:
 
 Note that `jail` confines *paths*, not the shell: a command can still `cd` elsewhere,
 which is why exec is approval-gated in every mode. To stop the agent running commands at
-all, set the exec policy to `deny` (`sigil approvals set deny always`) rather than reaching
+all, set the exec policy to `deny` (`sigil-agent approvals set deny always`) rather than reaching
 for a sandbox mode.
 
 No mode imposes a time limit: a container is a boundary, not a clock.
@@ -53,7 +53,7 @@ No mode imposes a time limit: a container is a boundary, not a clock.
 stricter of a security mode (`deny` / `allowlist` / `full`) and an ask mode (`off` /
 `on-miss` / `always`), plus a per-agent allowlist. A non-allowlisted command becomes
 *pending*; in the chat REPL you are prompted inline to approve it (once), otherwise it is
-blocked. Manage this with `sigil approvals …` (`get` / `set` / `allow` / `approve` /
+blocked. Manage this with `sigil-agent approvals …` (`get` / `set` / `allow` / `approve` /
 `elevate` / `audit`).
 
 Because the shell is uncontained, this gate is the control that matters. Run Sigil under
@@ -78,11 +78,11 @@ then decides the way a person would, from the output it can already see:
 
 ## Compiling: `sigil_compile`, not the shell
 
-`sigil compile <SKILL.md>` is a many-minute gated lift. Run through `ws_exec` it would be
+`sigil-agent compile <SKILL.md>` is a many-minute gated lift. Run through `ws_exec` it would be
 a *second* sigil process contending with the live one for the same session file, with no
 progress visible until it ended — so the agent has `sigil_compile(path)` instead, which
 runs in-process, on the same graph, with no time limit and a live stage trace. `ws_exec`
-recognises a `sigil compile …` command line and routes it there automatically.
+recognises a `sigil-agent compile …` command line and routes it there automatically.
 
 ## Web egress
 
@@ -93,6 +93,6 @@ host, so a tool cannot be tricked into reaching internal services.
 ## Secrets
 
 Secret values are never stored on the graph. A `SecretRef` maps a name to an environment
-variable (`sigil secret add <name> <ENV_VAR>`); `secret:<name>` tokens resolve from the
+variable (`sigil-agent secret add <name> <ENV_VAR>`); `secret:<name>` tokens resolve from the
 environment only at run time, and any live secret value is redacted from tool output and
 logs.

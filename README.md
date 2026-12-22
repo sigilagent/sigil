@@ -3,7 +3,7 @@
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-lockup.png">
     <img src="docs/assets/logo-lockup-light.png" width="440" alt="SigilAgent">
   </picture>
-  <p><strong>The skill compiler — <code>SKILL.md</code> in, a typed agent harness out.</strong></p>
+  <p><strong>The agent compiler — <code>SKILL.md</code> in, a typed agent harness out.</strong></p>
   <p>
     <a href="https://github.com/sigilagent/sigil/actions/workflows/ci.yml"><img src="https://github.com/sigilagent/sigil/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
     <a href="https://github.com/sigilagent/sigil/releases/latest"><img src="https://img.shields.io/github/v/release/sigilagent/sigil?color=8b5cf6" alt="release"></a>
@@ -34,13 +34,20 @@ That is why a compiled skill runs faithfully on a small, cheap, even fully-local
 model: the structure a weak model would skip is no longer skippable.
 
 ```bash
-sigil compile ./SKILL.md -e agent.jac    # SKILL.md  →  one runnable agent
+sigil-agent compile ./SKILL.md -e agent.jac    # SKILL.md  →  one runnable agent
 ./agent.jac "extract the tables from report.pdf"
 SIGIL_MODEL=ollama_chat/qwen3:8b ./agent.jac "..."   # any model can run it
 ```
 
+Sigil is two programs. **`sigil`**, the compiler, takes an AG-IR (the typed graph
+a skill lowers to) and emits an agent for Google ADK, the OpenAI Agents SDK,
+Microsoft Agent Framework or Jac. It makes no model call and has no setup.
+**`sigil-agent`**, the agent, does the part that needs a model: it lowers a
+`SKILL.md` into AG-IR, hands it to the compiler, and keeps every compiled skill,
+your config and its own memory on one graph.
+
 <table align="center"><tr>
-<td width="50%"><img src="docs/assets/term-compile.svg" alt="sigil compile — the live build view: spec loop, workflow spine, annotator flows, assemble, gates, each with counts and timing"></td>
+<td width="50%"><img src="docs/assets/term-compile.svg" alt="sigil-agent compile — the live build view: spec loop, workflow spine, annotator flows, assemble, gates, each with counts and timing"></td>
 <td width="50%"><img src="docs/assets/term-run.svg" alt="a compiled artifact run in a terminal: a live node path, timing, and the produced artifact"></td>
 </tr><tr>
 <td align="center"><sub><b>Compiling</b> is a live build view — every stage, with counts and timing.</sub></td>
@@ -50,28 +57,33 @@ SIGIL_MODEL=ollama_chat/qwen3:8b ./agent.jac "..."   # any model can run it
 ## Install
 
 ```bash
-curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | bash -s -- --agent
 # or
-npm install -g @sigilagent/sigil
+npm install -g @sigilagent/sigil-agent
 ```
 
-macOS and Linux. Both land the same release in `~/.sigil/app`: the npm package is a
-launcher whose first run performs that install, pinned to the package's version, so
-`npm update -g @sigilagent/sigil` is how an npm install moves to the next release.
+macOS and Linux. That installer is the compiler's: it puts `sigil` on your PATH and,
+given `--agent`, hands over to the newest agent release's own installer, which lands
+the agent in `~/.sigil/app`. The npm package is a launcher whose first run performs
+that install, pinned to the package's version, so `npm update -g
+@sigilagent/sigil-agent` is how an npm install moves to the next release. The agent's
+installer installs the compiler it runs as well. Without `--agent` you get the
+compiler alone ([below](#the-compiler-alone-sigil)).
 
 On Windows, run this in PowerShell:
 
 ```powershell
-irm https://github.com/sigilagent/sigil/releases/latest/download/install.ps1 | iex
+$env:SIGIL_AGENT = '1'; irm https://github.com/sigilagent/sigil/releases/latest/download/install.ps1 | iex
 ```
 
-jac has no Windows build yet, so Sigil runs in Docker Desktop or WSL2, and you get a
-`sigil` command that forwards to it. See [docs/reference/windows.md](docs/reference/windows.md).
+The compiler runs natively on Windows. jac has no Windows build yet, so the agent
+runs in Docker Desktop or WSL2, and you get a `sigil-agent` command that forwards to
+it. See [docs/reference/windows.md](docs/reference/windows.md).
 
-The installer compiles Sigil once, so the first command starts warm. On a fresh
-install at a terminal it then connects a model (`sigil setup`), asks whether Sigil
+The agent's installer compiles it once, so the first command starts warm. On a fresh
+install at a terminal it then connects a model (`sigil-agent setup`), asks whether Sigil
 should start when you log in, and starts it: the scheduler plus the Observatory
-at http://localhost:8199. `sigil update` recompiles and restarts whatever was
+at http://localhost:8199. `sigil-agent update` recompiles and restarts whatever was
 running.
 
 Connecting a model is required: setup will not finish without one, and three of the routes
@@ -81,20 +93,20 @@ browser sign-in too, and pasting an OpenAI, Anthropic, Gemini or Z.ai key works 
 before.
 
 ```bash
-sigil setup                                  # connect a model (required), pick the tiers
-sigil connect chatgpt                        # …or connect one route directly
-sigil connections                            # what is connected, and which tiers can run
+sigil-agent setup                                  # connect a model (required), pick the tiers
+sigil-agent connect chatgpt                        # …or connect one route directly
+sigil-agent connections                            # what is connected, and which tiers can run
 ```
 
 ```bash
-sigil compile ./SKILL.md -e agent.jac        # the compiler, end to end
-sigil solve "turn report.pdf into clean CSV" # the agent: compile on miss, reuse on hit
-sigil library                                # the compiled skills, with run stats
-sigil                                        # chat: the conversational agent over the same graph
+sigil-agent compile ./SKILL.md -e agent.jac        # SKILL.md to a standalone agent, end to end
+sigil-agent solve "turn report.pdf into clean CSV" # compile on a miss, reuse on a hit
+sigil-agent library                                # the compiled skills, with run stats
+sigil-agent                                        # chat: the conversational agent over the same graph
 ```
 
-Models are configured on the graph: `sigil setup` points the tiers at what you
-connected, and `sigil models set <tier> <name>` changes one. A fresh graph seeds
+Models are configured on the graph: `sigil-agent setup` points the tiers at what you
+connected, and `sigil-agent models set <tier> <name>` changes one. A fresh graph seeds
 them from `SIGIL_FRONTIER`, `SIGIL_SMALL` and `SIGIL_ROUTER`. An ejected runnable
 picks its model from `SIGIL_MODEL`. Details:
 [`docs/reference/connections.md`](docs/reference/connections.md).
@@ -130,8 +142,8 @@ Compile on the `claude` CLI you already have, then serve every skill you compile
 back into it as a tool.
 
 ```bash
-sigil --claude compile ./SKILL.md          # compile on your Claude subscription
-claude mcp add sigil -- sigil mcp-serve    # each compiled skill → a Claude Code tool
+sigil-agent --claude compile ./SKILL.md          # compile on your Claude subscription
+claude mcp add sigil -- sigil-agent mcp-serve    # each compiled skill → a Claude Code tool
 ```
 
 Claude Code decides *when*; the compiled harness decides *how*. A skill loaded
@@ -143,14 +155,16 @@ a headless `claude -p` is just another model — typed returns and tool-using sl
 included. Each compiled skill becomes one MCP tool, triggered by the skill's own
 `description:` frontmatter and carrying its run record. When a compile fails its
 gate, a tool-using session gets the workspace and the compile oracle as a command
-(`sigil gate`) and iterates until it passes; the oracle stays the authority.
+(`sigil-agent gate`) and iterates until it passes; the oracle stays the authority.
 
 Details: [`docs/reference/claude-code.md`](docs/reference/claude-code.md).
 
-## How the compiler works
+## How a skill compiles
 
 The pipeline splits where a traditional compiler does: a front-end that owns all
-the judgment, and a back-end that owns none.
+the judgment, and a back-end that owns none. The front-end is the agent's
+(`sigil-agent`); the back-end is the compiler (`sigil`), and the AG-IR is the one
+contract between them.
 
 ```mermaid
 flowchart LR
@@ -158,8 +172,8 @@ flowchart LR
     IR["AG-IR<br/><i>typed graph contract</i>"]
     JAC["agent.jac<br/><i>runnable agent harness</i>"]
     RUN["any model executes it<br/><i>small / local included</i>"]
-    SKILL -- "LIFT · AI front-end<br/>gated for faithfulness" --> IR
-    IR -- "LOWER · mechanical back-end<br/>zero judgment" --> JAC
+    SKILL -- "LIFT · sigil-agent<br/>gated for faithfulness" --> IR
+    IR -- "LOWER · sigil<br/>zero judgment" --> JAC
     JAC -- run --> RUN
 ```
 
@@ -184,7 +198,7 @@ Compiling interactively also offers to lint the skill first. Obligations the spe
 loop found underspecified or self-contradictory come back as findings, and your
 one do / maybe / don't answer both settles the obligation and writes the sentence
 that encodes it durably into the `SKILL.md`. Standalone:
-`sigil lint <SKILL.md> [--fix]`.
+`sigil-agent lint <SKILL.md> [--fix]`.
 
 Full walkthrough: [`src/compiler/README.md`](agent/src/compiler/README.md) and
 [`docs/reference/skill-compilation.md`](docs/reference/skill-compilation.md).
@@ -194,10 +208,10 @@ Full walkthrough: [`src/compiler/README.md`](agent/src/compiler/README.md) and
 A compiled skill leaves Sigil in two shapes.
 
 ```bash
-sigil compile ./SKILL.md -e agent.jac        # one file, one task
+sigil-agent compile ./SKILL.md -e agent.jac        # one file, one task
 ./agent.jac "extract the tables from report.pdf"
-./agent.jac --input_pdf=report.pdf           # or bind typed inputs directly
-./agent.jac --mcp                            # or serve itself as an MCP tool server
+./agent.jac --input_pdf=report.pdf                 # or bind typed inputs directly
+./agent.jac --mcp                                  # or serve itself as an MCP tool server
 ```
 
 The generated module embeds its full runtime helper library, so the artifact is a
@@ -207,8 +221,8 @@ skill in-process, with the tool schema derived from the artifact's own typed
 inputs.
 
 ```bash
-sigil eject-agent clean_csv ./csvbot         # …or a whole agent: memory, cron,
-cd csvbot && ./csvbot daemon start           #    channels, a daemon of its own
+sigil-agent eject-agent clean_csv ./csvbot         # …or a whole agent: memory, cron,
+cd csvbot && ./csvbot daemon start                 #    channels, a daemon of its own
 ```
 
 An ejected agent has its own soul, memory, schedule and channels — a peer of the
@@ -236,7 +250,7 @@ asks before the agent starts one on its own.
 
 Around that: chat (a tool-using ReAct agent with file, shell and web tools behind
 an exec-approval gate), MCP tool servers, Discord / Telegram / WhatsApp / Slack
-channels, cron jobs as real graph nodes, and a web console — `sigil serve` —
+channels, cron jobs as real graph nodes, and a web console — `sigil-agent serve` —
 for compiling skills, running them and watching every run's tokens.
 
 ## Layout

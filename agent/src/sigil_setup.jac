@@ -1,5 +1,5 @@
-"""Setup and connections at the terminal: `sigil setup`, `sigil connect`,
-`sigil connections`, and the first-run gate in front of the model-using commands.
+"""Setup and connections at the terminal: `sigil-agent setup`, `sigil-agent connect`,
+`sigil-agent connections`, and the first-run gate in front of the model-using commands.
 
 The registry and the sign-in flows are in `sigil_connect`; this module is only
 the conversation around them. Setup has one required step, connecting a model:
@@ -57,14 +57,14 @@ def print_connections(console: any) {
     console.print("[bold]connections[/bold]");
     for r in rows {
         console.print("  " + _mark(r) + " " + str(r["label"]).ljust(18) + str(r["detail"])
-                      + ("" if r["connected"] else ("  [dim]→ sigil connect " + str(r["id"]) + "[/dim]")));
+                      + ("" if r["connected"] else ("  [dim]→ sigil-agent connect " + str(r["id"]) + "[/dim]")));
     }
     console.print();
     console.print("[bold]web search[/bold] [dim](what web_search runs on)[/dim]");
     for r in allrows {
         if not is_search(str(r["id"])) { continue; }
         console.print("  " + _mark(r) + " " + str(r["label"]).ljust(18) + str(r["detail"])
-                      + ("" if r["connected"] else ("  [dim]→ sigil connect " + str(r["id"]) + "[/dim]")));
+                      + ("" if r["connected"] else ("  [dim]→ sigil-agent connect " + str(r["id"]) + "[/dim]")));
     }
     console.print("  [dim]also: ChatGPT's own web search when a tier runs on your ChatGPT plan; Claude Code's in claude mode;"
                   + " Brave/Firecrawl keys; and Exa with no account as the last resort.[/dim]");
@@ -148,7 +148,7 @@ def connect_cli(console: any, session: any, pid: str, fresh: bool = False, brows
         if want.lower() in ["signin", "cloud"] {
             r6: dict[str, any] = ollama_signin();
             console.print(("[green]  ✓[/green] " if r6["ok"] else "[red]  ✗[/red] ") + str(r6["detail"])
-                          + ("  [dim]then e.g. `sigil connect ollama glm-5.3:cloud`[/dim]" if r6["ok"] else ""));
+                          + ("  [dim]then e.g. `sigil-agent connect ollama glm-5.3:cloud`[/dim]" if r6["ok"] else ""));
             return bool(r6["ok"]) or bool(st2["connected"]);
         }
         if is_cloud_tag(want) {
@@ -177,7 +177,7 @@ def connect_cli(console: any, session: any, pid: str, fresh: bool = False, brows
     import from .sigil_channels_setup { channel_kinds }
     if pid in channel_kinds() {
         # `connect` is for model providers everywhere; a messaging app is a channel.
-        console.print("  " + pid + " is a channel, not a model provider: `sigil channel connect <name> " + pid
+        console.print("  " + pid + " is a channel, not a model provider: `sigil-agent channel connect <name> " + pid
                       + "` (or /channel " + pid + " in chat).");
         return False;
     }
@@ -186,7 +186,7 @@ def connect_cli(console: any, session: any, pid: str, fresh: bool = False, brows
 }
 
 def offer_tiers(console: any, session: any, pid: str) {
-    # After `sigil connect <x>` on its own: offer to point the tiers at it.
+    # After `sigil-agent connect <x>` on its own: offer to point the tiers at it.
     sug = tiers_for(pid, connections());
     cur = describe_soul();
     changes: list[any] = [];
@@ -206,7 +206,7 @@ def offer_tiers(console: any, session: any, pid: str) {
 }
 
 # ---------------------------------------------------------------------------
-# sigil setup
+# sigil-agent setup
 # ---------------------------------------------------------------------------
 def _pick_connections(console: any, session: any) -> bool {
     # Step 1, required: loop until at least one route is connected.
@@ -302,7 +302,7 @@ def setup_wizard() -> bool {
         if p { console.print("[green]  ✓[/green] [dim]" + str(configure("persona", p)) + "[/dim]"); _commit(console, "setup"); }
     } except KeyboardInterrupt as e {
         console.print();
-        console.print("  [dim]setup stopped — run `sigil setup` to finish it[/dim]");
+        console.print("  [dim]setup stopped — run `sigil-agent setup` to finish it[/dim]");
         return bool(ready_tiers()["ok"]);
     }
     rt = ready_tiers();
@@ -310,10 +310,10 @@ def setup_wizard() -> bool {
     console.print();
     if rt["ok"] {
         console.print("[bold]  You're set.[/bold] [dim]chat=" + str(s["chat_model"]) + "  frontier=" + str(s["frontier_model"]) + "  small=" + str(s["small_model"]) + "[/dim]");
-        console.print("  [dim]Try:  [/dim][cyan]sigil chat[/cyan][dim]   or   [/dim][cyan]sigil compile ./SKILL.md[/cyan]");
+        console.print("  [dim]Try:  [/dim][cyan]sigil-agent chat[/cyan][dim]   or   [/dim][cyan]sigil-agent compile ./SKILL.md[/cyan]");
     } else {
         console.print("[yellow]  Not quite:[/yellow] " + str(rt["tiers"]["frontier"]["why"] or rt["tiers"]["chat"]["why"]));
-        console.print("  [dim]`sigil connections` shows what is missing; `sigil setup` again to fix it.[/dim]");
+        console.print("  [dim]`sigil-agent connections` shows what is missing; `sigil-agent setup` again to fix it.[/dim]");
     }
     console.print();
     return bool(rt["ok"]);
@@ -332,7 +332,7 @@ def connection_gate(interactive: bool) -> bool {
     if rt["ok"] { return True; }
     why = str(rt["tiers"]["frontier"]["why"] or rt["tiers"]["chat"]["why"]);
     if not interactive {
-        print("⚠ no model connection for this run (" + why + ") — `sigil setup` connects one", file=sys.stderr);
+        print("⚠ no model connection for this run (" + why + ") — `sigil-agent setup` connects one", file=sys.stderr);
         return True;
     }
     console = Console();

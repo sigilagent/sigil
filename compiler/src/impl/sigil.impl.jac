@@ -17,7 +17,7 @@ impl _default_name(path: str, text: str) -> str {
     return n if n != "untitled_agent" else os.path.splitext(os.path.basename(path))[0];
 }
 
-impl _parse(args: list[str], bare: list[str]) -> tuple[list[str], dict[str, list[str]]] {
+impl _parse(args: list[str], bare: list[str], takes: list[str]) -> tuple[list[str], dict[str, list[str]]] {
     pos: list[str] = [];
     opts: dict[str, list[str]] = {};
     i = 0;
@@ -26,6 +26,8 @@ impl _parse(args: list[str], bare: list[str]) -> tuple[list[str], dict[str, list
         if a.startswith("-") and (a != "-") {
             if a in bare {
                 opts.setdefault(a, []).append("1");
+            } elif a not in takes {
+                raise ValueError("unknown option " + a);
             } elif i + 1 < len(args) {
                 opts.setdefault(a, []).append(str(args[i + 1]));
                 i += 1;
@@ -50,7 +52,7 @@ impl _opt(opts: dict[str, list[str]], names: list[str]) -> str {
 }
 
 impl cmd_check(args: list[str]) -> int {
-    (pos, opts) = _parse(args, ["--json"]);
+    (pos, opts) = _parse(args, ["--json"], ["--target", "--name"]);
     if len(pos) != 1 {
         print(
             "usage: sigil check <file.agir> [--target <t>]... [--name <name>] [--json]",
@@ -92,7 +94,7 @@ impl cmd_check(args: list[str]) -> int {
 }
 
 impl cmd_lower(args: list[str]) -> int {
-    (pos, opts) = _parse(args, []);
+    (pos, opts) = _parse(args, [], ["--target", "-o", "--out", "--name"]);
     target = _opt(opts, ["--target"]).lower();
     if (len(pos) != 1) or (not target) {
         print(
@@ -143,7 +145,7 @@ impl skill_text -> str {
 }
 
 impl cmd_skill(args: list[str]) -> int {
-    (pos, opts) = _parse(args, []);
+    (pos, opts) = _parse(args, [], ["-o", "--out"]);
     if pos {
         print("usage: sigil skill [-o <file>]", file=sys.stderr);
         return 2;
@@ -163,6 +165,28 @@ impl cmd_skill(args: list[str]) -> int {
     }
     print("wrote " + out);
     return 0;
+}
+
+impl agent_hint(verb: str) -> str {
+    if verb not in AGENT_VERBS {
+        return "";
+    }
+    url = "https://github.com/sigilagent/sigil/releases/latest/download/";
+    install = (
+        "$env:SIGIL_AGENT = '1'; irm " + url + "install.ps1 | iex"
+            if sys.platform == "win32"
+            else "curl -fsSL " + url + "install.sh | bash -s -- --agent"
+    );
+    lines = [
+        "sigil: `" + verb + "` is a Sigil agent command, and this is the compiler.",
+        "  The agent's command is `sigil-agent`: run `sigil-agent " + verb + "`.",
+    ];
+    if verb == "gate" {
+        lines.append("  To check an AG-IR with the compiler alone: sigil check <file.agir>");
+    }
+    lines.append("  No sigil-agent yet? Install the agent:");
+    lines.append("    " + install);
+    return "\n".join(lines);
 }
 
 impl main(argv: list[str]) -> int {
@@ -197,6 +221,11 @@ impl main(argv: list[str]) -> int {
         return 2;
     } except ValueError as e {
         print("sigil: " + str(e), file=sys.stderr);
+        return 2;
+    }
+    hint = agent_hint(verb);
+    if hint {
+        print(hint, file=sys.stderr);
         return 2;
     }
     print("sigil: unknown command '" + verb + "'\n", file=sys.stderr);

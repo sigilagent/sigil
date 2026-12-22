@@ -11,7 +11,7 @@ verdict, a saved version, a run's trace or an edited text.
                   per node it enters to $AGIR_PROGRESS, which is the live trace
     edit_*        a detached job where an authoring agent (the built-in Claude
                   Code runner or any ACP agent) edits the text as `agent.ir` in a
-                  scratch workspace, running `sigil gate` until it passes
+                  scratch workspace, running `sigil-agent gate` until it passes
 
 Jobs live in $SIGIL_HOME/builder/<id>/ and the page polls *_status. The chat's
 own agent edits the canvas too, without a job: see the agir_* tools in

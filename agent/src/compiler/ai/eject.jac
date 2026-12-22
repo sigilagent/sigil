@@ -5,7 +5,7 @@ into every generated module, so the module is self-contained — ejecting is
 appending a CLI entry shim (argv -> task, model from env, print the report)
 plus a `jac run` shebang, and marking the file executable:
 
-    sigil compile SKILL.md -e agent.jac
+    sigil-agent compile SKILL.md -e agent.jac
     ./agent.jac "extract the tables from report.pdf"     # SIGIL_MODEL=... to pick the model
 
 The AG-IR stays on the graph (TaskGraph.agir) — compile-time provenance never

@@ -2,9 +2,9 @@
 
 All configuration lives on the `Soul` node on the graph — no files. Change it with
 `configure <key> <value>` (CLI or the `cfg_*` chat tools), or interactively with
-`sigil config`. Every change persists on the graph and takes effect on the next turn.
+`sigil-agent config`. Every change persists on the graph and takes effect on the next turn.
 
-Current values are shown by `sigil soul` (or `/soul` in chat).
+Current values are shown by `sigil-agent soul` (or `/soul` in chat).
 
 ## Keys
 
@@ -32,18 +32,18 @@ Current values are shown by `sigil soul` (or `/soul` in chat).
 
 Compiled skills are tools too, named `skill_<signature>` — so `tool_deny
 skill_clean_csv` takes that skill off the agent's belt and out of what
-`sigil mcp-serve` publishes. `sigil tools skills` shows the current list and the
+`sigil-agent mcp-serve` publishes. `sigil-agent tools skills` shows the current list and the
 gate in front of each; see [chat-and-tools](chat-and-tools.md#the-skill-gate).
 
 ## Examples
 
 ```bash
-sigil configure chat_model gpt-4o-mini
-sigil configure small_model ollama_chat/qwen3:8b
-sigil configure workspace ~/projects/sigil-ws
-sigil configure sandbox jail          # opt back into containment
-sigil configure verbose off           # stop streaming model output
-sigil config                       # interactive editor for the common keys
+sigil-agent configure chat_model gpt-4o-mini
+sigil-agent configure small_model ollama_chat/qwen3:8b
+sigil-agent configure workspace ~/projects/sigil-ws
+sigil-agent configure sandbox jail          # opt back into containment
+sigil-agent configure verbose off           # stop streaming model output
+sigil-agent config                       # interactive editor for the common keys
 ```
 
 In chat, the agent can change its own model, persona, or prompt mode when asked
@@ -52,6 +52,6 @@ In chat, the agent can change its own model, persona, or prompt mode when asked
 ## Model tiers
 
 `chat` (talk to it) · `frontier` (build skills) · `small` (run skills) · `router`
-(route tasks). Manage names, aliases, and fallback chains with `sigil models …` — see
+(route tasks). Manage names, aliases, and fallback chains with `sigil-agent models …` — see
 [models](models.md). What each tier connects through, and the setup that requires
 one: [connections](connections.md).

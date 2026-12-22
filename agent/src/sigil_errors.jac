@@ -96,8 +96,8 @@ def friendly_llm_error(err: any, model: str = "", tier: str = "") -> str {
     low = s.lower();
     m = re.search(r"selected model \(([^)]+)\)", s);
     name = str(m.group(1)) if m else (str(model) if model else "the configured model");
-    fix = (("`sigil configure " + tier + "_model <name>`") if tier
-           else "`sigil models set <tier> <name>` (see `sigil models list`)");
+    fix = (("`sigil-agent configure " + tier + "_model <name>`") if tier
+           else "`sigil-agent models set <tier> <name>` (see `sigil-agent models list`)");
     hint = "  — full detail: " + error_log_path();
     # The providers Sigil owns already phrase their failures for a person
     # ("chatgpt: your ChatGPT plan's usage limit for Sigil is reached — see …").
@@ -112,7 +112,7 @@ def friendly_llm_error(err: any, model: str = "", tier: str = "") -> str {
     # Not a model failure at all: jac 0.36 dropped litellm from the runtime closure,
     # so a runtime provisioned without the `llm` capability swaps in byLLM's `_optdeps`
     # stub and every call dies as an AttributeError on a SimpleNamespace.
-    # Say what it actually is — an install, not a config. `sigil models set` cannot
+    # Say what it actually is — an install, not a config. `sigil-agent models set` cannot
     # fix it, and left unmapped this falls through to the generic branch and reads
     # like the model is at fault.
     if ("simplenamespace" in low)
@@ -125,7 +125,7 @@ def friendly_llm_error(err: any, model: str = "", tier: str = "") -> str {
     # Before the 404 branch: a missing `claude` binary raises FileNotFoundError,
     # and "filenotfounderror" contains "notfounderror" — so the generic branch
     # below claimed the MODEL was unavailable when the CLI simply was not on
-    # PATH. That misdirects to `sigil models set` for an install/PATH problem,
+    # PATH. That misdirects to `sigil-agent models set` for an install/PATH problem,
     # which is unfixable there. Most specific signature wins.
     if ("not found on path" in low) or ("install claude code" in low)
             or ("sigil_claude_bin" in low) {

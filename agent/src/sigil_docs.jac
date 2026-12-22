@@ -4,7 +4,7 @@ The docs are plain markdown under `docs/reference/` (browsable on GitHub); this 
 loads them at run time so the chat tool and the CLI serve exactly the published text —
 one source of truth. `list_docs()` enumerates the topics; `read_doc(topic)` returns one,
 matching the topic name fuzzily. Exposed to chat as the `list_docs` / `read_docs` tools,
-to the CLI as `sigil docs [topic]`, and to the REPL as `/docs`.
+to the CLI as `sigil-agent docs [topic]`, and to the REPL as `/docs`.
 """
 
 import os;

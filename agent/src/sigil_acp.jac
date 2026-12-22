@@ -10,7 +10,7 @@ call `author_run`, which runs whichever agent `SIGIL_AUTHOR_AGENT` names:
     gemini | codex | …   a known Agent Client Protocol agent (see PRESETS)
     acp:<command line>   any other ACP agent, e.g. `acp:kiro-cli acp`
 
-    sigil compile SKILL.md --agent --author gemini
+    sigil-agent compile SKILL.md --agent --author gemini
 
 ACP (https://agentclientprotocol.com) is the protocol editors such as Zed use to
 drive coding agents, so any agent that works in an ACP editor can author here.
@@ -18,7 +18,7 @@ The client lives in sigil_acp_py.py: it opens one session in the scratch
 workspace, sends the brief, serves file reads and writes inside that workspace
 only, and returns when the turn ends. Permission prompts are where an ACP agent
 is confined (the built-in runner uses a tool allowlist instead): reads and edits
-inside the workspace and the `sigil gate` oracle are allowed once each; any other
+inside the workspace and the `sigil-agent gate` oracle are allowed once each; any other
 command, network fetch, or path outside the workspace is rejected. The caller
 then reads the artifact from the workspace, exactly as before.
 """
@@ -52,11 +52,12 @@ def author_run(prompt: str, cwd: str, max_turns: int = 40, persona: any = None, 
 
 def oracle_commands() -> list[str] {
     # The one command line an authoring agent may run: the compile oracle its
-    # brief names (`<sigil> gate agent.ir <name>`), however sigil is reached.
+    # brief names (`<sigil-agent> gate agent.ir <name>`), however the agent is
+    # reached. Not `sigil`: that is the compiler, which has no `gate`.
     import shutil;
     import from .sigil_runtime { project_root }
-    out: list[str] = ["sigil gate", "./sigil gate"];
-    found = shutil.which("sigil");
+    out: list[str] = ["sigil-agent gate", "./sigil gate"];
+    found = shutil.which("sigil-agent");
     if found { out.append(str(found) + " gate"); }
     local = os.path.join(project_root(), "sigil");   # the checkout's launcher, beside src/
     if os.path.exists(local) { out.append(local + " gate"); }

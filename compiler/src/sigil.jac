@@ -52,7 +52,7 @@ def _read(path: str) -> str;
 
 def _default_name(path: str, text: str) -> str;
 
-def _parse(args: list[str], bare: list[str]) -> tuple[list[str], dict[str, list[str]]];
+def _parse(args: list[str], bare: list[str], takes: list[str]) -> tuple[list[str], dict[str, list[str]]];
 
 def _opt(opts: dict[str, list[str]], names: list[str]) -> str;
 
@@ -63,5 +63,56 @@ def cmd_lower(args: list[str]) -> int;
 def skill_text -> str;
 
 def cmd_skill(args: list[str]) -> int;
+
+glob AGENT_VERBS: list[str] = [
+    "add-mcp",
+    "api",
+    "approvals",
+    "channel",
+    "chat",
+    "compile",
+    "config",
+    "configure",
+    "connect",
+    "connections",
+    "cron",
+    "daemon",
+    "disconnect",
+    "docs",
+    "eject-agent",
+    "eval",
+    "forget",
+    "gate",
+    "hook",
+    "kill",
+    "library",
+    "lint",
+    "login",
+    "mcp",
+    "mcp-serve",
+    "migrate",
+    "models",
+    "observatory",
+    "plugin",
+    "recall",
+    "register-skill",
+    "relearn",
+    "relower",
+    "remove-mcp",
+    "secret",
+    "serve",
+    "session",
+    "setup",
+    "solve",
+    "soul",
+    "start",
+    "tasks",
+    "teach",
+    "tools",
+    "update",
+    "where",
+];
+
+def agent_hint(verb: str) -> str;
 
 def main(argv: list[str]) -> int;

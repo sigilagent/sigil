@@ -52,7 +52,7 @@ def _gated(skills: list, permitted) -> list:
     The approval gate deliberately does NOT extend here. There is no operator at
     the far end of a stdio pipe to answer it, so an approval prompt would turn
     every skill call into a hang; the policy filter is the whole gate on this
-    side, and `sigil approvals` remains the operator's own instrument.
+    side, and `sigil-agent approvals` remains the operator's own instrument.
     """
     return [s for s in skills if permitted(_tool_name(s.get("signature")))]
 
@@ -208,7 +208,7 @@ def serve_stdio(list_skills, run_skill, solve, permitted=None) -> int:
                       "error": {"code": _JSONRPC_METHOD_NOT_FOUND, "message": str(e)}})
             continue
         except Exception as e:
-            print("sigil mcp-serve: %s\n%s" % (e, traceback.format_exc()), file=sys.stderr)
+            print("sigil-agent mcp-serve: %s\n%s" % (e, traceback.format_exc()), file=sys.stderr)
             if mid is not None:
                 send({"jsonrpc": "2.0", "id": mid,
                       "error": {"code": _JSONRPC_INTERNAL_ERROR, "message": str(e)[:400]}})

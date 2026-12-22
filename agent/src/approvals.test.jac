@@ -49,7 +49,7 @@ test "an allowlisted command passes the gate" {
 }
 
 test "peek_exec answers without queueing a question nobody asked" {
-    # A read-only view (`/skills`, `sigil tools`) asks what the gate WOULD say.
+    # A read-only view (`/skills`, `sigil-agent tools`) asks what the gate WOULD say.
     # Routing that through check_exec filled the operator's pending queue every
     # time a table was rendered.
     approvals_clear();

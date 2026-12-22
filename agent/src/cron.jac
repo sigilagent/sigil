@@ -6,10 +6,10 @@ Soul; each fire records a CronRun (the "background task" record) and runs the jo
 task through solve(). One-shot `at` jobs auto-delete after a successful run.
 
 Firing is `cron_tick()`, and something has to call it. `cron_daemon()` is that
-something: a blocking loop the CLI owns (`sigil cron daemon`), running on the same
+something: a blocking loop the CLI owns (`sigil-agent cron daemon`), running on the same
 local root the rest of the CLI writes to. That detail is load-bearing — a `jac
 start` server puts scheduled work on its own system-user root, a different graph
-from the one `sigil cron add` writes to, so a server-side scheduler would tick an
+from the one `sigil-agent cron add` writes to, so a server-side scheduler would tick an
 empty Soul forever. `api_cron_tick` exists for an external driver (launchd, an
 outer cron) and ticks whichever graph its process owns.
 
@@ -351,7 +351,7 @@ def _claim_state(job: CronJob, t: int) -> bool {
 def _claim(job: CronJob, t: int) -> bool {
     # The claim, committed before the job runs. The job used to move to its next
     # due time only AFTER the run, and only when the tick process exited, so for
-    # the whole multi-minute run every other firer (a second scheduler, `sigil
+    # the whole multi-minute run every other firer (a second scheduler, `sigil-agent
     # cron run`, an API tick) still saw it due, fired it again, and they all
     # piled onto the same rows: "canceling statement due to lock timeout ...
     # while inserting index tuple ... in relation anchors". graph_write
@@ -384,7 +384,7 @@ def _rearm(job: CronJob, t: int) -> bool {
 }
 
 def cron_tick() -> dict[str, any] {
-    # Fire every due job. Driven by `cron_daemon` (the CLI loop), `sigil cron
+    # Fire every due job. Driven by `cron_daemon` (the CLI loop), `sigil-agent cron
     # tick`, or an external driver through `api_cron_tick`.
     soul = awaken();
     t = now_ms();
@@ -481,7 +481,7 @@ def tick_isolated(timeout_s: int = 1800) -> dict[str, any] {
     #
     # A long-lived jac process serves the graph it loaded at startup: a daemon
     # that called cron_tick() in-process would never see a job added afterwards
-    # by `sigil cron add`. That is the same "runs=0 forever" this module exists
+    # by `sigil-agent cron add`. That is the same "runs=0 forever" this module exists
     # to end, one level up — the daemon would be running, and still nothing would
     # fire. A subprocess opens the store fresh, so every tick sees every job.
     #
