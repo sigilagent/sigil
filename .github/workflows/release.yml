@@ -171,7 +171,8 @@ jobs:
           ctarget=""; compiler=false
           if has_release "$ctag"; then
             ctarget="$(commit_of "$ctag")"; compiler=true
-            if ! gh release view "$ctag" -R "$R" --json assets --jq '.assets[].name' | grep -qx 'sigil-linux-x86_64.tar.gz'; then
+            assets="$(gh release view "$ctag" -R "$R" --json assets --jq '.assets[].name')"
+            if ! grep -qx 'sigil-linux-x86_64.tar.gz' <<<"$assets"; then
               echo "::error::release $ctag exists and is not the compiler's. Release a newer version."
               exit 1
             fi
