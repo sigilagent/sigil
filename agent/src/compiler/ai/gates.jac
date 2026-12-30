@@ -1,31 +1,23 @@
-"""AI compiler — the gate battery. This module seeds it with COMPILE, the compile
-oracle: round-trip a candidate AG-IR through the MECHANICAL half
-(transpile_ir) and the jac type-checker. This is the property a manual lift
-never has — a deterministic ground truth on every iteration. Later gates
-(standalone / C1 / determinization / STRUCT-COV / grounding) land beside it.
+"""AI compiler — the gate battery. It starts from COMPILE, the compile oracle: the
+compiler lowers a candidate AG-IR and type-checks the module (`sigil check --gate`,
+which also runs G4). This is the property a manual lift never has — a
+deterministic ground truth on every iteration. The gates that judge an AG-IR
+against its skill (standalone / C1 / determinization / STRUCT-COV / grounding)
+are the agent's own and live here.
 
 Every verdict is typed and must be ROUTED by the caller — an unrouted failure
 is a silent success (pipeline B.9.1).
 """
 
-import ast;
 import os;
 import re;
-import shutil;
-import subprocess;
-import tempfile;
-import textwrap;
-import traceback;
-import yaml;
 # absolute import (main.jac style): a parent-relative `..mechanical` breaks under
 # `jac test`, which roots the package at the module's own directory.
-import from src.sigil_compiler { jac_module as transpile_ir }
-import from src.compiler.agir_util { _load_ir, unparseable_tools }
-import from src.sigil_agir_yaml { dump_agir }
+import from src.sigil_compiler { gate_verdict, g4_verdict, LowerError }
+import from src.compiler.agir_util { _load_ir }
 import from src.compiler.mechanical.envbind { extract_manifest, probe_manifest, scraped_path_inputs }
 import from src.compiler.mechanical.concurrency { extract_concurrency }
 import from src.compiler.mechanical.toolib { builtin }
-import from src.compiler.mechanical.jacbin { jac_command }
 import from .lift_types { CompileVerdict, Modality, RuleKind }
 import from .spec_loop { RuleSet }
 import from .ir_views { NodeType, Owner, StructCov, MODEL_TYPES }
@@ -33,16 +25,6 @@ import from .workflow { AgirNode, WorkflowView }
 import from .flows { ViewBundle }
 # same-package import; report.jac pulls in only .ir_views, so no cycle.
 import from .report { gate_enabled }
-
-def _jac_bin() -> str {
-    env = os.environ.get("SIGIL_JAC", "");
-    if env and os.path.isfile(env) { return env; }
-    w = shutil.which("jac");
-    if w { return str(w); }
-    home = os.path.expanduser("~/.local/bin/jac");
-    if os.path.isfile(home) { return home; }
-    return "jac";
-}
 
 # ---------------------------------------------------------------------------
 # G5 — the standalone gate (delete-SKILL.md), mechanical
@@ -459,445 +441,35 @@ def gate_concurrency(ir_text: str) -> dict[str, any] {
 }
 
 # ---------------------------------------------------------------------------
-# G4 — typed-dataflow unification (mechanical on the FINAL IR).
-#
-# The carry table declares one type per lane; the producing slot's return
-# schema and every consuming tool's contract both derive from it. Nothing
-# audited that triangle: a fresh compile shipped a model slot returning `str`
-# into a tool body demanding `list` — green through every gate, TypeError at
-# runtime. Worse, an untyped carry lowers the walker field to `any`, so the
-# COMPILE jac-check is structurally BLIND to the mismatch. The demand a tool body
-# states is ground truth (its code is frozen); the carry type must match it.
-#
-# Evidence read per tool param, mirroring the _bind_args join (name first,
-# then positional over the node's reads):
-#   - a param annotation            def f(headers: list) / (rows: list[str])
-#   - a guard-clause isinstance     if not isinstance(x, list): raise ...
-#   - an assert isinstance          assert isinstance(x, dict)
-# refined to list[T] when the same guard runs all(isinstance(h, T) for h in x).
-#
-# autofix_carry_types applies the unification MECHANICALLY (no model): adopt
-# the consumer's demand into walker.carries.<c>.type and let the caller
-# re-gate through COMPILE — the oracle stays the authority on the patched IR.
+# COMPILE, G4 and the carry-type fix are the compiler's: `sigil check --gate`
+# (src/sigil_compiler.jac gate_verdict) runs them and these read its verdict.
+# COMPILE lowers the AG-IR and type-checks the module with `jac check`; G4 holds
+# each carry's declared type to what produces it and what consuming code
+# demands; autofix_carry_types declares the type every consumer agrees on, and
+# the caller re-gates the patched text through COMPILE.
 # ---------------------------------------------------------------------------
 
-glob _TY_SCALARS: list[any] = ["str", "int", "float", "bool"];
-
-def _ty_base(t: any) -> str {
-    # IR type string -> comparable base kind ("" when unknown/custom).
-    s = str(t or "").strip().rstrip("?").strip();
-    if not s { return ""; }
-    s = s.split("|")[0].strip();
-    if s.startswith("enum{") { return "str"; }
-    b = s.split("[")[0].strip();
-    if b == "path" { return "str"; }
-    if b in _TY_SCALARS { return b; }
-    if b in ["list", "dict", "any"] { return b; }
-    return "";   # custom obj/enum types: out of scope, never flagged
-}
-
-def _ty_class(t: any) -> str {
-    b = _ty_base(t);
-    if b in _TY_SCALARS { return "scalar"; }
-    if b in ["list", "dict"] { return b; }
-    return "";
-}
-
-def _ann_type(ann: any) -> str {
-    # ast annotation / type expression -> IR type string ("" when unmappable).
-    if isinstance(ann, ast.Name) {
-        nm = str(ann.id);
-        if nm in ["str", "int", "float", "bool", "list", "dict"] { return nm; }
-        return "";
-    }
-    if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) {
-        base = str(ann.value.id).lower();
-        if base == "list" {
-            sl = ann.slice;
-            if isinstance(sl, ast.Name) and (str(sl.id) in ["str", "int"]) {
-                return "list[" + str(sl.id) + "]";
-            }
-            return "list";
-        }
-        if base == "dict" { return "dict"; }
-    }
-    return "";
-}
-
-def _g9_refine_list(guard_test: any, param: str) -> str {
-    # `all(isinstance(h, T) for h in <param>)` anywhere in the guard test
-    # refines a bare `list` demand to list[T].
-    for nd in ast.walk(guard_test) {
-        if not (isinstance(nd, ast.Call) and isinstance(nd.func, ast.Name) and (str(nd.func.id) == "all")) { continue; }
-        if not nd.args { continue; }
-        gen = nd.args[0];
-        if not isinstance(gen, ast.GeneratorExp) { continue; }
-        elt = gen.elt;
-        iters_param = False;
-        for comp in gen.generators {
-            if isinstance(comp.iter, ast.Name) and (str(comp.iter.id) == param) { iters_param = True; }
-        }
-        if not iters_param { continue; }
-        if isinstance(elt, ast.Call) and isinstance(elt.func, ast.Name) and (str(elt.func.id) == "isinstance") and (len(elt.args) == 2) {
-            it = _ann_type(elt.args[1]);
-            if it in ["str", "int"] { return "list[" + it + "]"; }
-        }
-    }
-    return "list";
-}
-
-def _g9_guard_demands(fn: any) -> list[any] {
-    # [[param, type], ...] from guard clauses that RAISE (or assert) on an
-    # isinstance failure — the only isinstance shape that is a demand rather
-    # than a coercion branch (`if isinstance(x, str): x = json.loads(x)`
-    # ACCEPTS str and must not be read as demanding it).
-    out: list[any] = [];
-    for st in ast.walk(fn) {
-        guard_test: any = None;
-        if isinstance(st, ast.If) {
-            raises = [b for b in st.body if isinstance(b, ast.Raise)];
-            if raises { guard_test = st.test; }
-        } elif isinstance(st, ast.Assert) {
-            guard_test = st.test;
-        }
-        if guard_test is None { continue; }
-        for nd in ast.walk(guard_test) {
-            neg = isinstance(nd, ast.UnaryOp) and isinstance(nd.op, ast.Not);
-            call: any = getattr(nd, "operand") if neg else nd;
-            # in an if-raise the demand is the NEGATED isinstance; in an
-            # assert it is the bare one.
-            if neg == isinstance(st, ast.Assert) { continue; }
-            if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and (str(call.func.id) == "isinstance") and (len(call.args) == 2)) { continue; }
-            if not isinstance(call.args[0], ast.Name) { continue; }
-            pname = str(call.args[0].id);
-            t = _ann_type(call.args[1]);
-            if not t { continue; }
-            if t == "list" { t = _g9_refine_list(guard_test, pname); }
-            out.append([pname, t]);
-        }
-    }
-    return out;
-}
-
-def _g9_tool_params(td: any) -> list[any] {
-    # The tool's entry-function params as [[name, demanded_type], ...] —
-    # annotation first, guard/assert demand as fallback. "" when untyped.
-    body = td.get("body") if isinstance(td, dict) else None;
-    if not body { return []; }
-    tree: any = None;
-    try { tree = ast.parse(textwrap.dedent(str(body))); } except Exception { return []; }
-    for st in tree.body {
-        if not (isinstance(st, ast.FunctionDef) or isinstance(st, ast.AsyncFunctionDef)) { continue; }
-        demands: dict[str, any] = {};
-        for d in _g9_guard_demands(st) {
-            if str(d[0]) not in demands { demands[str(d[0])] = str(d[1]); }
-        }
-        out: list[any] = [];
-        for a in st.args.args {
-            t = _ann_type(a.annotation) if (a.annotation is not None) else "";
-            if not t { t = str(demands.get(str(a.arg), "")); }
-            out.append([str(a.arg), t]);
-        }
-        return out;
-    }
-    return [];
-}
-
-def _g9_tool_for(ir: any, nd: any) -> list[any] {
-    # [tool_name, tool_def] bound to this node (serves / explicit / 1:1 name),
-    # mirroring the mechanical half's _node_tool join; [] when none.
-    tools = ir.get("tools");
-    if not isinstance(tools, dict) { return []; }
-    nid = nd.get("id");
-    tn = nd.get("tool");
-    if isinstance(tn, list) { tn = tn[0] if tn else None; }
-    if isinstance(tn, str) and (tn in tools) { return [str(tn), tools[tn]]; }
-    for k in tools {
-        t = tools[k];
-        if isinstance(t, dict) and (nid in list(t.get("serves") or [])) { return [str(k), t]; }
-    }
-    if nid in tools { return [str(nid), tools[nid]]; }
-    return [];
-}
-
-def _g9_evidence(ir: any) -> list[any] {
-    # [carries, producers, demands] where demands: carry -> [[tool, param, type], ...]
-    wlk = ir.get("walker") if isinstance(ir.get("walker"), dict) else {};
-    carries = wlk.get("carries") if isinstance(wlk.get("carries"), dict) else {};
-    producers: dict[str, any] = {};
-    demands: dict[str, any] = {};
-    for nd in list(ir.get("nodes") or []) {
-        if not isinstance(nd, dict) { continue; }
-        for w in list(nd.get("writes") or []) {
-            cur: list[any] = list(producers.get(str(w), []));
-            cur.append(nd);
-            producers[str(w)] = cur;
-        }
-        if str(nd.get("owner", "")) != "code" { continue; }
-        bound = _g9_tool_for(ir, nd);
-        if not bound { continue; }
-        params = _g9_tool_params(bound[1]);
-        # positional fallback mirrors _bind_args: the index runs over ALL of
-        # the node's reads (not just carry lanes), advancing once per param.
-        rl = list(nd.get("reads") or []);
-        i = 0;
-        for p in params {
-            pname = str(p[0]);
-            ptype = str(p[1]);
-            carry = "";
-            if pname in carries { carry = pname; }
-            elif (i < len(rl)) and (str(rl[i]) in carries) { carry = str(rl[i]); }
-            i += 1;
-            if (not carry) or (not ptype) { continue; }
-            cur2: list[any] = list(demands.get(carry, []));
-            cur2.append([str(bound[0]), pname, ptype]);
-            demands[carry] = cur2;
-        }
-    }
-    return [carries, producers, demands];
-}
-
-def _g9_is_model(nd: any) -> bool {
-    return isinstance(nd, dict) and (str(nd.get("owner", "")) == "model");
+def compile_gate(ir_text: str, name: str, check: bool = True) -> CompileVerdict {
+    v: dict[str, any] = {};
+    try { v = gate_verdict(ir_text, name, check); }
+    except LowerError as e { return CompileVerdict(ok=False, errors=str(e)); }
+    c: dict[str, any] = dict(v.get("compile") or {});
+    return CompileVerdict(ok=bool(c.get("ok")), module_src=str(v.get("module") or ""),
+                          errors=str(c.get("errors") or ""));
 }
 
 def gate_type_unification(ir_text: str) -> list[str] {
-    issues: list = [];
-    ir: any = {};
-    try { ir = _load_ir(ir_text); } except Exception { return []; }
-    ev = _g9_evidence(ir);
-    carries: dict[str, any] = ev[0] if isinstance(ev[0], dict) else {};
-    producers: dict[str, any] = ev[1] if isinstance(ev[1], dict) else {};
-    demands: dict[str, any] = ev[2] if isinstance(ev[2], dict) else {};
-
-    for cname in carries {
-        c = carries[cname];
-        if not isinstance(c, dict) { continue; }
-        declared = str(c.get("type") or "");
-        dcls = _ty_class(declared);
-        dm: list[any] = list(demands.get(str(cname), []));
-        prods: list[any] = list(producers.get(str(cname), []));
-        model_prod = [p for p in prods if _g9_is_model(p)];
-
-        # demands must agree among themselves before they can bind the carry
-        classes: list = [];
-        for d in dm {
-            cl = _ty_class(d[2]);
-            if cl and (cl not in classes) { classes.append(cl); }
-        }
-        if len(classes) > 1 {
-            spans = "; ".join(["tool '" + str(d[0]) + "' param '" + str(d[1]) + "' wants '" + str(d[2]) + "'" for d in dm]);
-            issues.append("G4: carry '" + str(cname) + "' has CONFLICTING consumer contracts (" + spans
-                + ") — the tools themselves disagree; align the tool bodies before typing the carry");
-            continue;
-        }
-        if dm and classes {
-            want = str(dm[0][2]);
-            for d in dm {   # prefer the most refined spelling (list[str] over list)
-                if len(str(d[2])) > len(want) { want = str(d[2]); }
-            }
-            if dcls and (dcls != classes[0]) {
-                issues.append("G4: carry '" + str(cname) + "' is declared '" + declared + "' but tool '"
-                    + str(dm[0][0]) + "' requires '" + want + "' for param '" + str(dm[0][1])
-                    + "' — the walker crashes at this boundary at runtime. Set walker.carries."
-                    + str(cname) + ".type: " + want + " (autofix adopts the consumer's type; the producing"
-                    + " slot's return schema then enforces the shape at generation)");
-            } elif (not declared.strip()) or (_ty_base(declared) == "any") {
-                issues.append("G4: carry '" + str(cname) + "' is untyped ('" + (declared if declared else "missing")
-                    + "') but tool '" + str(dm[0][0]) + "' requires '" + want
-                    + "' — untyped lowers the walker field to `any`, so jac check cannot see the mismatch."
-                    + " Set walker.carries." + str(cname) + ".type: " + want);
-            }
-        } elif model_prod and ((not declared.strip()) or (_ty_base(declared) == "any")) {
-            # a model-written carry consumed by embodied code with NO stated
-            # demand: the slot's return schema has nothing to derive from.
-            code_readers: list = [];
-            for nd2 in list(ir.get("nodes") or []) {
-                if not isinstance(nd2, dict) { continue; }
-                if str(cname) not in list(nd2.get("reads") or []) { continue; }
-                if (str(nd2.get("owner", "")) == "code") and _g9_tool_for(ir, nd2) { code_readers.append(str(nd2.get("id"))); }
-            }
-            if code_readers {
-                issues.append("G4: carry '" + str(cname) + "' crosses model->code untyped — slot '"
-                    + str(model_prod[0].get("id")) + "' returns whatever shape the model chose and code node(s) ["
-                    + ", ".join(code_readers) + "] consume it blind. Declare walker.carries." + str(cname) + ".type");
-            }
-        }
-    }
-
-    # -- IO provenance: an embodied ACT's reads must be produced, not seeded --
-    # (caught live: a relearned agent ran green to TERMINAL while writing its
-    # input file from a carry nothing produced — the carry held its task-string
-    # seed, so the "artifact" was the task echoed into the input path.)
-    for nd3 in list(ir.get("nodes") or []) {
-        if not isinstance(nd3, dict) { continue; }
-        if str(nd3.get("type", "")) != "ACT" { continue; }
-        embodied = False;
-        b3 = _g9_tool_for(ir, nd3);
-        if b3 and isinstance(b3[1], dict) and (str(b3[1].get("body") or "").strip() or str(b3[1].get("command") or "").strip()) { embodied = True; }
-        if (not embodied) and list(nd3.get("reads") or []) { embodied = True; }   # _write_artifact fallback
-        if not embodied { continue; }
-        for rd3 in list(nd3.get("reads") or []) {
-            rc = str(rd3);
-            if (rc not in carries) or (rc == "task") { continue; }
-            cdef = carries[rc] if isinstance(carries[rc], dict) else {};
-            if str(cdef.get("role", "")) == "input" { continue; }
-            if not list(producers.get(rc, [])) {
-                issues.append("G4: ACT '" + str(nd3.get("id")) + "' writes its artifact from carry '" + rc
-                    + "' which NO node produces — at runtime the carry holds its seed/default, so the"
-                    + " deliverable is disconnected from the pipeline. Wire a producer or mark the carry role: input");
-            }
-        }
-    }
-    # -- every node must be reachable from the entry --
-    # `edges` is the walker's itinerary: a node no edge path reaches is authored,
-    # lowered, counted as a realization by the faithfulness closure, and then
-    # never executed. Measured on a 33-skill sweep: mcp-builder authored 37
-    # nodes and 6 edges, so 30 nodes — every MCP mandate the judge scored as
-    # MISSED — sat unreachable while a 7-node fragment ran to TERMINAL and
-    # reported success. Graphs carrying unreachable nodes averaged AMC2 52
-    # against 62 for fully reachable ones.
-    nlist: list[any] = [n for n in list(ir.get("nodes") or []) if isinstance(n, dict) and n.get("id")];
-    if nlist and gate_enabled("G4_REACH") {
-        ids: list[str] = [str(n.get("id")) for n in nlist];
-        adj: dict[str, any] = {};
-        for e in list(ir.get("edges") or []) {
-            if not isinstance(e, dict) { continue; }
-            a = str(e.get("from") or ""); b = str(e.get("to") or "");
-            if a and b { adj.setdefault(a, []).append(b); }
-        }
-        entry_id: str = str(ids[0]);
-        seen: dict[str, any] = {};
-        stack: list[str] = [entry_id];
-        while stack {
-            cur: str = str(stack.pop());
-            if cur in seen { continue; }
-            seen[cur] = True;
-            nxts: list[str] = [str(x) for x in list(adj.get(cur, []))];
-            for nxt in nxts { stack.append(str(nxt)); }
-        }
-        unreached: list[str] = [i for i in ids if i not in seen];
-        if unreached {
-            shown: str = ", ".join([str(x) for x in unreached[:6]]);
-            if len(unreached) > 6 { shown = shown + ", ..."; }
-            n_un: int = len(unreached); n_all: int = len(ids);
-            issues.append("G4: " + str(n_un) + " of " + str(n_all)
-                + " nodes are unreachable from entry '" + entry_id + "' (" + shown + ") — no edge path"
-                + " reaches them, so they are authored and lowered but never execute. Wire them into"
-                + " the edge chain, or remove them and the obligations they claim");
-        }
-    }
-    return issues;
+    try { return [str(i) for i in list(g4_verdict(ir_text).get("type_unification") or [])]; }
+    except LowerError as e { return ["G4: could not run: " + str(e)[:400]]; }
 }
 
 def autofix_carry_types(ir_text: str) -> dict[str, any] {
-    # The mechanical half of G4: adopt an agreeing consumer demand into
-    # walker.carries.<c>.type. Pure code, no model. Returns the (possibly
-    # unchanged) IR text + human-readable fix notes; the CALLER re-gates
-    # through COMPILE — a patch the oracle rejects is never adopted silently.
-    fixes: list = [];
-    ir: any = {};
-    try { ir = _load_ir(ir_text); } except Exception { return {"ir_text": ir_text, "fixes": []}; }
-    ev = _g9_evidence(ir);
-    carries: dict[str, any] = ev[0] if isinstance(ev[0], dict) else {};
-    demands: dict[str, any] = ev[2] if isinstance(ev[2], dict) else {};
-    for cname in carries {
-        c = carries[cname];
-        if not isinstance(c, dict) { continue; }
-        dm: list[any] = list(demands.get(str(cname), []));
-        if not dm { continue; }
-        classes: list = [];
-        for d in dm {
-            cl = _ty_class(d[2]);
-            if cl and (cl not in classes) { classes.append(cl); }
-        }
-        if len(classes) != 1 { continue; }   # disagreeing tools: not fixable mechanically
-        want = str(dm[0][2]);
-        for d in dm {
-            if len(str(d[2])) > len(want) { want = str(d[2]); }
-        }
-        declared = str(c.get("type") or "");
-        dcls = _ty_class(declared);
-        if dcls == classes[0] { continue; }              # same class: keep the author's spelling
-        if declared.strip() and (_ty_base(declared) == "") { continue; }   # custom obj/enum: never overwrite
-        c["type"] = want;
-        fixes.append("carry '" + str(cname) + "': type '" + (declared if declared else "missing")
-            + "' -> '" + want + "' (required by tool '" + str(dm[0][0]) + "' param '" + str(dm[0][1]) + "')");
-    }
-    if not fixes { return {"ir_text": ir_text, "fixes": []}; }
-    return {"ir_text": dump_agir(ir), "fixes": fixes};
-}
-
-# ---------------------------------------------------------------------------
-# COMPILE — the compile oracle
-# ---------------------------------------------------------------------------
-
-def _diagnostic(out: str, budget: int = 2400) -> str {
-    # `jac check` prints every diagnostic, errors first-come-first-served among
-    # warnings, and a long module can push the real errors far above the end of
-    # the output. Tailing it therefore hands the repair loop a diagnostic that
-    # need not contain a single error — the repair then "fixes" a warning and
-    # the gate fails again identically. Keep the ERROR blocks instead, and only
-    # fall back to the tail when there are none (a FAILED with no error[E…]).
-    blocks: list[str] = re.split(r"\n(?=" + chr(0x2716) + r" Error: |" + chr(0x26A0) + r" warning\[)", out);
-    errs: list[str] = [b for b in blocks if re.search(r"error\[E\d+\]", b)];
-    if not errs { return out[-budget:]; }
-    kept: list[str] = [];
-    used = 0;
-    for b in errs {
-        if used + len(b) > budget { break; }
-        kept.append(b);
-        used += len(b);
-    }
-    if not kept { kept = [errs[0][:budget]]; }
-    dropped = len(errs) - len(kept);
-    tail = ("\n\n... and " + str(dropped) + " more error(s)") if dropped > 0 else "";
-    return "\n".join(kept).strip() + tail;
-}
-
-def compile_gate(ir_text: str, name: str, check: bool = True) -> CompileVerdict {
-    # COMPILE: the AG-IR must lower mechanically and type-check with zero errors.
-    osp = "";
     try {
-        osp = str(transpile_ir(ir_text, name));
-    } except Exception as e {
-        return CompileVerdict(ok=False, errors="transpile failed: " + str(traceback.format_exc())[-1200:]);
-    }
-    if "def run(" not in osp {
-        return CompileVerdict(ok=False, module_src=osp, errors="lowered module has no run() entrypoint");
-    }
-    # The mechanical half is permissive: unparseable/empty IR still lowers to a
-    # bare module whose run() returns "". That is a SILENT SUCCESS — fail loud
-    # instead (the same choice sigil's _lower makes): require ≥1 lowered node.
-    if "can n_" not in osp {
-        return CompileVerdict(ok=False, module_src=osp, errors="lowered module has no nodes (empty/unparseable IR)");
-    }
-    # A tool whose body did not parse lowers to a stub that raises SyntaxError —
-    # valid Python, so `jac check` below passes and the skill would ship FAITHFUL
-    # and die on first use. Reject it here, naming the tool and the line.
-    _bad: list[str] = unparseable_tools(osp);
-    if _bad {
-        return CompileVerdict(ok=False, module_src=osp, errors="\n".join(_bad));
-    }
-    if not check { return CompileVerdict(ok=True, module_src=osp); }
-    tmp = tempfile.mkdtemp(prefix="sigil_g4_");
-    path = os.path.join(tmp, re.sub(r"[^0-9a-zA-Z_]", "_", str(name)) + ".jac");
-    try {
-        with open(path, "w") as f { f.write(osp); }
-        (jac_argv, jac_env) = jac_command();
-        if not jac_argv { jac_argv = [_jac_bin()]; jac_env = dict(os.environ); }
-        r = subprocess.run(jac_argv + ["check", path], capture_output=True, text=True, timeout=180, env=jac_env);
-        out = str(r.stdout) + "\n" + str(r.stderr);
-        n_err = len(re.findall(r"error\[E\d+\]", out));
-        if (n_err > 0) or ("FAILED" in out and "PASSED" not in out) {
-            return CompileVerdict(ok=False, module_src=osp, errors=f"jac check: {n_err} error(s)\n{_diagnostic(out)}");
-        }
-        return CompileVerdict(ok=True, module_src=osp);
-    } except Exception as e {
-        return CompileVerdict(ok=False, module_src=osp, errors="jac check could not run: " + str(e)[:400]);
-    } finally {
-        try { shutil.rmtree(tmp); } except Exception {  }
-    }
+        ct: dict[str, any] = dict(g4_verdict(ir_text).get("carry_types") or {});
+        fixes = [str(f) for f in list(ct.get("fixes") or [])];
+        if not fixes { return {"ir_text": ir_text, "fixes": []}; }
+        return {"ir_text": str(ct.get("agir") or ir_text), "fixes": fixes};
+    } except LowerError { return {"ir_text": ir_text, "fixes": []}; }
 }
 
 

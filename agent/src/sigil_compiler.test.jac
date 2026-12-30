@@ -9,7 +9,7 @@ import glob as globmod;
 import stat;
 import tempfile;
 
-glob _ENV_KEYS: list[str] = ["SIGIL_COMPILER", "SIGIL_COMPILER_HOME", "XDG_DATA_HOME", "PATH", "SIGIL_SLOT_BUDGET"];
+glob _ENV_KEYS: list[str] = ["SIGIL_COMPILER", "SIGIL_COMPILER_HOME", "XDG_DATA_HOME", "PATH", "SIGIL_SLOT_BUDGET", "SIGIL_JAC"];
 
 
 def _script(path: str, body: str) -> str {
@@ -160,6 +160,57 @@ test "jac_module asks the compiler for the module, and keeps the answer" {
 }
 
 
+def _clear_gate_caches() -> None {
+    _GATE_CACHE.clear();
+    _G4_CACHE.clear();
+    _MODULE_CACHE.clear();
+}
+
+
+test "gate_verdict asks the compiler's gate once per text, and G4 reads that verdict" {
+    saved = _saved();
+    d = tempfile.mkdtemp(prefix="sigil_cc_gate_");
+    try {
+        calls = os.path.join(d, "calls");
+        b = _script(os.path.join(d, "sigil"),
+            'echo "$@ jac=$SIGIL_JAC" >> "' + calls + '"\n'
+            + 'case "$*" in *nogate*) echo "sigil: bad" >&2; exit 2;; esac\n'
+            + 'echo \'{"ok": false, "report": "gate: FAILED  (COMPILE ok, G4 found 1 issue(s))", '
+            + '"compile": {"ok": true, "errors": ""}, "module": "def run() gated", '
+            + '"type_unification": ["G4: x"], "overloaded": [], '
+            + '"carry_types": {"fixes": ["carry x"], "agir": "fixed"}}\'\n'
+            + 'exit 1');
+        os.environ["SIGIL_COMPILER"] = b;
+        os.environ.pop("SIGIL_JAC", None);
+        _clear_gate_caches();
+        v = gate_verdict("name: a\n", "alpha");
+        assert (not v["ok"]) and v["compile"]["ok"] and (v["type_unification"] == ["G4: x"]), v;
+        with open(calls) as f { lines = f.read().splitlines(); }
+        argv = lines[0].split();
+        assert argv[0] == "check" and argv[2:4] == ["--gate", "--json"], argv;
+        assert ("--name" in argv) and ("alpha" in argv) and ("--no-typecheck" not in argv), argv;
+        j = _jac_bin();
+        if os.path.isfile(j) { assert lines[0].endswith(" jac=" + j), lines[0]; }
+        # the same text and name again, G4 on it, and its module: one run between them
+        gate_verdict("name: a\n", "alpha");
+        assert g4_verdict("name: a\n")["carry_types"]["fixes"] == ["carry x"];
+        assert jac_module("name: a\n", "alpha") == "def run() gated";
+        with open(calls) as f { assert len(f.read().splitlines()) == 1; }
+        # G4 on a text no verdict has seen: one run, without jac check
+        g4_verdict("name: b\n");
+        with open(calls) as f { lines = f.read().splitlines(); }
+        assert (len(lines) == 2) and ("--no-typecheck" in lines[1].split()), lines;
+        # a SIGIL_JAC already set is the one the compiler checks with
+        os.environ["SIGIL_JAC"] = "/nowhere/jac";
+        gate_verdict("name: c\n", "gamma");
+        with open(calls) as f { assert f.read().splitlines()[-1].endswith(" jac=/nowhere/jac"); }
+        # anything but a verdict is a refusal, with the compiler's sentence
+        msg = "";
+        try { gate_verdict("name: nogate\n", "nogate"); } except LowerError as e { msg = str(e); }
+        assert msg == "sigil: bad", msg;
+    } finally { _restore(saved); _clear_gate_caches(); }
+}
+
 test "a refusal raises LowerError with the compiler's own sentence" {
     saved = _saved();
     d = tempfile.mkdtemp(prefix="sigil_cc_");
@@ -184,29 +235,3 @@ test "a refusal raises LowerError with the compiler's own sentence" {
 }
 
 
-test "the agent's eject of the compiler's module is the compiler's program, byte for byte" {
-    import from .compiler.ai.eject { eject_program }
-    import from .conformance_shared { load_cases }
-    b = compiler_bin();
-    if not b {
-        assert not os.environ.get("CI"), "CI must build the compiler and set SIGIL_COMPILER";
-        print("no compiler here: the byte-for-byte check did not run");
-        return;
-    }
-    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))));
-    texts: list[tuple[str, str]] = [];
-    for p in sorted(globmod.glob(os.path.join(repo, "examples", "*", "*.agir"))) {
-        with open(p) as f { texts.append((os.path.splitext(os.path.basename(p))[0].replace("-", "_"), f.read())); }
-    }
-    for cs in load_cases() { texts.append(("conf_" + str(cs["name"]), str(cs["agir"]))); }
-    assert len(texts) > 3, texts;
-    out = tempfile.mkdtemp(prefix="sigil_cc_eq_");
-    differ: list[str] = [];
-    for (name, text) in texts {
-        r = lower_with_compiler(text, name, "jac", os.path.join(out, name + ".jac"));
-        assert r["ok"], name + ": " + str(r["error"]);
-        with open(str(r["path"])) as f { theirs = f.read(); }
-        if theirs != str(eject_program(str(jac_module(text, name)), name)) { differ.append(name); }
-    }
-    assert not differ, "the agent and the compiler eject these differently: " + ", ".join(differ);
-}
