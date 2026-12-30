@@ -627,6 +627,14 @@ impl test_require_typecheck_fails_a_check_with_no_jac -> None {
         assert rc == 1, out + err;
         d = json.loads(out);
         assert (not d["ok"]) and (not d["typechecked"]), out;
+        (rc, out, err) = _run(["check", good, "--gate"]);
+        assert rc == 0, out + err;
+        (rc, out, err) = _run(["check", good, "--gate", "--require-typecheck", "--json"]);
+        assert rc == 1, out + err;
+        d = json.loads(out);
+        assert (not d["ok"]) and (not d["typechecked"]) and ("type-check: FAILED" in d["report"]), out;
+        (rc, out, err) = _run(["check", good, "--gate", "--no-typecheck", "--require-typecheck"]);
+        assert rc == 2, out + err;
     } finally {
         _env_set(before);
     }

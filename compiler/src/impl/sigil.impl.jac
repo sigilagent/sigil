@@ -63,8 +63,7 @@ impl cmd_check(args: list[str]) -> int {
     (pos, opts) = _parse(args, ["--json", "--gate", "--no-typecheck", "--require-typecheck"], ["--target", "--name"]);
     if len(pos) != 1 {
         print(
-            "usage: sigil check <file.agir> [--target <t>]... [--name <name>] [--json] [--require-typecheck]
-"
+            "usage: sigil check <file.agir> [--target <t>]... [--name <name>] [--json] [--require-typecheck]\n"
                 + "       sigil check <file.agir> --gate [--no-typecheck | --require-typecheck] [--name <name>] [--json]",
             file=sys.stderr,
         );
