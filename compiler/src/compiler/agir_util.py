@@ -75,12 +75,15 @@ def _pathish_carry(name: Any) -> bool:
     return ("path" == nl) or ("filename" == nl)
 
 # Jac/Python reserved words that must not be emitted as bare identifiers.
+# `match` and `case` are soft keywords in Python but keywords in Jac: a carry, a
+# field or a node named either failed to lower (E0013).
 RESERVED: list[Any] = [
     "True", "False", "None", "and", "or", "not", "in", "is", "if", "else",
     "elif", "for", "while", "def", "class", "return", "import", "from", "as",
     "walker", "node", "edge", "obj", "has", "can", "with", "visit", "spawn",
     "report", "root", "global", "nonlocal", "lambda", "del", "try", "except",
-    "async", "await", "yield", "pass", "enum", "sem", "here", "self", "visitor"
+    "async", "await", "yield", "pass", "enum", "sem", "here", "self", "visitor",
+    "match", "case"
 ]
 
 

@@ -202,9 +202,12 @@ class _SigilRecord(dict):
     def __setitem__(self, k, v):
         dict.__setitem__(self, k, v)
         src = self._sigil_src
-        if src is not None and hasattr(src, k):
+        if src is not None:
+            attr = {name: a for a, name in _sigil_field_pairs(src)}.get(k)
+            if attr is None:
+                return
             try:
-                setattr(src, k, _sigil_fit_like(getattr(src, k), v))
+                setattr(src, attr, _sigil_fit_like(getattr(src, attr), v))
             except Exception:
                 pass
 
@@ -259,6 +262,16 @@ def _sigil_abi_fields(v):
         return None
 
 
+def _sigil_field_pairs(v):
+    # (attribute, declared field name) for each field of a declared object. A field
+    # whose name is a keyword in Jac (`case`, `from`) is held under a renamed
+    # attribute (`case_`); the generated module lists those in
+    # _SIGIL_FIELD_ALIASES, and a tool body sees the declared name (ais-spec §7.7).
+    names = _sigil_abi_fields(v) or []
+    alias = (globals().get("_SIGIL_FIELD_ALIASES") or {}).get(type(v).__name__) or {}
+    return [(a, alias.get(a, a)) for a in names]
+
+
 def _sigil_abi_typed(v):
     import enum
     return isinstance(v, enum.Enum) or (_sigil_abi_fields(v) is not None)
@@ -271,11 +284,10 @@ def _sigil_abi_in(v):
     import enum
     if isinstance(v, enum.Enum):
         return _SigilEnumName(v)
-    fields = _sigil_abi_fields(v)
-    if fields is not None:
+    if _sigil_abi_fields(v) is not None:
         rec = _SigilRecord()
-        for k in fields:
-            dict.__setitem__(rec, k, _sigil_abi_in(getattr(v, k, None)))
+        for a, k in _sigil_field_pairs(v):
+            dict.__setitem__(rec, k, _sigil_abi_in(getattr(v, a, None)))
         rec._sigil_src = v
         return rec
     if type(v) in (list, tuple) and any(_sigil_abi_typed(x) for x in v):
@@ -327,7 +339,7 @@ def _sigil_obj_fields(v):
     # A declared object held in a carry, as the mapping of its fields that the
     # generated _sigil_as_<Type> converts from: a returned object is converted
     # (and copied) like the mapping a tool builds, never stored as it is.
-    return {k: getattr(v, k, None) for k in (_sigil_abi_fields(v) or [])}
+    return {k: getattr(v, a, None) for a, k in _sigil_field_pairs(v)}
 
 
 def _sigil_fit_like(cur, v):

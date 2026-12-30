@@ -1590,6 +1590,22 @@ impl _emit_types(ir: any) -> str {
             }
         }
     }
+    aliases: list[str] = [];
+    for kva in _items(types) {
+        if isinstance(kva[1], dict) and (kva[1].get("kind") == "object") {
+            pairs = [
+                (_q(_safe(str(fa[0]))) + ": " + _q(str(fa[0])))
+                for fa in _items(kva[1].get("fields"))
+                if _safe(str(fa[0])) != str(fa[0])
+            ];
+            if pairs {
+                aliases.append(_q(str(kva[0])) + ": {" + _j(", ", pairs) + "}");
+            }
+        }
+    }
+    if aliases {
+        out.append("glob _SIGIL_FIELD_ALIASES: dict[str, any] = {" + _j(", ", aliases) + "};");
+    }
     for kv3 in _items(types) {
         cname = kv3[0];
         ct = kv3[1];
