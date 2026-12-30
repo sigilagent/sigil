@@ -31,13 +31,13 @@ graph spaces {
 }
 
 graph import src {
-    compiler.check ++> sigil { check_report, agir_name, jac_available, all_targets, is_target, lower_jac }
+    compiler.check ++> sigil { check_report, agir_name, jac_available, all_targets, is_target, lower_jac, jac_module }
     compiler.mechanical.targets ++> sigil { eject_to }
     compiler.mechanical.eject ++> sigil { write_program }
     sigil ++> sigil_entry { main }
     sigil ++> sigil_suite { main, skill_text }
     compiler.check ++> sigil_suite { check_report, gate_report, structure, jac_available }
-    compiler.mechanical.compiler ++> sigil_suite { transpile_ir }
+    compiler.mechanical.compiler ++> sigil_suite { transpile_ir, _guard_expr, _looks_python, _body_lines, _py_ok, _items, _rewrite_exec_subprocess }
     compiler.mechanical.eject ++> sigil_suite { eject_program }
     sigil_agir_yaml ++> compiler.check { load_agir }
     sigil_ais ++> sigil_agir_yaml { canonicalize_ais }

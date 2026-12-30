@@ -44,3 +44,37 @@ case) or the checker is wrong (fix the checker).
 ESCALATE and `recover:` (ais-spec §4.6, §10.6) each have rules the lowering cannot
 enforce by itself: a program that breaks one lowers and runs, and does the wrong
 thing. The checker names each one before the gate.
+
+## test_lower_module_writes_the_jac_module_alone
+
+the module the program is made from, byte for byte: no shebang, no MCP server; a refusal exits 1 and names the frame that raised
+
+## test_a_css_at_rule_body_is_an_asset
+
+The back-end's own internals from here on. They were tested in the Sigil agent,
+while it kept a copy of this back-end.
+
+an at-rule body rides along as a string
+
+## test_a_decorated_body_that_does_not_parse
+
+genuinely unparseable, and genuinely Python
+
+## test_a_bare_string_in_a_sequence_section
+
+the mapping form is untouched
+
+## test_guard_paths_take_subscripts_and_get
+
+the shapes that already worked are unchanged
+
+## test_a_sys_executable_subprocess_is_rewritten
+
+Under jac, sys.executable IS the jac binary, and its child cannot see the
+artifact-local .jac/pydeps the preflight installed into (jac ignores
+PYTHONPATH). court-form-filling failed 12/12 calls with No module named
+'pypdf' while pypdf was in the manifest and importable in the parent.
+
+Everything else survives verbatim: kwargs, the result surface, the return. An
+aliased import is the same call. A real binary is a real subprocess and is not
+rewritten.

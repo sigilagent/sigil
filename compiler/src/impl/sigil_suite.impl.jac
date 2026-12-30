@@ -129,6 +129,24 @@ impl test_lower_target_jac_writes_one_runnable_jac -> None {
     raw.decode("utf-8");
 }
 
+impl test_lower_module_writes_the_jac_module_alone -> None {
+    out_dir = tempfile.mkdtemp(prefix="sigil_out_");
+    (rc, out, err) = _run(["lower", _write(LEAN_GOOD), "--target", "jac", "--module", "-o", out_dir]);
+    assert rc == 0, out + err;
+    with open(os.path.join(out_dir, "greet_user.jac"), encoding="utf-8") as f {
+        src = f.read();
+    }
+    assert src == transpile_ir(LEAN_GOOD, "greet_user");
+    assert ("def run(" in src) and ("_mcp_serve" not in src);
+    assert not src.startswith("#!");
+    (rc, out, err) = _run(["lower", _write(LEAN_GOOD), "--target", "adk", "--module", "-o", out_dir]);
+    assert (rc == 2) and ("--module is for --target jac only" in err), out + err;
+    (rc, out, err) = _run(
+        ["lower", _write("name: shout\ntools:\n  - notaname: upcase\nnodes: []\n"), "--target", "jac", "--module", "-o", out_dir]
+    );
+    assert (rc == 1) and ("has no name" in err) and ("[at " in err) and (" in _items]" in err), out + err;
+}
+
 impl test_targets_version_and_help -> None {
     (rc, out, err) = _run(["targets"]);
     assert (rc == 0) and (out.split() == ["adk", "jac", "maf", "openai-agents"]);
@@ -405,4 +423,62 @@ impl _examples -> str {
         }
     }
     return os.path.join(_root(), "examples");
+}
+
+impl test_guard_paths_take_subscripts_and_get -> None {
+    cs = {"ctx": {"type": "dict"}, "n": {"type": "int"}, "rows": {"type": "list"}};
+    assert _guard_expr('ctx["mode"] == "fast"', {}, cs, {}) == 'self.ctx["mode"] == "fast"';
+    assert _guard_expr("ctx.get('n') > 2", {}, cs, {}) == "self.ctx.get('n') > 2";
+    assert _guard_expr("rows[0] != ''", {}, cs, {}) == "self.rows[0] != ''";
+    assert _guard_expr("not ctx['done']", {}, cs, {}) == "not self.ctx['done']";
+    assert _guard_expr("ctx['done']", {}, cs, {}) == "self.ctx['done']";
+    assert _guard_expr("n < ctx['limit']", {}, cs, {}) == "self.n < self.ctx['limit']";
+    assert _guard_expr("ctx['kind'] in {a, b}", {}, cs, {}) == "self.ctx['kind'] in [\"a\", \"b\"]";
+    assert _guard_expr("n < 3", {}, cs, {}) == "self.n < 3";
+    assert _guard_expr("spec.size == 4", {}, cs, {}) == "self.spec.size == 4";
+}
+
+impl test_a_css_at_rule_body_is_an_asset -> None {
+    for css in [
+        "@tailwind base;\n.btn { color: red; }",
+        "@media (min-width: 640px) {\n  .x { display: none }\n}",
+        "@font-face { font-family: X; src: url(x.woff2); }",
+    ] {
+        assert not _looks_python(css), css[:40];
+        out = "\n".join(_body_lines(css, []));
+        assert "raise SyntaxError" not in out, out;
+        assert "non-Python tool body" in out, out;
+    }
+}
+
+impl test_a_decorated_body_that_does_not_parse -> None {
+    body = "@dataclass\nclass Row:\n    a: int =\n";
+    assert not _py_ok(body);
+    assert _looks_python(body);
+    out = "\n".join(_body_lines(body, []));
+    assert "raise SyntaxError" in out, out;
+}
+
+impl test_a_bare_string_in_a_sequence_section -> None {
+    assert _items(["alpha", "beta"]) == [["alpha", {}], ["beta", {}]];
+    assert _items({"a": 1, "b": 2}) == [["a", 1], ["b", 2]];
+    assert _items(None) == [];
+}
+
+impl test_a_sys_executable_subprocess_is_rewritten -> None {
+    body = "import subprocess, sys, os\n"
+        + "proc = subprocess.run([sys.executable, script, pdf_path, out_pdf],\n"
+        + "                      capture_output=True, text=True)\n"
+        + "return proc.stdout if proc.returncode == 0 else proc.stderr";
+    got = _rewrite_exec_subprocess(body);
+    assert "_sigil_run_py([sys.executable, script, pdf_path, out_pdf]" in got, got;
+    assert "subprocess.run(" not in got, got;
+    assert "capture_output=True, text=True" in got, got;
+    assert ("proc.returncode" in got) and ("proc.stdout" in got), got;
+    import ast;
+    ast.parse(got);
+    aliased = "import subprocess as _sp, sys as _sys\nr = _sp.run([_sys.executable, s])";
+    assert "_sigil_run_py([_sys.executable, s])" in _rewrite_exec_subprocess(aliased);
+    binary = "import subprocess\nsubprocess.run([\"pdftotext\", p], capture_output=True)";
+    assert _rewrite_exec_subprocess(binary) == binary;
 }

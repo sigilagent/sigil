@@ -27,6 +27,13 @@ gate type-checks, with a CLI entry added.
 AG-IR text -> one runnable Jac program (`./<name>.jac "<task>"`). The same two
 calls `sigil lower --target jac` makes, and the Sigil agent's `compile -e`.
 
+## jac_module
+
+AG-IR text -> the lowered Jac module alone, before eject adds the header, the MCP
+server and the `with entry` shim. `sigil lower --target jac --module` writes it.
+The Sigil agent asks for this form: it keeps the module, runs it in its own
+process and gates it (the gate reads the module's text), and ejects it itself.
+
 ## guard_subject
 
 The portable guard grammar (ais-spec §5.3): a carry, a negated carry, a carry
