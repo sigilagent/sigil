@@ -2371,3 +2371,79 @@ test "a tool def's defaulted params the sig omits keep their defaults; a require
     exec("\n".join(L[i:j]), ns);
     assert ns["_recalc_probe__impl"]("book.xlsx") == "book.xlsx|30|full|None";
 }
+
+glob BOUND_DEFAULT_IR: str = """---
+name: upcase
+description: Upper-case a text.
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+types: {}
+tools:
+  upcase:
+    sig: "(text, timeout)"
+    surface: SENSE
+    doc: "Upper-case the text."
+    body: |
+      def upcase(text, timeout=30):
+          return "%s|%s" % (text.upper(), timeout)
+  slicer:
+    sig: "(a, b, c)"
+    surface: SENSE
+    doc: "Join three parts."
+    body: |
+      def slicer(a, /, b, c):
+          return "%s-%s-%s" % (a, b, c)
+  spare:
+    sig: "(a, b, c)"
+    surface: SENSE
+    doc: "Positional-only parameters with defaults."
+    body: |
+      def spare(a, b=2, c=3, /):
+          return "%s-%s-%s" % (a, b, c)
+walker:
+  name: UpcaseAgent
+  carries:
+    task: {type: str, role: input}
+    out: {type: str, produced_by: up}
+    out2: {type: str, produced_by: sl}
+    out3: {type: str, produced_by: sp}
+nodes:
+  - {id: up, type: SENSE, owner: code, op: upcase, reads: [task], writes: [out]}
+  - {id: sl, type: SENSE, owner: code, op: slicer, reads: [task], writes: [out2]}
+  - {id: sp, type: SENSE, owner: code, op: spare, reads: [task], writes: [out3]}
+  - {id: done, type: TERMINAL}
+edges:
+  - {from: up, to: sl, modality: mandatory}
+  - {from: sl, to: sp, modality: mandatory}
+  - {from: sp, to: done, modality: mandatory}
+""";
+
+def _impl_ns(src: str, fname: str) -> dict[str, any] {
+    L = src.split("\n");
+    i = next((k for (k, ln) in enumerate(L) if ln.startswith("def _" + fname + "__impl(")), -1);
+    assert i >= 0, fname + ": impl not emitted";
+    j = next((k for (k, ln) in enumerate(L) if k > i and ln.startswith("def ")), len(L));
+    ns: dict[str, any] = {};
+    exec("\n".join(L[i:j]), ns);
+    return ns;
+}
+
+test "a defaulted param in the sig keeps the def's default when the caller leaves it unbound" {
+    # sig (text, timeout), body `def upcase(text, timeout=30)`: the wrapper's
+    # timeout=None was forwarded by name and overrode 30, the recalc failure again
+    src = transpile_ir(BOUND_DEFAULT_IR, "upcase");
+    up = _impl_ns(src, "upcase")["_upcase__impl"];
+    assert up("ab") == "AB|30", up("ab");
+    assert up("ab", None) == "AB|30";
+    assert up("ab", 5) == "AB|5";
+    assert up(text="ab", timeout=0) == "AB|0";
+    # positional-only params: every regular param after them is still passed
+    sl = _impl_ns(src, "slicer")["_slicer__impl"];
+    assert sl("x", "y", "z") == "x-y-z", sl("x", "y", "z");
+    sp = _impl_ns(src, "spare")["_spare__impl"];
+    assert sp("x") == "x-2-3", sp("x");
+    assert sp("x", 9) == "x-9-3";
+    assert sp("x", 9, 8) == "x-9-8";
+}

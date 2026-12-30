@@ -1044,14 +1044,16 @@ impl _delegating_call(body: str, params: list[any]) -> str {
         if isinstance(st, ast.FunctionDef) or isinstance(st, ast.AsyncFunctionDef) {
             _aa = st.args;
             _pos = [str(a.arg) for a in _aa.args];
+            _po = [str(a.arg) for a in _aa.posonlyargs];
+            _allpos = _po + _pos;
             _ndef = len(_aa.defaults);
-            _req = _pos[:len(_pos) - _ndef] if _ndef else _pos;
+            _req = _allpos[:len(_allpos) - _ndef] if _ndef else _allpos;
             _kwreq = [str(a.arg) for (a, d) in zip(_aa.kwonlyargs, _aa.kw_defaults) if d is None];
             cands.append([
                 str(st.name),
                 _pos,
                 _req,
-                [str(a.arg) for a in _aa.posonlyargs],
+                _po,
                 [str(a.arg) for a in _aa.kwonlyargs],
                 _kwreq,
             ]);
@@ -1083,17 +1085,39 @@ impl _delegating_call(body: str, params: list[any]) -> str {
     kwreq: list[any] = pick[5];
     avail: list[any] = [_safe(str(p)) for p in params];
     args_out: list[any] = [];
+    po_opt: list[any] = [];
     for nm in posonly {
         s = _safe(str(nm));
-        args_out.append(s if s in avail else "None");
+        if nm in req {
+            args_out.append(s if s in avail else "None");
+        } elif s in avail {
+            po_opt.append(s);
+        }
     }
-    for nm in list(inner[len(posonly):]) + list(kwonly) {
+    if po_opt {
+        args_out.append(
+            "*(lambda *_a: _a[:([_x is None for _x in _a] + [True]).index(True)])("
+                + _j(", ", po_opt)
+                + ",)"
+        );
+    }
+    opt: list[any] = [];
+    for nm in list(inner) + list(kwonly) {
         s = _safe(str(nm));
         if s in avail {
-            args_out.append(str(nm) + "=" + s);
+            if (nm in req) or (nm in kwreq) {
+                args_out.append(str(nm) + "=" + s);
+            } else {
+                opt.append("(" + _q(str(nm)) + ", " + s + ")");
+            }
         } elif (nm in req) or (nm in kwreq) {
             args_out.append(str(nm) + "=None");
         }
+    }
+    if opt {
+        args_out.append(
+            "**{_k: _v for (_k, _v) in (" + _j(", ", opt) + ",) if _v is not None}"
+        );
     }
     return "    return " + fname + "(" + _j(", ", args_out) + ")";
 }

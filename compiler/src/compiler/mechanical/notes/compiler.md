@@ -536,9 +536,23 @@ wrapper defining the function and returning None — every multi-def code
 tool silently produced nothing. Prefer `run`, else the LAST def (helpers
 are authored above their caller).
 
-positional-only: cannot be named, so keep the positional slot
+positional-only: cannot be named, so keep the positional slot. `inner` is
+`args.args`, which already excludes the positional-only params; slicing
+`len(posonly)` off it again dropped a regular param (`def f(a, /, b, c)` was called
+as `f(a, c=c)`, a TypeError for the missing `b`). The defaults count over
+posonly + args together, so the required set is computed over both. A defaulted
+positional-only param the wrapper has is passed positionally, up to the first one
+that is None: a slot cannot be skipped, so the rest take the def's defaults.
 
 else: defaulted and not supplied -> omitted, the def's default holds
+
+A defaulted param the wrapper DOES have is forwarded only when its value is not
+None. Every wrapper param defaults to None and the walker passes None for a param
+no carry binds (§7.7: a tool receives null exactly when it is unbound), so
+forwarding it by name overrode the def's default all the same: sig `(text,
+timeout)` with `def upcase(text, timeout=30)` ran with timeout=None. The value
+None is therefore read as "unbound" for a param the def defaults; a required param
+is forwarded as it is.
 
 ## _strip_main_guard
 
