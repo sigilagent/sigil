@@ -1,15 +1,15 @@
 # Tests for sigil_compiler — annex of sigil_compiler.jac (`jac test src/sigil_compiler.jac`).
 # The resolution and the parsing run against small fake compilers. The last test
 # runs the real one when there is one (CI builds it and sets SIGIL_COMPILER): the
-# agent's own Jac lowering, which its lift runs in-process, must be the compiler's
-# byte for byte.
+# agent ejects the module the compiler lowers to (eject.jac), and what it ejects must
+# be the program `sigil lower --target jac` writes, byte for byte.
 
 import os;
 import glob as globmod;
 import stat;
 import tempfile;
 
-glob _ENV_KEYS: list[str] = ["SIGIL_COMPILER", "SIGIL_COMPILER_HOME", "XDG_DATA_HOME", "PATH"];
+glob _ENV_KEYS: list[str] = ["SIGIL_COMPILER", "SIGIL_COMPILER_HOME", "XDG_DATA_HOME", "PATH", "SIGIL_SLOT_BUDGET"];
 
 
 def _script(path: str, body: str) -> str {
@@ -131,8 +131,60 @@ test "a file is lowered where it is, and named by the compiler unless a name is 
 }
 
 
-test "the agent's Jac lowering is the compiler's, byte for byte" {
-    import from .compiler.mechanical.compiler { transpile_ir }
+test "jac_module asks the compiler for the module, and keeps the answer" {
+    saved = _saved();
+    d = tempfile.mkdtemp(prefix="sigil_cc_");
+    try {
+        calls = os.path.join(d, "calls");
+        # a fake compiler: writes a module naming its --name to the -o path, logs argv
+        b = _script(os.path.join(d, "sigil"),
+            'echo "$@" >> "' + calls + '"\n'
+            + 'out=""; nm=""; while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; --name) nm="$2"; shift;; esac; shift; done\n'
+            + 'printf "def run() for %s\\n" "$nm" > "$out"');
+        os.environ["SIGIL_COMPILER"] = b;
+        _MODULE_CACHE.clear();
+        assert jac_module("name: a\n", "alpha") == "def run() for alpha\n";
+        with open(calls) as f { argv = f.read().split(); }
+        assert argv[0] == "lower" and argv[2:5] == ["--target", "jac", "--module"], argv;
+        assert argv[-2:] == ["--name", "alpha"], argv;
+        # the same document and name again: answered from the cache, no second run
+        assert jac_module("name: a\n", "alpha") == "def run() for alpha\n";
+        with open(calls) as f { assert len(f.read().splitlines()) == 1; }
+        # another name is another module
+        assert jac_module("name: a\n", "beta") == "def run() for beta\n";
+        # so is another setting the compiler reads: it inherits the environment
+        os.environ["SIGIL_SLOT_BUDGET"] = "0";
+        jac_module("name: a\n", "alpha");
+        with open(calls) as f { assert len(f.read().splitlines()) == 3; }
+    } finally { _restore(saved); _MODULE_CACHE.clear(); }
+}
+
+
+test "a refusal raises LowerError with the compiler's own sentence" {
+    saved = _saved();
+    d = tempfile.mkdtemp(prefix="sigil_cc_");
+    try {
+        b = _script(os.path.join(d, "sigil"),
+            'echo "sigil: could not lower $2: ValueError: entry #1 has no name  [at compiler.impl.jac:107 in _items]" >&2\n'
+            + 'echo "  run \\`sigil check $2\\` for what is wrong with it" >&2\nexit 1');
+        os.environ["SIGIL_COMPILER"] = b;
+        _MODULE_CACHE.clear();
+        msg = "";
+        try { jac_module("tools: [x]\n", "bad"); }
+        except LowerError as e { msg = str(e); }
+        assert msg == "ValueError: entry #1 has no name  [at compiler.impl.jac:107 in _items]", repr(msg);
+        # a refusal is not cached: the next attempt asks again
+        assert not _MODULE_CACHE;
+        os.environ["SIGIL_COMPILER"] = os.path.join(d, "missing");
+        msg = "";
+        try { jac_module("name: a\n", "a"); }
+        except LowerError as e { msg = str(e); }
+        assert "not installed" in msg, msg;
+    } finally { _restore(saved); _MODULE_CACHE.clear(); }
+}
+
+
+test "the agent's eject of the compiler's module is the compiler's program, byte for byte" {
     import from .compiler.ai.eject { eject_program }
     import from .conformance_shared { load_cases }
     b = compiler_bin();
@@ -154,7 +206,7 @@ test "the agent's Jac lowering is the compiler's, byte for byte" {
         r = lower_with_compiler(text, name, "jac", os.path.join(out, name + ".jac"));
         assert r["ok"], name + ": " + str(r["error"]);
         with open(str(r["path"])) as f { theirs = f.read(); }
-        if theirs != str(eject_program(str(transpile_ir(text, name)), name)) { differ.append(name); }
+        if theirs != str(eject_program(str(jac_module(text, name)), name)) { differ.append(name); }
     }
-    assert not differ, "the agent and the compiler lower these differently: " + ", ".join(differ);
+    assert not differ, "the agent and the compiler eject these differently: " + ", ".join(differ);
 }

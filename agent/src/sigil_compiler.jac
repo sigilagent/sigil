@@ -146,3 +146,57 @@ def lower_with_compiler(ir_text: str, name: str, target: str, out: str) -> dict[
         return lower_file_with_compiler(src, name, target, out);
     } finally { shutil.rmtree(tmp, ignore_errors=True); }
 }
+
+
+# The compiler refused to lower an AG-IR (or there is no compiler). Its text is the
+# compiler's own sentence, `<Type>: <what> [at <file>:<line> in <frame>]`: the repair
+# pass hands it to the model as it is.
+class LowerError(Exception) {}
+
+
+# Lowered modules by (AG-IR text, name, SIGIL_* environment). Lowering is a function of
+# those alone: the compiler inherits this process's environment and reads some of it
+# (SIGIL_SLOT_BUDGET shapes every slot's prompt), so a key without it would hand back
+# a module lowered under another setting. The compile loop asks for the same document
+# more than once (autofix lowers the text before and after each fix to prove the fix
+# changed nothing).
+glob _MODULE_CACHE: dict[str, str] = {};
+
+
+# The Jac module the compiler lowers an AG-IR text to: `sigil lower --target jac
+# --module`, the program before eject adds its entry point and MCP server. The
+# agent keeps this form: it runs the module in its own process, its gates read the
+# module's text, and it ejects the module itself. Raises LowerError with the
+# compiler's message when the compiler refuses, or when there is no compiler.
+def jac_module(ir_text: str, name: str) -> str {
+    env = sorted([(str(k), str(v)) for (k, v) in os.environ.items() if str(k).startswith("SIGIL_")]);
+    key = str(name) + "\u0000" + str(env) + "\u0000" + str(ir_text);
+    if key in _MODULE_CACHE { return _MODULE_CACHE[key]; }
+    tmp = tempfile.mkdtemp(prefix="sigil_agent_module_");
+    try {
+        src = os.path.join(tmp, "in.agir");
+        dest = os.path.join(tmp, "out.jac");
+        with open(src, "w", encoding="utf-8") as f { f.write(str(ir_text)); }
+        (rc, so, se) = run_compiler(["lower", src, "--target", "jac", "--module", "-o", dest, "--name", str(name)]);
+        if (rc == 0) and os.path.isfile(dest) {
+            with open(dest, encoding="utf-8") as f { mod = f.read(); }
+            if len(_MODULE_CACHE) >= 64 { _MODULE_CACHE.clear(); }
+            _MODULE_CACHE[key] = mod;
+            return mod;
+        }
+        raise LowerError(_lower_failure(rc, so, se, src));
+    } finally { shutil.rmtree(tmp, ignore_errors=True); }
+}
+
+
+# The compiler's reason, without its `sigil: could not lower <file>: ` prefix (the
+# file is a temporary one) or the hint after it.
+def _lower_failure(rc: int, so: str, se: str, src: str) -> str {
+    if rc == 127 { return se.strip() or no_compiler_message(); }
+    text = se.strip() or so.strip() or ("the compiler exited with status " + str(rc));
+    head = "sigil: could not lower " + src + ": ";
+    if text.startswith(head) { text = text[len(head):]; }
+    hint = text.find("\n  run `sigil check");
+    if hint >= 0 { text = text[:hint]; }
+    return text.strip();
+}

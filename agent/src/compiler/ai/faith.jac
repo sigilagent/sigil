@@ -29,7 +29,7 @@ a free pass.
 
 import re;
 import yaml;
-import from src.compiler.mechanical.compiler { _load_ir }
+import from src.compiler.agir_util { _load_ir }
 import from src.sigil_agir_yaml { dump_agir }
 import from src.sigil_ais { canonical_opcode }
 import from .lift_types { Cohesion, Modality, RuleKind }

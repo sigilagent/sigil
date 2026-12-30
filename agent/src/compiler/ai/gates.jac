@@ -19,7 +19,8 @@ import traceback;
 import yaml;
 # absolute import (main.jac style): a parent-relative `..mechanical` breaks under
 # `jac test`, which roots the package at the module's own directory.
-import from src.compiler.mechanical.compiler { transpile_ir, _load_ir, unparseable_tools }
+import from src.sigil_compiler { jac_module as transpile_ir }
+import from src.compiler.agir_util { _load_ir, unparseable_tools }
 import from src.sigil_agir_yaml { dump_agir }
 import from src.compiler.mechanical.envbind { extract_manifest, probe_manifest, scraped_path_inputs }
 import from src.compiler.mechanical.concurrency { extract_concurrency }

@@ -82,8 +82,8 @@ jobs:
         run: jac --version
 
       # The agent lowers for a person through the compiler (src/sigil_compiler.jac),
-      # and a test holds the agent's own Jac lowering, which its lift runs in-process,
-      # to the compiler's byte for byte. Both need the compiler from this commit.
+      # and its lift lowers each candidate to a Jac module with it (`sigil lower
+      # --target jac --module`). The tests need the compiler from this commit.
       - name: Build the compiler (compiler/, with neojac)
         run: ../.github/scripts/build-compiler.sh
 
@@ -138,11 +138,12 @@ jobs:
         run: printf '/exit\n' | jac run --no-serve src/main.jac -- chat
 
       # The agent lives in the src/ package. `src/*.test.jac` picks up every annex
-      # test (present and future) automatically; report_fix_tests.jac and
-      # lowering_fix_tests.jac are standalone regression suites (non-annex names),
-      # so they are named explicitly.
+      # test (present and future) automatically; report_fix_tests.jac,
+      # lowering_fix_tests.jac and jac_backend_tests.jac are standalone regression
+      # suites (non-annex names), so they are named explicitly. The last two lower
+      # through the compiler built above.
       - name: Run test suite
-        run: jac test src/*.test.jac src/report_fix_tests.jac src/lowering_fix_tests.jac
+        run: jac test src/*.test.jac src/report_fix_tests.jac src/lowering_fix_tests.jac src/jac_backend_tests.jac
       # The mechanical compiler's own tests. They were never in this file, and
       # compiler.test.jac had stopped importing (a relative import past the package
       # root) without anyone seeing, so a change to the lowering it pins went through

@@ -7,9 +7,11 @@ classic compiler:
 src/compiler/
   check.jac          gate_report: the compile oracle on one AG-IR text,
                      shared by `sigil-agent gate` and the Studio editor
-  mechanical/        the LOWER back-end — deterministic, judgment-free
-    compiler.jac       transpile_ir(ir_text, name) -> .jac source
-    assets/            runtime helpers injected verbatim into generated modules
+  agir_util.jac      small readers of an AG-IR, a tool signature or a lowered module
+  mechanical/        what the lift needs around lowering (lowering itself is the compiler's)
+    envbind.jac        a module's environment: its dependency manifest and probe
+    toolib.jac         the builtin tools a code node may bind by name
+    pyembed.jac        Python blocks in a Jac module (eject embeds the MCP server)
     jacbin.jac         where `jac check` comes from
   ai/                the LIFT front-end — authors the AG-IR under a faithfulness constraint
     lift_types.jac     Rule / RuleSet / verdicts — the typed vocabulary
@@ -26,13 +28,16 @@ src/compiler/
 ```
 
 The compiler, `sigil` (`check` and `lower` over an AG-IR that already exists, with
-no model call), is its own program: `compiler/` at the repository root. It carries
-the back-end half of this tree and none of the lift, and it alone lowers to the
-agent frameworks (Google ADK, the OpenAI Agents SDK, Microsoft Agent Framework).
-The agent keeps the Jac back-end here because its lift runs it on every candidate
-AG-IR; what it hands a person for a target (`sigil-agent lower`, `compile
---target`) comes from the compiler, through src/sigil_compiler.jac. CI holds this
-copy to the compiler's output, byte for byte, on every example and conformance case.
+no model call), is its own program: `compiler/` at the repository root. It alone
+lowers, to Jac and to the agent frameworks (Google ADK, the OpenAI Agents SDK,
+Microsoft Agent Framework); the agent keeps no copy of any back-end. Everything goes
+through src/sigil_compiler.jac. The lift asks for each candidate's Jac module with
+`sigil lower --target jac --module` (`jac_module`, one process per new document,
+about 0.15 s; a repeat is answered from a cache), gates that module's text, and the
+agent ejects it itself (ai/eject.jac). What it hands a person for a framework target
+(`sigil-agent lower`, `compile --target`) is the compiler's output as it is. CI holds
+the agent's eject to the compiler's program, byte for byte, on every example and
+conformance case.
 
 Wiring: there is ONE compile pathway. `sigil-agent compile` and `sigil-agent register-skill
 <SKILL.md>` both run `compile_skill` (raise2 by default; `SIGIL_FRONTEND=legacy|staged`

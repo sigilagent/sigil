@@ -24,7 +24,7 @@ import re;
 
 import ast;
 
-import from .compiler.mechanical.compiler { transpile_ir }
+import from .sigil_compiler { jac_module as transpile_ir }
 import from .compiler.mechanical.pyembed { embedded_py }
 
 import from .lowering_fix_tests_py { _runtime_ns, _asset_text, _budget_probe }
@@ -1738,7 +1738,7 @@ test "the dependency preflight captures every pip call it makes" {
 }
 
 test "the tuning hooks are default-on with an opt-out, and SIGIL_THINK stays opt-in" {
-    rt = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "compiler", "mechanical", "assets", "osp_runtime.py.txt")).read();
+    rt = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "compiler", "src", "compiler", "mechanical", "assets", "osp_runtime.py.txt")).read();
     # the Popen patch is global, so it has a switch; so does the litellm hook (its
     # reasoning-token floor), and with SIGIL_THINK unset AND the floor off it is not
     # installed at all
@@ -1828,7 +1828,7 @@ test "a single-write record list returns list of the element obj" {
 }
 
 test "record field lists are taken only from explicit prose" {
-    import from .compiler.mechanical.compiler { _record_fields }
+    import from .compiler.agir_util { _record_fields }
     assert _record_fields("Each record has story_id, title and url.") == ["story_id", "title", "url"];
     assert _record_fields("Output a list of {sheet, cell, value, comment}.") == ["sheet", "cell", "value", "comment"];
     assert _record_fields("Each record has a short title and some notes about it.") == [];
@@ -1887,7 +1887,7 @@ edges: []
 """;
 
 test "an unparseable tool body is named as a gate error, not shipped as a stub" {
-    import from .compiler.mechanical.compiler { unparseable_tools }
+    import from .compiler.agir_util { unparseable_tools }
     src = transpile_ir(BAD_BODY_IR, "bad");
     assert "raise SyntaxError(" in src, "the stub still refuses at run time";
     bad = unparseable_tools(src);

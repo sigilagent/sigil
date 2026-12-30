@@ -25,7 +25,8 @@ Three passes, straight from the 33-skill batch's failure classes:
 import os;
 import re;
 import yaml;
-import from src.compiler.mechanical.compiler { _load_ir, transpile_ir, _parse_sig, _pathish_carry, _py_ok, is_path_param }
+import from src.sigil_compiler { jac_module as transpile_ir }
+import from src.compiler.agir_util { _load_ir, _parse_sig, _pathish_carry, _py_ok, is_path_param }
 import from src.compiler.mechanical.envbind { scraped_path_inputs, path_ext_hint, _unguarded_read_tools }
 import from src.compiler.mechanical.toolib { builtin }
 import from src.sigil_agir_yaml { dump_agir, strict_parses }

@@ -15,7 +15,8 @@ import os;
 import json;
 import from .sigil_mcp { digest, tools_for }
 import from .sigil_claude_cc { install as install_claude_cc, is_claude_cc }
-import from .compiler.mechanical.compiler { transpile_ir, unparseable_tools }
+import from .sigil_compiler { jac_module as transpile_ir, LowerError }
+import from .compiler.agir_util { unparseable_tools }
 import from .compiler.mechanical.toolib { builtin_catalogue }
 import from .sigil_runtime {
     write_module, execute_module, default_contract, repo_root, agir_name, install_osp,
@@ -146,7 +147,10 @@ def _transpile_error(e: any) -> str {
     # integers or slices, not dict` names no section and no shape, so repair
     # re-authored the same mistake every round and the run died three identical
     # deaths. Carry the exception type and the transpiler frame that raised it, so
-    # both the model and a human reading the CLI have somewhere to start.
+    # both the model and a human reading the CLI have somewhere to start. The
+    # compiler's refusal already says all three (`<Type>: <what> [at <file>:<line>
+    # in <frame>]`); it is handed on as it is.
+    if isinstance(e, LowerError) { return str(e)[:600]; }
     import traceback;
     where = "";
     try {
