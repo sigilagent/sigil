@@ -702,6 +702,18 @@ impl compile_gate(ir_text: str, name: str, check: bool = True) -> CompileVerdict
                 ok=False, module_src=osp, errors=f"jac check: {n_err} error(s)\n{_diagnostic(out)}"
             );
         }
+        if r.returncode != 0 {
+            return CompileVerdict(
+                ok=False,
+                module_src=osp,
+                errors="jac check could not type-check: "
+                    + " ".join(jac_argv)
+                    + " exited "
+                    + str(r.returncode)
+                    + " with no diagnostic\n"
+                    + out.strip()[-1200:],
+            );
+        }
         return CompileVerdict(ok=True, module_src=osp);
     } except Exception as e {
         return CompileVerdict(

@@ -7,8 +7,16 @@ impl version -> str {
 }
 
 impl _read(path: str) -> str {
-    with open(path, encoding="utf-8") as f {
-        return f.read();
+    data = b"";
+    with open(path, "rb") as f {
+        data = f.read();
+    }
+    try {
+        return data.decode("utf-8");
+    } except UnicodeDecodeError as e {
+        raise UnicodeDecodeError(
+            "utf-8", data, e.start, e.end, path + " is not UTF-8 text"
+        );
     }
 }
 
@@ -52,11 +60,12 @@ impl _opt(opts: dict[str, list[str]], names: list[str]) -> str {
 }
 
 impl cmd_check(args: list[str]) -> int {
-    (pos, opts) = _parse(args, ["--json", "--gate", "--no-typecheck"], ["--target", "--name"]);
+    (pos, opts) = _parse(args, ["--json", "--gate", "--no-typecheck", "--require-typecheck"], ["--target", "--name"]);
     if len(pos) != 1 {
         print(
-            "usage: sigil check <file.agir> [--target <t>]... [--name <name>] [--json]\n"
-                + "       sigil check <file.agir> --gate [--no-typecheck] [--name <name>] [--json]",
+            "usage: sigil check <file.agir> [--target <t>]... [--name <name>] [--json] [--require-typecheck]
+"
+                + "       sigil check <file.agir> --gate [--no-typecheck | --require-typecheck] [--name <name>] [--json]",
             file=sys.stderr,
         );
         return 2;
@@ -68,7 +77,16 @@ impl cmd_check(args: list[str]) -> int {
             print("sigil: --gate checks the gate alone and lowers to no target", file=sys.stderr);
             return 2;
         }
+        if ("--no-typecheck" in opts) and ("--require-typecheck" in opts) {
+            print("sigil: --no-typecheck and --require-typecheck contradict each other", file=sys.stderr);
+            return 2;
+        }
         v = gate_verdict(text, name, jac_available() and ("--no-typecheck" not in opts));
+        if v["ok"] and (not v["typechecked"]) and ("--require-typecheck" in opts) {
+            v["ok"] = False;
+            v["report"] = str(v["report"])
+                + "\ntype-check: FAILED  (--require-typecheck: no jac to check with; set SIGIL_JAC or put jac on PATH)";
+        }
         if "--json" in opts {
             print(json.dumps(v, indent=2));
         } else {
@@ -91,6 +109,11 @@ impl cmd_check(args: list[str]) -> int {
         }
     }
     r = check_report(text, name, targets, jac_available());
+    if r["ok"] and (not r["typechecked"]) and ("--require-typecheck" in opts) {
+        r["ok"] = False;
+        r["report"] = str(r["report"])
+            + "\ntype-check: FAILED  (--require-typecheck: no jac to check with; set SIGIL_JAC or put jac on PATH)";
+    }
     if "--json" in opts {
         print(
             json.dumps(
@@ -251,6 +274,15 @@ impl main(argv: list[str]) -> int {
     } except FileNotFoundError as e {
         print("sigil: no such file: " + str(e.filename), file=sys.stderr);
         return 2;
+    } except OSError as e {
+        print("sigil: " + str(e.filename) + ": " + str(e.strerror), file=sys.stderr);
+        return 2;
+    } except UnicodeDecodeError as e {
+        print(
+            "sigil: " + str(e.reason) + " (byte " + hex(e.object[e.start]) + " at offset " + str(e.start) + ")",
+            file=sys.stderr,
+        );
+        return 1;
     } except ValueError as e {
         print("sigil: " + str(e), file=sys.stderr);
         return 2;

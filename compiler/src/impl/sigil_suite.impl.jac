@@ -559,3 +559,106 @@ impl test_a_sys_executable_subprocess_is_rewritten -> None {
     binary = "import subprocess\nsubprocess.run([\"pdftotext\", p], capture_output=True)";
     assert _rewrite_exec_subprocess(binary) == binary;
 }
+
+impl _env_set(changes: dict[str, any]) -> dict[str, any] {
+    before: dict[str, any] = {k: os.environ.get(k) for k in changes};
+    for (k, v) in changes.items() {
+        if v is None {
+            os.environ.pop(k, None);
+        } else {
+            os.environ[k] = str(v);
+        }
+    }
+    return before;
+}
+
+impl _failing_jac(rc: int) -> str {
+    d = tempfile.mkdtemp(prefix="sigil_jac_");
+    if sys.platform == "win32" {
+        p = os.path.join(d, "jac.cmd");
+        with open(p, "w") as f {
+            f.write("@exit /b " + str(rc) + "\r\n");
+        }
+        return p;
+    }
+    p = os.path.join(d, "jac");
+    with open(p, "w") as f {
+        f.write("#!/bin/sh\nexit " + str(rc) + "\n");
+    }
+    os.chmod(p, 0o755);
+    return p;
+}
+
+impl test_a_checker_that_fails_or_is_missing_does -> None {
+    good = _write(LEAN_GOOD);
+    for jac in [_failing_jac(1), _failing_jac(3), os.path.join(tempfile.mkdtemp(), "no-such-jac")] {
+        before = _env_set({"SIGIL_JAC": jac});
+        try {
+            assert jac_available(), jac;
+            r = gate_report(LEAN_GOOD, "greet_user", True);
+            assert not r["ok"], r["report"];
+            assert "could not" in r["report"], r["report"];
+            (rc, out, err) = _run(["check", good, "--json"]);
+            assert rc == 1, out + err;
+            d = json.loads(out);
+            assert not d["ok"], out;
+            assert "gate: ok" not in d["report"], out;
+        } finally {
+            _env_set(before);
+        }
+    }
+}
+
+impl test_require_typecheck_fails_a_check_with_no_jac -> None {
+    home = tempfile.mkdtemp(prefix="sigil_home_");
+    before = _env_set(
+        {"SIGIL_JAC": None, "PATH": home, "HOME": home, "USERPROFILE": home}
+    );
+    try {
+        assert not jac_available(), "a jac was found with PATH and HOME empty";
+        good = _write(LEAN_GOOD);
+        (rc, out, err) = _run(["check", good]);
+        assert rc == 0, out + err;
+        assert "not type-checked" in out, out;
+        (rc, out, err) = _run(["check", good, "--require-typecheck"]);
+        assert rc == 1, out + err;
+        assert "type-check: FAILED" in out, out;
+        (rc, out, err) = _run(["check", good, "--require-typecheck", "--json"]);
+        assert rc == 1, out + err;
+        d = json.loads(out);
+        assert (not d["ok"]) and (not d["typechecked"]), out;
+    } finally {
+        _env_set(before);
+    }
+}
+
+impl test_an_input_file_that_cannot_be_read_exits_2 -> None {
+    d = tempfile.mkdtemp(prefix="sigil_in_");
+    for verb in [["check"], ["lower", "--target", "adk", "-o", tempfile.mkdtemp()]] {
+        (rc, out, err) = _run([verb[0], d] + verb[1:]);
+        assert rc == 2, verb[0] + " on a directory: " + str(rc) + " " + out + err;
+        assert (d in err) and ("Traceback" not in err), err;
+    }
+    raw = os.path.join(d, "latin1.agir");
+    with open(raw, "wb") as f {
+        f.write(LEAN_GOOD.replace("Greet a user", "Gr\u00fc\u00dfe a user").encode("latin-1"));
+    }
+    for verb in [["check"], ["lower", "--target", "adk", "-o", tempfile.mkdtemp()]] {
+        (rc, out, err) = _run([verb[0], raw] + verb[1:]);
+        assert rc == 1, verb[0] + " on latin-1: " + str(rc) + " " + out + err;
+        assert ("latin1.agir is not UTF-8 text" in err) and ("Traceback" not in err), err;
+    }
+    if sys.platform != "win32" {
+        locked = _write(LEAN_GOOD, "locked.agir");
+        os.chmod(locked, 0);
+        try {
+            if not os.access(locked, os.R_OK) {
+                (rc, out, err) = _run(["check", locked]);
+                assert rc == 2, str(rc) + " " + out + err;
+                assert (locked in err) and ("Traceback" not in err), err;
+            }
+        } finally {
+            os.chmod(locked, 0o644);
+        }
+    }
+}

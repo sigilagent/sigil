@@ -222,6 +222,16 @@ def test_check_names_what_is_wrong_with_a_recover -> None;
 
 def test_check_requires_an_escalate_s_outcome_to_be -> None;
 
+def _env_set(changes: dict[str, any]) -> dict[str, any];
+
+def _failing_jac(rc: int) -> str;
+
+def test_a_checker_that_fails_or_is_missing_does -> None;
+
+def test_require_typecheck_fails_a_check_with_no_jac -> None;
+
+def test_an_input_file_that_cannot_be_read_exits_2 -> None;
+
 def _root -> str;
 
 def _examples -> str;
@@ -307,6 +317,18 @@ glob SUITE: list[tuple[str, any]] = [
     (
         "a sys.executable subprocess is rewritten to the in-process runner",
         test_a_sys_executable_subprocess_is_rewritten,
+    ),
+    (
+        "a type-checker that fails or is missing does not count as a type-check",
+        test_a_checker_that_fails_or_is_missing_does,
+    ),
+    (
+        "--require-typecheck fails a check that had no jac to type-check with",
+        test_require_typecheck_fails_a_check_with_no_jac,
+    ),
+    (
+        "an input that cannot be read exits 2, one that is not UTF-8 exits 1",
+        test_an_input_file_that_cannot_be_read_exits_2,
     ),
 ];
 

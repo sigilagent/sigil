@@ -5,6 +5,29 @@
 The version this build carries: [project] version of the repo's jac.toml, which
 the build embeds (JAC_TOML), so a moved binary still knows it.
 
+## _read
+
+The input file as text. A file that is not UTF-8 raises UnicodeDecodeError with the
+path in its reason, so main can name the file: the file is what is wrong, so that
+exits 1, like any other AG-IR that fails. A file that cannot be opened (missing, a
+directory, no permission) raises the OSError open gave, which carries the path:
+that is a bad argument, so main exits 2.
+
+## cmd_check
+
+`--require-typecheck` turns a check that passed without a type-check (no jac to
+check with) into a failure, for a pipeline that installed jac on purpose and must
+not pass quietly when it is not found. Without it the check passes and the gate
+line says the type-check did not run, as the guide documents.
+
+## main
+
+Exit status: 0 ok, 1 the AG-IR failed (or is not UTF-8 text), 2 the command line
+was wrong. An input file that is missing or cannot be read is part of the command
+line (the guide says so), so every OSError is a 2 with the path and the reason, not
+a traceback. UnicodeDecodeError is a ValueError, so it is caught before ValueError
+(the unknown options and missing values `_parse` raises, which are 2).
+
 ## _parse
 
 argv after the verb -> (positional args, {flag: [values]}). Flags in `multi` may
