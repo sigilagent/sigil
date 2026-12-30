@@ -1259,6 +1259,14 @@ with entry:__main__ {
                 }
                 i += 1;
             }
+            # an unknown --target is a bad command line, and the lift is expensive:
+            # refuse it before the lift, not after
+            import from src.sigil_compiler { compile_target_error }
+            target_err = compile_target_error(adk_target);
+            if target_err {
+                print(target_err, file=sys.stderr);
+                sys.exit(2);
+            }
             # resolve both against the directory the user typed them in, not the
             # project dir this process pinned itself to
             path = user_path(path);
@@ -1373,21 +1381,18 @@ with entry:__main__ {
                 if adk_target and (adk_target != "jac") and r.get("agir") {
                     # The framework package is the compiler's (`sigil lower`): the
                     # agent lowered the skill to AG-IR, the compiler lowers that.
-                    import from src.sigil_compiler { lower_file_with_compiler, is_framework_target, FRAMEWORK_TARGETS }
-                    if not is_framework_target(adk_target) {
-                        print("  (note: unknown --target '" + adk_target + "'; one of " + ", ".join(FRAMEWORK_TARGETS) + ")");
+                    # (the target was checked before the lift)
+                    import from src.sigil_compiler { lower_file_with_compiler }
+                    # beside the ejected program, else where the command was typed
+                    # (this process runs in the project dir, not there)
+                    adk_dir = user_path(adk_target_out) if adk_target_out else (
+                        os.path.dirname(eject_path) if eject_path else (_PWD0 or os.getcwd()));
+                    adk_res = lower_file_with_compiler(str(r["agir"]), str(r["signature"]), adk_target, adk_dir);
+                    if adk_res["ok"] {
+                        print("lowered to " + str(adk_res["target"]) + ": " + str(adk_res["path"]));
+                        for adk_dev in list(adk_res["deviations"] or []) { print("  (deviation) " + str(adk_dev)); }
                     } else {
-                        # beside the ejected program, else where the command was typed
-                        # (this process runs in the project dir, not there)
-                        adk_dir = user_path(adk_target_out) if adk_target_out else (
-                            os.path.dirname(eject_path) if eject_path else (_PWD0 or os.getcwd()));
-                        adk_res = lower_file_with_compiler(str(r["agir"]), str(r["signature"]), adk_target, adk_dir);
-                        if adk_res["ok"] {
-                            print("lowered to " + str(adk_res["target"]) + ": " + str(adk_res["path"]));
-                            for adk_dev in list(adk_res["deviations"] or []) { print("  (deviation) " + str(adk_dev)); }
-                        } else {
-                            print("  (not lowered to " + adk_target + ": " + str(adk_res["error"]) + ")");
-                        }
+                        print("  (not lowered to " + adk_target + ": " + str(adk_res["error"]) + ")");
                     }
                 }
             }

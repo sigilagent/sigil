@@ -235,3 +235,30 @@ test "a refusal raises LowerError with the compiler's own sentence" {
 }
 
 
+test "compile --target takes jac and the framework targets, and names an unknown one" {
+    for t in ["", "jac", "adk", "maf", "openai-agents", "google-adk", "ADK"] {
+        assert compile_target_error(t) == "", t;
+    }
+    err = compile_target_error("langgraph");
+    assert ("unknown --target 'langgraph'" in err) and ("openai-agents" in err), err;
+}
+
+
+test "compile refuses an unknown --target before the lift, and exits 2" {
+    # Before the lift: SIGIL_REQUIRE_CONNECTION=0 lets the command past the
+    # connection check, so a target checked only after the lift would reach the model
+    # here (and fail some other way, or hang until the timeout).
+    import subprocess;
+    import from .sigil_runtime { _jac_bin }
+    d = tempfile.mkdtemp(prefix="sigil_cc_target_");
+    skill = os.path.join(d, "SKILL.md");
+    with open(skill, "w") as f { f.write("---\nname: hello\ndescription: Say hello.\n---\n# Hello\n\nSay hello.\n"); }
+    env = dict(os.environ);
+    env.update({"SIGIL_HOME": os.path.join(d, "home"), "SIGIL_NO_DAEMON": "1", "SIGIL_NO_SERVE": "1",
+                "SIGIL_REQUIRE_CONNECTION": "0"});
+    main = os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.jac");
+    r = subprocess.run([_jac_bin(), "run", "--no-serve", main, "--", "compile", skill, "--target", "langgraph"],
+                       capture_output=True, text=True, timeout=600, env=env, stdin=subprocess.DEVNULL);
+    assert r.returncode == 2, str(r.returncode) + "\n" + r.stdout[-1500:] + r.stderr[-1500:];
+    assert "unknown --target 'langgraph'" in r.stderr, r.stderr[-1500:];
+}

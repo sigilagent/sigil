@@ -41,6 +41,16 @@ def is_framework_target(target: str) -> bool {
 }
 
 
+# What is wrong with `compile --target <t>`, or "" when nothing is: an empty target
+# (no --target), jac, or a framework the compiler lowers to. Checked before the lift,
+# which is the expensive part, so a misspelt target costs nothing.
+def compile_target_error(target: str) -> str {
+    t = str(target).lower();
+    if (not t) or (t == "jac") or is_framework_target(t) { return ""; }
+    return "compile: unknown --target '" + str(target) + "' (one of " + ", ".join(FRAMEWORK_TARGETS) + ")";
+}
+
+
 # The file that runs: `p`, or `p.exe` beside it.
 def _exe(p: str) -> str {
     if not p { return ""; }
