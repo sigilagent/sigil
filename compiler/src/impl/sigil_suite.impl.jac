@@ -739,6 +739,16 @@ tools:
     assert "\"other\", 0, True), self.other)" in src;
 }
 
+impl test_check_parses_the_ejected_jac_program -> None {
+    if not jac_available() {
+        return;
+    }
+    assert jac_parse_error("with entry {\n    print(1);\n}\n", "fine") == "";
+    assert "does not parse" in jac_parse_error("with entry {\n    print(1\n}\n", "broken");
+    (rc, out, err) = _run(["check", _write(LEAN_GOOD), "--target", "jac", "--name", "say \"hi\""]);
+    assert (rc == 1) and ("target jac: FAILED" in out) and ("does not parse" in out), out + err;
+}
+
 impl test_a_program_is_named_by_its_document -> None {
     body = LEAN_GOOD.split("---\n", 2)[2];
     assert "  name: GreetUserAgent" in body;

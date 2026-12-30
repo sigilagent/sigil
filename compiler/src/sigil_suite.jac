@@ -222,6 +222,8 @@ def test_guard_values_lower_as_the_frameworks_compare -> None;
 
 def test_a_carry_named_like_its_object_s_one_field -> None;
 
+def test_check_parses_the_ejected_jac_program -> None;
+
 def test_a_program_is_named_by_its_document -> None;
 
 def test_check_names_what_is_wrong_with_a_recover -> None;
@@ -343,6 +345,10 @@ glob SUITE: list[tuple[str, any]] = [
     (
         "a carry named like its object's one field keeps the object",
         test_a_carry_named_like_its_object_s_one_field,
+    ),
+    (
+        "check --target jac parses the ejected program",
+        test_check_parses_the_ejected_jac_program,
     ),
     (
         "a program is named by its document, not by its walker",

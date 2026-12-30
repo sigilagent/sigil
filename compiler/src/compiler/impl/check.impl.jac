@@ -76,6 +76,37 @@ impl lower_jac(ir_src: str, name: str) -> str {
     return str(eject_program(str(transpile_ir(ir_src, name)), name));
 }
 
+impl jac_parse_error(src: str, name: str) -> str {
+    (jac_argv, jac_env) = jac_command();
+    if not jac_argv {
+        return "";
+    }
+    tmp = tempfile.mkdtemp(prefix="sigil_parse_");
+    path = os.path.join(tmp, (re.sub(r"[^0-9a-zA-Z_]", "_", str(name)) or "agent") + ".jac");
+    try {
+        with open(path, "w", encoding="utf-8") as f {
+            f.write(str(src));
+        }
+        r = subprocess.run(
+            list(jac_argv) + ["check", "--parse_only", path],
+            capture_output=True,
+            text=True,
+            timeout=180,
+            env=jac_env,
+        );
+        if r.returncode == 0 {
+            return "";
+        }
+        out = str(r.stdout) + "\n" + str(r.stderr);
+        errs: list[str] = [str(ln).strip() for ln in out.splitlines() if "error[E" in ln];
+        return "jac does not parse the program: " + ("; ".join(errs[:3]) or out.strip()[-400:]);
+    } except Exception as e {
+        return "jac could not run to parse the program: " + str(e)[:300];
+    } finally {
+        shutil.rmtree(tmp, ignore_errors=True);
+    }
+}
+
 impl jac_module(ir_src: str, name: str) -> str {
     import from .mechanical.compiler { transpile_ir }
     return str(transpile_ir(ir_src, name));
@@ -260,8 +291,13 @@ impl check_report(
             row["error"] = "unknown target (one of " + ", ".join(all_targets()) + ")";
         } elif str(t).lower() == "jac" {
             try {
-                lower_jac(ir_src, gname);
-                row["ok"] = True;
+                prog = lower_jac(ir_src, gname);
+                perr = jac_parse_error(prog, gname) if typecheck else "";
+                if perr {
+                    row["error"] = perr[:600];
+                } else {
+                    row["ok"] = True;
+                }
                 row["target"] = "jac";
             } except Exception as e {
                 row["error"] = (type(e).__name__ + ": " + str(e))[:600];

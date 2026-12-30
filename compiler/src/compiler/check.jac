@@ -19,7 +19,11 @@ G4 and G2_OVERLOAD, and the report says the type-check did not run.
 """
 
 import builtins;
+import os;
 import re;
+import shutil;
+import subprocess;
+import tempfile;
 
 def jac_available -> bool;
 
@@ -34,6 +38,8 @@ def is_target(target: str) -> bool;
 def lower_jac(ir_src: str, name: str) -> str;
 
 def jac_module(ir_src: str, name: str) -> str;
+
+def jac_parse_error(src: str, name: str) -> str;
 
 glob GUARD_SENTINELS: list[str] = [
     "",
