@@ -104,8 +104,7 @@ known_divergence:
 The runners then require that backend to fail the case, with every `shows` text in
 its differences. When it is fixed, or diverges some other way, the case fails until
 the entry is changed, so the list cannot go stale. A crash is never a known
-divergence: it fails the run. At the moment there is one: `loop_cap_forward_guards`
-on Jac.
+divergence: it fails the run. There are none at the moment.
 
 ## What it has found
 
@@ -125,7 +124,8 @@ Writing the first cases found these, all fixed in the change that added the suit
 | frameworks | a `COMPUTE` body could call no builtin: the expression's names answered `len` with the string `'len'`, so `len(self.items)` failed and the carry stayed at its default (`compute_builtins`) |
 | OpenAI Agents SDK | a fan-out nested in one branch of another took the inner join as the outer one's, so the instructions after the outer join ran twice (`nested_fanout`) |
 | frameworks | a `BRANCH` inside one arm of a fan-out hid the fan-out from the join analysis: the join and everything after it ran once per arm (`branch_in_parallel_arm`) |
-| frameworks | a `LOOP` that reached its cap took its first forward edge without testing its guard (`loop_cap_forward_guards`); Jac still does, and is listed as divergent |
+| frameworks | a `LOOP` that reached its cap took its first forward edge without testing its guard (`loop_cap_forward_guards`) |
+| Jac | the same `LOOP` ended without reaching `RETURN` when it stopped on its verdict, and at its cap took its first forward edge untested (`loop_cap_forward_guards`) |
 | frameworks | a carry or field named `type` was renamed `type_` in the slot schema, so the answer was stored as JSON text under the carry and the guard on it never held (`soft_keyword_names`) |
 | frameworks | a `list[T]` carry that a tool returned as JSON text was stored as the raw records, extra keys kept and missing fields absent (`list_of_records_carry`) |
 | all four | a `recover:` region's counters ran for the whole run: in a `LOOP`, the second pass found its repairs spent and its question already answered, and faulted without asking (found by `recover_in_loop`, `recover_repair_in_loop`) |

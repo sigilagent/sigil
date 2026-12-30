@@ -2,8 +2,6 @@ name: loop_cap_forward_guards
 covers: [LOOP, COMPUTE]
 doc: A LOOP with two ways forward. Whether it stops on its verdict or at its cap, it goes forward by the edge whose guard holds, and by the default when none does - reaching the cap does not mean taking the first forward edge.
 observe: [count, final]
-known_divergence:
-  jac: "a LOOP with two forward edges: stopping on its verdict, the run ends without reaching RETURN; at its cap it takes the first forward edge (`fine`) without testing its guard, where the default (`gave_up`) is the edge that applies"
 agir: |
   walker:
     name: LoopCapForwardGuards
