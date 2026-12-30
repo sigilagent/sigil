@@ -82,7 +82,7 @@ def assemble(spec: RuleSet, wf: WorkflowView, vb: ViewBundle, name: str) -> Asse
             if sv not in node_ids { issues.append("tool '" + td.name + "' serves unknown node '" + sv + "'"); }
         }
         if (not td.body.strip()) and (not td.command.strip()) and (not builtin(td.name)) {
-            # builtin-named tools get their body spliced at lower time (toolib.jac)
+            # builtin-named tools get their body spliced at lower time (toolib.py)
             issues.append("tool '" + td.name + "' has neither body nor command (prose-pointer)");
         }
     }

@@ -137,6 +137,13 @@ jobs:
         # default; the CLI entry must execute. (`-s` is `--show` there, not a session.)
         run: printf '/exit\n' | jac run --no-serve src/main.jac -- chat
 
+      # The AG-IR library (sigil_ais, sigil_agir_yaml, toolib, envbind) has one
+      # source, the compiler's; agent/src holds a copy of each module. The compiler's
+      # CI tests that source, so the copy is held to it byte for byte here.
+      - name: The agent's AG-IR library is the compiler's
+        working-directory: .
+        run: .github/scripts/sync-agir-lib.sh --check
+
       # The agent lives in the src/ package. `src/*.test.jac` picks up every annex
       # test (present and future) automatically; report_fix_tests.jac,
       # lowering_fix_tests.jac and jac_backend_tests.jac are standalone regression

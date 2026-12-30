@@ -294,7 +294,7 @@ provenance and are recorded here so they are not rediscovered:
 
 | File | Covers |
 | --- | --- |
-| `envbind.test.jac` | `path_ext_hint` from literals, from alternations, from openers; a generic file probe claims no type; a literal beats an opener |
+| `compiler/src/compiler/mechanical/envbind_test.py` | `path_ext_hint` from literals, from alternations, from openers; a generic file probe claims no type; a literal beats an opener |
 | `autofix.test.jac` | minted inputs documented by content; two same-shaped inputs get distinguishable text; an override never lands inside a multi-line statement; a loop-bound destination is not lifted; an unparseable injection is refused |
 | `compiler.test.jac` | a destination is never bound to an input carry; the spawn fallback for a single pathish input |
 | `gates.test.jac` | G14-IN reports a tool that mines its own paths |

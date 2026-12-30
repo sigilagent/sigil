@@ -1,3 +1,6 @@
+# One source, two programs. This file is the compiler's (compiler/src/compiler/mechanical/toolib.py); the
+# Sigil agent runs a copy of it (agent/src/compiler/mechanical/toolib.py) that CI holds byte for byte to
+# this one. Edit this file, then run .github/scripts/sync-agir-lib.sh.
 """The common tool library — the standard embodiments every skill can bind.
 
 A code-owned node has to lower through a tool, and a tool has to carry a body. So
@@ -29,9 +32,14 @@ No new blast radius: a generated module already runs arbitrary model-authored
 Python, so `run_command` grants nothing `import subprocess` did not.
 """
 
+from __future__ import annotations
+
+from typing import Any
+
+
 # Each entry: sig (canonical — used INSTEAD of the author's, so the body's
 # parameter names always match), surface, doc, and a self-contained body.
-glob BUILTINS: dict[str, any] = {
+BUILTINS: dict[str, Any] = {
     "read_file": {
         "sig": "(path: str) -> str",
         "surface": "OBSERVE",
@@ -433,34 +441,30 @@ if _done and _done[-1].rstrip().endswith("[delivered]"):
 return "[send_message: not delivered on %s: %s]" % (_pick.get("name"), (_out + (_p.stderr or ""))[-300:].strip())
 """
     }
-};
-
-
-def builtin_names() -> list[any] {
-    return sorted(list(BUILTINS));
 }
 
 
-def builtin(name: any) -> any {
+def builtin_names() -> list[Any]:
+    return sorted(list(BUILTINS))
+
+
+def builtin(name: Any) -> Any:
     # The definition for `name`, or None. Matched on the exact name, the same way
     # the contract already tells the author to bind a registered MCP tool.
-    return BUILTINS.get(str(name or ""));
-}
+    return BUILTINS.get(str(name or ""))
 
 
-def builtin_catalogue() -> str {
+def builtin_catalogue() -> str:
     # The author-facing listing. Without this the frontier has no idea these
     # exist and hand-writes a body for every mundane step — or leaves the node
     # unserved, which is a failed compile.
-    rows: list[any] = [
+    rows: list[Any] = [
         "STANDARD TOOLS (always available — bind one by using its EXACT name as a",
         "tool name, with `serves:` naming the nodes it lowers; omit `body`/`command`",
         "and the compiler supplies the implementation):"
-    ];
-    for n in builtin_names() {
-        b = dict(BUILTINS[str(n)]);
-        args = str(b["sig"]).split("->")[0].strip();
-        rows.append("- " + str(n) + args + "  [" + str(b["surface"]) + "]  " + str(b["doc"]));
-    }
-    return "\n".join(rows);
-}
+    ]
+    for n in builtin_names():
+        b = dict(BUILTINS[str(n)])
+        args = str(b["sig"]).split("->")[0].strip()
+        rows.append("- " + str(n) + args + "  [" + str(b["surface"]) + "]  " + str(b["doc"]))
+    return "\n".join(rows)

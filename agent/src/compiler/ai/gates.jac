@@ -41,7 +41,7 @@ def gate_standalone(vb: ViewBundle) -> list[str] {
         if (not td.body.strip()) and (not td.command.strip()) {
             # a builtin-named tool with no body is not a pointer — the
             # mechanical half splices the standard embodiment at lower time
-            # (toolib.jac); flagging it reported the ladder's own rung as a gap.
+            # (toolib.py); flagging it reported the ladder's own rung as a gap.
             if builtin(td.name) { continue; }
             issues.append("G5: tool '" + td.name + "' is a prose-pointer (no body, no command) — embody it");
         }

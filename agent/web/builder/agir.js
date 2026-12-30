@@ -8,7 +8,7 @@
 // The vocabulary is sigil's AIS (docs/reference/ais-spec.md in the sigil repo):
 // thirteen opcodes in five classes, carries for data, edges for control, tools for
 // executable bodies. Reading follows the spec's §8.1 leniencies and sigil's
-// legacy-opcode canonicalization (src/sigil_ais.jac), so a document opened here
+// legacy-opcode canonicalization (src/sigil_ais.py), so a document opened here
 // means what it means to the compiler.
 
 import YAML from "yaml";

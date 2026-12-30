@@ -635,7 +635,7 @@ def execute_module(module_path: str, task: str, model_name: str,
     jacbin = _jac_bin();
     if channels {
         # The user's connected channels, for the `send_message` builtin
-        # (compiler/mechanical/toolib.jac), and the way back to this Sigil it
+        # (compiler/mechanical/toolib.py), and the way back to this Sigil it
         # sends through. Without them the builtin says it has nowhere to send.
         env["SIGIL_CHANNELS"] = channels;
         env["SIGIL_ENTRY"] = entry_script();

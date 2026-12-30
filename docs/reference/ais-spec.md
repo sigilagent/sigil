@@ -1737,7 +1737,7 @@ These are properties of the reference target, and a backend for it MUST observe 
 | [../../src/contracts/agir-standard.md](../../agent/src/contracts/agir-standard.md) | the lowering contract in backend terms |
 | [agir-cookbook/](agir-cookbook/) | conforming programs, one per archetype |
 | [SIGIL paper, arXiv 2607.27309](https://arxiv.org/abs/2607.27309) | the defining source: the AIS (Table 1), AG-IR (§3.2), the validation checks (Table 2) and the lowering (Table 3) |
-| [../../src/sigil_ais.jac](../../agent/src/sigil_ais.jac) | the vocabulary and the canonicalization every reader applies |
+| [../../compiler/src/sigil_ais.py](../../compiler/src/sigil_ais.py) | the vocabulary and the canonicalization every reader applies |
 
 ---
 
@@ -1746,7 +1746,7 @@ These are properties of the reference target, and a backend for it MUST observe 
 Version 0.1 of this document used different mnemonics and let an instruction's unit vary
 independently of its opcode through `owner`. Documents in that encoding remain readable: a
 conforming reader canonicalizes them on load, and the reference reader does so in
-`src/sigil_ais.jac`. Canonicalization is idempotent.
+`compiler/src/sigil_ais.py`. Canonicalization is idempotent.
 
 **Renames.**
 
