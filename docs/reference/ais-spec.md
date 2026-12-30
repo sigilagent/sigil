@@ -1430,7 +1430,8 @@ MUST reject it. A non-idempotent `ACT` may still have `attempts: 0` with `escala
 the person who answers `retry` is told the step has an external effect.
 
 **What fails.** An instruction fails when its code raises. A tool that reports a problem in
-its return value has succeeded; route on that value as usual.
+its return value has succeeded; route on that value as usual. So has a tool whose return
+does not fit its carry: the carry keeps its value (§7.7), and the attempt is not a failure.
 
 ---
 

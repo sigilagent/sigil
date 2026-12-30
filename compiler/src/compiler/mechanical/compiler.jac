@@ -118,7 +118,9 @@ def _list_inner_declared(tstr: any, types: any) -> str;
 
 def _assign_carry(tgt: any, expr: str, carries: any, types: any) -> str;
 
-def _assign_writes(writes: any, expr: str, carries: any, types: any) -> list[any];
+def _assign_writes(
+    writes: any, expr: str, carries: any, types: any, split: bool = False
+) -> list[any];
 
 def _llm_trace_in(slot: str, creads: list[any]) -> str;
 

@@ -622,10 +622,16 @@ impl _assign_carry(tgt: any, expr: str, carries: any, types: any) -> str {
     return f"        {expr};  # -> {tgt} ({tt}); carry keeps default";
 }
 
-impl _assign_writes(writes: any, expr: str, carries: any, types: any) -> list[any] {
+impl _assign_writes(writes: any, expr: str, carries: any, types: any, split: bool = False) -> list[any] {
     wl: list[any] = [w for w in _list(writes) if w in list(carries)];
     if not wl {
         return ["        " + expr + ";"];
+    }
+    if split and (len(wl) == 1) {
+        return [
+            "        _rw = " + expr + ";",
+            _assign_carry(str(wl[0]), f"_unwrap(_rw, {_q(str(wl[0]))}, 0, True)", carries, types),
+        ];
     }
     if len(wl) == 1 {
         return [
@@ -2915,7 +2921,7 @@ impl _emit_walker(ir: any) -> list[any] {
                     + "("
                     + _bind_args(st3[1], reads, carries, types)
                     + ")";
-                for al3 in _assign_writes(writes, expr3, carries, types) {
+                for al3 in _assign_writes(writes, expr3, carries, types, bool(n.get("outcome"))) {
                     body.append(al3);
                 }
             } elif can_dispatch and tgt3 and (tgt3 in ckeys) {
@@ -3001,7 +3007,7 @@ impl _emit_walker(ir: any) -> list[any] {
                     body.append(el);
                 }
             } elif expr and tool_exprA {
-                for alA in _assign_writes(writes, expr, carries, types) {
+                for alA in _assign_writes(writes, expr, carries, types, bool(n.get("outcome"))) {
                     body.append(alA);
                 }
             } elif expr {
@@ -3018,7 +3024,7 @@ impl _emit_walker(ir: any) -> list[any] {
                     + "("
                     + _bind_args(stP[1], reads, carries, types)
                     + ")";
-                for alP in _assign_writes(writes, exprP, carries, types) {
+                for alP in _assign_writes(writes, exprP, carries, types, bool(n.get("outcome"))) {
                     body.append(alP);
                 }
             } elif proc {
@@ -3112,7 +3118,7 @@ impl _emit_walker(ir: any) -> list[any] {
                     + "("
                     + _bind_args(stC[1], reads, carries, types, wtC)
                     + ")";
-                for alC in _assign_writes(writes, expr, carries, types) {
+                for alC in _assign_writes(writes, expr, carries, types, bool(n.get("outcome"))) {
                     body.append(alC);
                 }
             } elif n.get("body") {
@@ -3131,8 +3137,15 @@ impl _emit_walker(ir: any) -> list[any] {
         okO = str(n.get("outcome") or "");
         errO = str(n.get("outcome_error") or "");
         if okO and (okO in ckeys) and body {
+            cutO = len(body);
+            for (iO, blO0) in enumerate(body) {
+                if (cutO == len(body)) and str(blO0).strip().startswith("_rw = ") {
+                    cutO = iO + 1;
+                }
+            }
+            fitO: list[any] = body[cutO:];
             wrapO: list[any] = ["        try {"];
-            for blO in body {
+            for blO in body[:cutO] {
                 wrapO.append("    " + str(blO).replace("\n", "\n    "));
             }
             wrapO.append(f"            self.{_safe(okO)} = True;");
@@ -3148,6 +3161,17 @@ impl _emit_walker(ir: any) -> list[any] {
                 );
             }
             wrapO.append("        }");
+            if fitO {
+                wrapO.append(f"        if self.{_safe(okO)} {{");
+                wrapO.append("            try {");
+                for flO in fitO {
+                    wrapO.append("        " + str(flO).replace("\n", "\n        "));
+                }
+                wrapO.append("            } except Exception {");
+                wrapO.append("                _rw = None;");
+                wrapO.append("            }");
+                wrapO.append("        }");
+            }
             body = wrapO;
         }
         has_flow = False;

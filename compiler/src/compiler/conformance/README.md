@@ -130,12 +130,14 @@ Writing the first cases found these, all fixed in the change that added the suit
 | frameworks | a `list[T]` carry that a tool returned as JSON text was stored as the raw records, extra keys kept and missing fields absent (`list_of_records_carry`) |
 | all four | a `recover:` region's counters ran for the whole run: in a `LOOP`, the second pass found its repairs spent and its question already answered, and faulted without asking (found by `recover_in_loop`, `recover_repair_in_loop`) |
 | all four | `recover.repair.writes` was ignored: the expansion read it after taking the block off the node, so the repair wrote every operand |
+| Jac | a return that did not fit its carry counted as a failed attempt inside a `recover:` region; the frameworks, and the spec, count it as a result (found by `recover_misfit`) |
 
 ## People and failures
 
 `escalate_route`, `recover_repair` and `recover_escalate` pin `ESCALATE` (ais-spec §4.6)
 and `recover:` (§10.6). `recover_in_loop` and `recover_repair_in_loop` pin that the
-repairs and the question are per execution of the step. A run scripts the person with `human:`, the replies in order and
+repairs and the question are per execution of the step, and `recover_misfit` that only a
+raise is a failed attempt. A run scripts the person with `human:`, the replies in order and
 `null` for no reply; a run without `human:` has nobody to ask. Both reach every backend
 as `SIGIL_HUMAN_ANSWERS`. The cases are read through the same expansion the backends
 apply (`src/compiler/mechanical/agir_expand.py`), so a region's generated instructions

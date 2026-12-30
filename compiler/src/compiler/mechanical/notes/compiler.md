@@ -328,6 +328,10 @@ name, or a mapping of fields (ais-spec §7.7); anything else keeps the carry.
 
 ## _assign_writes
 
+`split` (a `recover:` region's instruction): the call is assigned to `_rw` on a
+line of its own and every write is fitted from `_rw`, so the outcome wrapper in
+_emit_walker can put only the call inside its try.
+
 Assign a TOOL call's return across the node's write carries. LIFT-authored
 bodies conventionally return {"carry_name": value, ...}; older bodies return
 the bare value; a sig like `-> (report, status)` returns a tuple positionally
@@ -1176,7 +1180,13 @@ comes from writes[0], else the primary read carry.
 inline single-expression CODE bodies (e.g. a dict lookup) as an assign
 
 a `recover:` region's instruction (ais-spec §10.6): its attempt reports its
-outcome into two carries instead of raising, and the region's check routes on it
+outcome into two carries instead of raising, and the region's check routes on it.
+Only the CALL is inside the try (up to the `_rw = ...` line _assign_writes emits in
+split mode). Fitting the return to its carries comes after, on success, in a try of
+its own: an instruction fails when its code raises (§10.6), and a return that does
+not fit its carry is a result, not a failure; the carry keeps its value (§7.7).
+With the fitting inside the try, a misfitting return started a repair on Jac and
+counted as success on the frameworks (conformance: recover_misfit).
 
 EXTRACTOR GUARD (pairs with EXTRACTOR VALUES at spawn): when the caller
 supplied every value this task-only extraction step produces, skip the
