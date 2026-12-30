@@ -105,3 +105,46 @@ def _stdin_escalate_probe(ns, timeout) -> list:
                 _os.environ.pop(k, None)
             else:
                 _os.environ[k] = v
+
+
+def _mcp_serial_probe(serve_src) -> list:
+    """Drive _mcp_serve with four tools/call requests against a run that outlasts the
+    call budget. Returns (started, most_at_once, replies): how many runs began, the
+    most that ran at the same time, and each reply's text."""
+    import io, sys, json, threading, time
+    ns = {"__builtins__": __builtins__}
+    exec(serve_src, ns)
+    state = {"started": 0, "live": 0, "most": 0}
+    lock = threading.Lock()
+
+    def run_fn(task, model, skill, params):
+        with lock:
+            state["started"] += 1
+            state["live"] += 1
+            state["most"] = max(state["most"], state["live"])
+        time.sleep(0.6)
+        with lock:
+            state["live"] -= 1
+        return "done: " + task
+
+    class _Model:
+        def __init__(self, model_name=""):
+            self.model_name = model_name
+
+    calls = [json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call",
+                         "params": {"name": "t", "arguments": {"task": "job%d" % i}}}) for i in range(1, 5)]
+    out = io.StringIO()
+    saved = (sys.stdin, sys.stdout, _os.environ.get("SIGIL_CALL_TIMEOUT"))
+    _os.environ["SIGIL_CALL_TIMEOUT"] = "0.25"
+    sys.stdin, sys.stdout = io.StringIO("\n".join(calls) + "\n"), out
+    try:
+        ns["_mcp_serve"](run_fn, _Model, [], "t", "m")
+    finally:
+        sys.stdin, sys.stdout = saved[0], saved[1]
+        if saved[2] is None:
+            _os.environ.pop("SIGIL_CALL_TIMEOUT", None)
+        else:
+            _os.environ["SIGIL_CALL_TIMEOUT"] = saved[2]
+    time.sleep(0.8)
+    replies = [json.loads(l)["result"]["content"][0]["text"] for l in out.getvalue().splitlines() if l.strip()]
+    return [state["started"], state["most"], replies]

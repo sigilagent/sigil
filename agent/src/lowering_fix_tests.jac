@@ -27,7 +27,7 @@ import ast;
 import from .sigil_compiler { jac_module as transpile_ir }
 import from .compiler.agir_util { embedded_py }
 
-import from .lowering_fix_tests_py { _runtime_ns, _asset_text, _budget_probe, _stdin_escalate_probe }
+import from .lowering_fix_tests_py { _runtime_ns, _asset_text, _budget_probe, _stdin_escalate_probe, _mcp_serial_probe }
 
 
 # ---------------------------------------------------------------- the injected runtime
@@ -2223,14 +2223,21 @@ test "run() resets run-scoped runtime state first, so a warm MCP server's Nth ca
     assert not ns["_INPUT_PATHS"] and not ns["_DEST_PATHS"] and not ns["_WRITTEN_PATHS"];
     assert ns["_TASK_TEXT"]["t"] == "" and not ns["_JOIN_ARRIVALS"];
     assert not ns["_LOOP_VISITS"];
+    # what a tool stashed belongs to the call that made it
+    ns["_stash"]("frames", [1, 2]);
+    ns["_run_reset"]();
+    assert ns["_unstash"]("frames") == [];
     # ESCALATE's scripted replies start from the first one on every call
     os.environ["SIGIL_HUMAN_ANSWERS"] = '["yes"]';
-    for _ in range(2) {
-        ns["_run_reset"]();
-        _esc = ns["_sigil_escalate"]("ask", "Proceed?", [], ["yes", "no"], None, None);
-        assert _esc["status"] == "answered" and _esc["answer"] == "yes", _esc;
+    try {
+        for _ in range(2) {
+            ns["_run_reset"]();
+            _esc = ns["_sigil_escalate"]("ask", "Proceed?", [], ["yes", "no"], None, None);
+            assert _esc["status"] == "answered" and _esc["answer"] == "yes", _esc;
+        }
+    } finally {
+        os.environ.pop("SIGIL_HUMAN_ANSWERS", None);
     }
-    del os.environ["SIGIL_HUMAN_ANSWERS"];
     # a run that raised inside a no-think retry left SIGIL_THINK forced off: restored
     os.environ["SIGIL_THINK"] = "low";
     ns["_nothink_push"]();
@@ -2251,6 +2258,25 @@ test "a question on the terminal honours its timeout" {
     r: list[any] = list(_stdin_escalate_probe(_runtime_ns(), 0.3));
     assert r[2], "the question waited past its 0.3 s timeout";
     assert r[0] == "timeout" and r[1] < 5, r;
+}
+
+test "a warm MCP server runs one call at a time and delivers a PARTIAL run's result" {
+    # run() resets the module's run state first thing; a second tools/call started
+    # while a PARTIAL run was still going reset it under that run
+    import from .sigil_compiler { jac_program }
+    servers = [p for p in embedded_py(jac_program(SEED_IR, "seedskill")) if "def _mcp_serve(" in p];
+    assert len(servers) == 1, len(servers);
+    r: list[any] = list(_mcp_serial_probe(servers[0]));
+    started = r[0];
+    most = r[1];
+    replies: list[str] = [str(x) for x in r[2]];
+    assert most == 1, ("runs overlapped", most, replies);
+    assert len(replies) == 4, replies;
+    assert replies[0].startswith("PARTIAL"), replies[0];
+    assert replies[1].startswith("BUSY") and ("NOT started" in replies[1]), replies[1];
+    assert ("done: job1" in replies[2]) and ("NOT started" in replies[2]), replies[2];
+    assert replies[3].startswith("PARTIAL"), replies[3];
+    assert started == 2, (started, replies);
 }
 
 test "a reasoning model's tight slot cap is floored while it reasons, and 'think off' maps per provider" {

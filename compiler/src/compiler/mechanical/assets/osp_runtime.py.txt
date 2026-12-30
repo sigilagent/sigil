@@ -784,8 +784,8 @@ def _exec_script(script, args=None):
 
 # Side-channel for tool-produced data: a tools-ReAct slot returns a final TEXT
 # message (often not the script), but the real product was built inside a tool
-# call. Tools stash their product here; the author node retrieves it. Per-run
-# process, so it starts empty (no cross-run leakage).
+# call. Tools stash their product here; the author node retrieves it. A warm
+# process (`--mcp`) runs many calls: _run_reset empties it at the start of each.
 def _stash(key, value):
     globals().setdefault("_OSP_PRODUCT", {})[key] = value
     return value
@@ -1913,6 +1913,8 @@ def _run_reset():
     _TASK_TEXT["t"] = ""
     _JOIN_ARRIVALS.clear()
     _LOOP_VISITS.clear()
+    # what a tool stashed for its author node (_stash) belongs to the call that made it
+    g.get("_OSP_PRODUCT", {}).clear()
     # ESCALATE's scripted replies (SIGIL_HUMAN_ANSWERS) are read once into a queue
     # and consumed in order: each call starts from the first reply again, or call 2
     # finds the queue drained and reads every question as "no reply"
