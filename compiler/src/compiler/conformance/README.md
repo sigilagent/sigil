@@ -128,11 +128,14 @@ Writing the first cases found these, all fixed in the change that added the suit
 | frameworks | a `LOOP` that reached its cap took its first forward edge without testing its guard (`loop_cap_forward_guards`); Jac still does, and is listed as divergent |
 | frameworks | a carry or field named `type` was renamed `type_` in the slot schema, so the answer was stored as JSON text under the carry and the guard on it never held (`soft_keyword_names`) |
 | frameworks | a `list[T]` carry that a tool returned as JSON text was stored as the raw records, extra keys kept and missing fields absent (`list_of_records_carry`) |
+| all four | a `recover:` region's counters ran for the whole run: in a `LOOP`, the second pass found its repairs spent and its question already answered, and faulted without asking (found by `recover_in_loop`, `recover_repair_in_loop`) |
+| all four | `recover.repair.writes` was ignored: the expansion read it after taking the block off the node, so the repair wrote every operand |
 
 ## People and failures
 
 `escalate_route`, `recover_repair` and `recover_escalate` pin `ESCALATE` (ais-spec §4.6)
-and `recover:` (§10.6). A run scripts the person with `human:`, the replies in order and
+and `recover:` (§10.6). `recover_in_loop` and `recover_repair_in_loop` pin that the
+repairs and the question are per execution of the step. A run scripts the person with `human:`, the replies in order and
 `null` for no reply; a run without `human:` has nobody to ask. Both reach every backend
 as `SIGIL_HUMAN_ANSWERS`. The cases are read through the same expansion the backends
 apply (`src/compiler/mechanical/agir_expand.py`), so a region's generated instructions

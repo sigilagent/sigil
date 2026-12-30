@@ -1,0 +1,68 @@
+name: recover_in_loop
+covers: [OBSERVE, ESCALATE, LOOP, COMPUTE]
+doc: Each execution of a step with `recover:` gets its own question (ais-spec §10.6). A LOOP that runs the step twice, failing once each time, asks the person twice; the answer to the first failure is not taken as the answer to the second.
+observe: [n, got, fetch__ok, fetch__decision, fetch__escalate__status]
+agir: |
+  walker:
+    name: RecoverInLoop
+    carries:
+      task: {type: str, role: input}
+      n: {type: int, produced_by: tick}
+      got: {type: str, produced_by: fetch}
+      enough: {type: bool, produced_by: more}
+  nodes:
+    - {id: tick, type: COMPUTE, tool: bump, reads: [n], writes: [n]}
+    - id: fetch
+      type: OBSERVE
+      tool: flaky_fetch
+      reads: [n]
+      writes: [got]
+      recover:
+        attempts: 0
+        escalate:
+          doc: "Fetching the page failed."
+    - {id: more, type: LOOP, cap: 3, tool: reached, reads: [n], writes: [enough]}
+    - {id: done, type: RETURN, reads: [got]}
+  edges:
+    - {from: tick, to: fetch}
+    - {from: fetch, to: more}
+    - {from: more, to: done, guard: "enough"}
+    - {from: more, to: tick, guard: "not enough"}
+  tools:
+    bump:
+      sig: "(n) -> int"
+      surface: OBSERVE
+      serves: [tick]
+      body: |
+        def bump(n):
+            return int(n or 0) + 1
+    flaky_fetch:
+      sig: "(n) -> str"
+      surface: OBSERVE
+      serves: [fetch]
+      body: |
+        def flaky_fetch(n):
+            import os
+            k = int(open("calls.txt").read()) + 1 if os.path.exists("calls.txt") else 1
+            open("calls.txt", "w").write(str(k))
+            if k % 2 == 1:
+                raise ConnectionError("blip " + str(k))
+            return "page " + str(n)
+    reached:
+      sig: "(n) -> bool"
+      surface: OBSERVE
+      serves: [more]
+      body: |
+        def reached(n):
+            return int(n) >= 2
+runs:
+  - id: asked_once_per_pass
+    human: [retry, retry]
+    expect:
+      visits: {tick: 2, fetch: 4, fetch__check: 4, fetch__escalate: 2, fetch__enter: 2, more: 2, done: 1}
+      snapshot: {n: 2, got: "page 2", fetch__ok: true, fetch__decision: retry, fetch__escalate__status: answered}
+      files: {calls.txt: "4"}
+  - id: second_pass_refused
+    human: [retry, abort]
+    expect:
+      fault: true

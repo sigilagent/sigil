@@ -1,0 +1,65 @@
+name: recover_repair_in_loop
+covers: [OBSERVE, DELEGATE, LOOP, COMPUTE]
+doc: The repairs a `recover:` allows are per execution of the step (ais-spec §10.6). With one repair, a LOOP that runs the step twice, failing once each time, repairs it once in each pass; the first pass does not use up the second's.
+observe: [n, got, fetch__ok, fetch__tries]
+agir: |
+  walker:
+    name: RecoverRepairInLoop
+    carries:
+      task: {type: str, role: input}
+      n: {type: int, produced_by: tick}
+      hint: {type: str, role: input}
+      got: {type: str, produced_by: fetch}
+      enough: {type: bool, produced_by: more}
+  nodes:
+    - {id: tick, type: COMPUTE, tool: bump, reads: [n], writes: [n]}
+    - id: fetch
+      type: OBSERVE
+      tool: keyed_fetch
+      reads: [n, hint]
+      writes: [got]
+      recover:
+        attempts: 1
+        repair:
+          doc: "The fetch was refused. Give the key for this pass in hint."
+          writes: [hint]
+    - {id: more, type: LOOP, cap: 3, tool: reached, reads: [n], writes: [enough]}
+    - {id: done, type: RETURN, reads: [got]}
+  edges:
+    - {from: tick, to: fetch}
+    - {from: fetch, to: more}
+    - {from: more, to: done, guard: "enough"}
+    - {from: more, to: tick, guard: "not enough"}
+  tools:
+    bump:
+      sig: "(n) -> int"
+      surface: OBSERVE
+      serves: [tick]
+      body: |
+        def bump(n):
+            return int(n or 0) + 1
+    keyed_fetch:
+      sig: "(n, hint) -> str"
+      surface: OBSERVE
+      serves: [fetch]
+      body: |
+        def keyed_fetch(n, hint):
+            if str(hint) != "key" + str(n):
+                raise PermissionError("pass " + str(n) + " needs key" + str(n) + ", got " + repr(hint))
+            return "page " + str(n)
+    reached:
+      sig: "(n) -> bool"
+      surface: OBSERVE
+      serves: [more]
+      body: |
+        def reached(n):
+            return int(n) >= 2
+runs:
+  - id: one_repair_per_pass
+    params: {hint: "none"}
+    calls:
+      - [fetch__repair, {hint: "key1"}]
+      - [fetch__repair, {hint: "key2"}]
+    expect:
+      visits: {tick: 2, fetch: 4, fetch__check: 4, fetch__repair: 2, fetch__count: 2, fetch__enter: 2, more: 2, done: 1}
+      snapshot: {n: 2, got: "page 2", fetch__ok: true, fetch__tries: 1}

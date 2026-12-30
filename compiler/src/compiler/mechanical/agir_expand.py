@@ -29,6 +29,11 @@ For an instruction `A` with `recover: {attempts: N, repair: {...}, escalate: {..
     A__count        COMPUTE: A__tries + 1, then back to A
     A__escalate     ESCALATE: answers retry or abort; retry -> A, abort -> A__check,
                     which then faults
+    A__enter        COMPUTE, only when A is reached from outside the region (a LOOP
+                    around it): every such in-edge now goes here, and it writes
+                    A__tries, A__escalate__status and A__decision back to their
+                    initial values before A runs, so each execution of A gets its own
+                    repairs and its own question
 
 The rule that keeps the guarantee: the repair can change what A is given, never what
 A produces. The only way out of the region on the success path is A itself succeeding.
@@ -129,10 +134,11 @@ def _idempotent(ir: dict, n: dict) -> bool:
     return t.get("idempotent") is True
 
 
-def _repair_writes(ir: dict, n: dict) -> list[str]:
+def _repair_writes(ir: dict, n: dict, rec: Any = None) -> list[str]:
     """What the repair may change: A's operands that are carries (not the task text,
-    not knowledge), unless the author named them."""
-    rep = _dict(_dict(n.get("recover")).get("repair"))
+    not knowledge), unless the author named them. `rec` is the recover block when it
+    has already been taken off the node (expansion)."""
+    rep = _dict(_dict(n.get("recover") if rec is None else rec).get("repair"))
     if "writes" in rep:
         return [str(w) for w in _list(rep.get("writes"))]
     carries = _as_mapping(_dict(ir.get("walker")).get("carries"))
@@ -221,7 +227,8 @@ def problems(ir: Any) -> list[str]:
                     out.append(f"node '{nid}': recover.repair tool '{t}' is not a tool of this module")
         if esc is not None and not isinstance(esc, (dict, bool)):
             out.append(f"node '{nid}': recover.escalate must be a mapping with a doc, or true")
-        for gen in (f"{nid}__check", f"{nid}__pass", f"{nid}__repair", f"{nid}__count", f"{nid}__escalate"):
+        for gen in (f"{nid}__check", f"{nid}__pass", f"{nid}__repair", f"{nid}__count", f"{nid}__escalate",
+                    f"{nid}__enter"):
             if gen in ids:
                 out.append(f"node '{nid}': recover generates an instruction '{gen}', and one with that id already exists")
         s = sid(nid)
@@ -309,7 +316,7 @@ def expand(ir: Any) -> list[str]:
         if attempts:
             _declare(ir, tries, {"type": "int", "produced_by": count, "doc": f"repairs made to '{nid}'s inputs so far"})
             rep = _dict(rec.get("repair"))
-            rw = _repair_writes(ir, n)
+            rw = _repair_writes(ir, n, rec)
             reads = list(dict.fromkeys([str(r) for r in _list(n.get("reads"))] + [err]))
             doc = (str(rep.get("doc") or "").strip() + "\n\n"
                    f"The instruction '{nid}' failed; its error is in {err}. Change only its inputs"
@@ -358,6 +365,34 @@ def expand(ir: Any) -> list[str]:
             new_edges += [{"from": check, "to": ask, "guard": f"{sc} == pending"},
                           {"from": ask, "to": nid, "guard": f"{dec} == retry"},
                           {"from": ask, "to": check, "guard": f"{dec} == abort"}]
+
+        # A reached from outside the region is a new execution of A: its counters start
+        # over, or a second pass (a LOOP around A) would find the repairs spent and the
+        # question answered. Every in-edge from outside goes through A__enter, which
+        # writes the region's state back to its initial values (§5.1). The retry edges
+        # (A__count, A__escalate) are inside and keep going straight to A. The first
+        # entry needs nothing: a run starts with every carry at its initial value.
+        resets: dict = {}
+        if attempts:
+            resets[tries] = 0
+        if esc:
+            resets[status_carry(ask)] = STATUS_MEMBERS[0]
+            resets[f"{s}__decision"] = DECISION_MEMBERS[0]
+        inside = {count, ask}
+        entering = [e for e in edges + new_edges
+                    if isinstance(e, dict) and str(e.get("to")) == nid and str(e.get("from")) not in inside]
+        if entering and resets:
+            enter = f"{nid}__enter"
+            tool = f"{s}__enter"
+            ws = list(resets)
+            _tools(ir)[tool] = {"sig": "() -> (" + ", ".join(ws) + ")", "surface": "OBSERVE", "serves": [enter],
+                                "body": f"def {tool}():\n    return {resets!r}\n",
+                                "doc": f"start a new execution of '{nid}': no repairs made, no question asked"}
+            gen.append({"id": enter, "type": "COMPUTE", "tool": tool, "reads": [], "writes": ws,
+                        "_generated": f"recover:{nid}"})
+            for e in entering:
+                e["to"] = enter
+            new_edges.append({"from": enter, "to": nid})
 
         # the region sits right after A in program order (the entry stays the entry)
         at = nodes.index(n) + 1
