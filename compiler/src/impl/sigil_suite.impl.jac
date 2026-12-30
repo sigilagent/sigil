@@ -701,3 +701,40 @@ impl test_guard_values_lower_as_the_frameworks_compare -> None {
     assert _guard_to_cond("word in {'blue', green}", m2e, cs, ty) == "self.word in ['blue', \"green\"]";
     assert _guard_to_cond("n in {0, 1}", m2e, cs, ty) == "self.n in [0, 1]";
 }
+
+impl test_a_carry_named_like_its_object_s_one_field -> None {
+    import re;
+    ns: dict[str, any] = {};
+    for fn in ["_sigil_abi_fields", "_unwrap", "_unwrap_typed"] {
+        m = re.search(r"\ndef " + fn + r"\(.*?(?=\ndef |\n_[A-Z_]+ = )", OSP_RUNTIME, re.S);
+        assert m, fn + " must ship in the runtime asset";
+        builtins.exec(str(m.group(0)), ns);
+    }
+    ut = ns["_unwrap_typed"];
+    assert ut({"items": [1, 2]}, "items", 0, True, True) == {"items": [1, 2]};
+    assert ut({"items": {"items": [1]}}, "items", 0, True, True) == {"items": [1]};
+    assert ut({"items": [1, 2]}, "items", 0, True) == [1, 2];
+    assert ut({"label": "x"}, "rec", 0, True) == {"label": "x"};
+    ir = """types:
+  Item: {kind: object, fields: {what: {type: str}}}
+  ItemList: {kind: object, fields: {items: {type: "list[Item]"}}}
+walker:
+  name: W
+  carries:
+    task: {type: str, role: input}
+    items: {type: ItemList, produced_by: mk}
+    other: {type: ItemList, produced_by: mk2}
+nodes:
+  - {id: mk, type: COMPUTE, tool: mk, reads: [task], writes: [items]}
+  - {id: mk2, type: COMPUTE, tool: mk, reads: [task], writes: [other]}
+  - {id: done, type: RETURN, reads: [items]}
+edges:
+  - {from: mk, to: mk2}
+  - {from: mk2, to: done}
+tools:
+  mk: {sig: "(task) -> dict", surface: OBSERVE, serves: [mk, mk2], body: "def mk(task):\\n    return {}\\n"}
+""";
+    src = str(transpile_ir(ir, "w"));
+    assert "\"items\", 0, True, True), self.items)" in src, src;
+    assert "\"other\", 0, True), self.other)" in src;
+}

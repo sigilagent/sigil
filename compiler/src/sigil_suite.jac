@@ -220,6 +220,8 @@ def test_a_sys_executable_subprocess_is_rewritten -> None;
 
 def test_guard_values_lower_as_the_frameworks_compare -> None;
 
+def test_a_carry_named_like_its_object_s_one_field -> None;
+
 def test_check_names_what_is_wrong_with_a_recover -> None;
 
 def test_check_requires_an_escalate_s_outcome_to_be -> None;
@@ -335,6 +337,10 @@ glob SUITE: list[tuple[str, any]] = [
     (
         "guard values lower as the frameworks compare them",
         test_guard_values_lower_as_the_frameworks_compare,
+    ),
+    (
+        "a carry named like its object's one field keeps the object",
+        test_a_carry_named_like_its_object_s_one_field,
     ),
 ];
 

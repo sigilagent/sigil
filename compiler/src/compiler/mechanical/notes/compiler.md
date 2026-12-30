@@ -332,6 +332,12 @@ kept its default and a guard on it took the default member's branch. The
 coercion is the type's own (_emit_types): the member or obj itself, a member's
 name, or a mapping of fields (ais-spec §7.7); anything else keeps the carry.
 
+When the object type has a field named like the carry (carry `items`, type
+`{items: list[Item]}`), a tool's `{"items": [...]}` is both the explicit
+`{carry: value}` wrapper and the object itself. _unwrap_typed is told so
+(its `own_field`) and opens the wrapper only when what it holds could be the
+object; otherwise the list was unwrapped, fit nothing, and was dropped.
+
 ## _assign_writes
 
 `split` (a `recover:` region's instruction): the call is assigned to `_rw` on a
@@ -712,6 +718,16 @@ a declared enum as its member's name and a declared object as a mapping; the
 walker holds the member and the obj. One typed coercion per declared type,
 called by _assign_carry. Total like every other carry coercion here: a value
 that does not fit leaves the carry as it was.
+
+A field's value converts as the frameworks' _coerce converts it: a str field
+takes a mapping or list as its JSON (_sigil_str; `str()` stored the Python
+repr), a bool field reads "false" as false (_sigil_bool; `bool("false")` is
+True). An obj of the type itself is not returned as it is: it is read back as
+its fields (_sigil_obj_fields) and rebuilt. A tool that edits the record it was
+handed and returns it hands back the carry's own object, so returning it
+unchanged made the write carry the SAME object as the operand's carry, and any
+edit the tool made with the wrong type (`rec["count"] = "7"`) stayed in an int
+field until a guard compared it with a number and raised.
 
 a list of a declared type inside the object: fit each element
 

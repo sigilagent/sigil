@@ -204,7 +204,7 @@ class _SigilRecord(dict):
         src = self._sigil_src
         if src is not None and hasattr(src, k):
             try:
-                setattr(src, k, _sigil_abi_out(v))
+                setattr(src, k, _sigil_fit_like(getattr(src, k), v))
             except Exception:
                 pass
 
@@ -298,6 +298,63 @@ def _sigil_abi_out(v):
         return type(v)(_sigil_abi_out(x) for x in v)
     if type(v) is dict and any(isinstance(x, (_SigilRecord, _SigilEnumName)) for x in v.values()):
         return {k: _sigil_abi_out(x) for k, x in v.items()}
+    return v
+
+
+def _sigil_str(v):
+    # A value for a str field of a declared object, as the frameworks' _coerce
+    # gives it (ais-spec §7.7): a string is itself, a mapping or a list its JSON
+    # (str() wrote the Python repr), anything else str().
+    if isinstance(v, str):
+        return str(v)
+    if isinstance(v, (dict, list)):
+        try:
+            return _json.dumps(v, default=str)
+        except Exception:
+            pass
+    return str(v)
+
+
+def _sigil_bool(v):
+    # A value for a bool field, as the frameworks' _coerce: a string is true only
+    # when it says so ("false" was True under bool()), anything else bool().
+    if isinstance(v, str):
+        return v.strip().lower() in ("true", "yes", "1", "pass", "passed", "ok", "y")
+    return bool(v)
+
+
+def _sigil_obj_fields(v):
+    # A declared object held in a carry, as the mapping of its fields that the
+    # generated _sigil_as_<Type> converts from: a returned object is converted
+    # (and copied) like the mapping a tool builds, never stored as it is.
+    return {k: getattr(v, k, None) for k in (_sigil_abi_fields(v) or [])}
+
+
+def _sigil_fit_like(cur, v):
+    # A value a tool assigned into the record it was handed (rec["count"] = "7"),
+    # converted to the type the field holds: every declared field starts at its
+    # typed default, so the current value says what the field is. The edit lands
+    # on the stored object as the same value returned in a mapping would.
+    import enum
+    v = _sigil_abi_out(v)
+    if v is None:
+        return cur if (_sigil_abi_typed(cur) or isinstance(cur, (bool, int, float, str))) else v
+    if isinstance(cur, enum.Enum):
+        if isinstance(v, type(cur)):
+            return v
+        return type(cur).__members__.get(str(getattr(v, "name", v)).strip(), cur)
+    if isinstance(cur, bool):
+        return _sigil_bool(v)
+    if isinstance(cur, int):
+        return _as_num(v, cur, True)
+    if isinstance(cur, float):
+        return float(_as_num(v, cur, False))
+    if isinstance(cur, str):
+        return _sigil_str(v)
+    if _sigil_abi_fields(cur) is not None:
+        conv = globals().get("_sigil_as_" + type(cur).__name__)
+        if callable(conv):
+            return conv(v, cur)
     return v
 
 
@@ -1300,15 +1357,21 @@ def _unwrap(ret, key, idx=0, single=True):
         return "" if ret is None else ret
     return ""
 
-def _unwrap_typed(ret, key, idx=0, single=True):
+def _unwrap_typed(ret, key, idx=0, single=True, own_field=False):
     # _unwrap for a write carry of a DECLARED type (ais-spec §7.7). A tool returns an
     # object as a mapping of its fields, so a mapping is the value itself; _unwrap's
     # "a one-key dict is {carry: value}" reading turned a one-field object such as
     # {"items": [...]} into its bare list, which then fit nothing and was dropped.
-    # Only the explicit {carry_name: value} wrapper is opened here.
+    # Only the explicit {carry_name: value} wrapper is opened here. `own_field`: the
+    # carry's object type has a field named like the carry (carry `items` of type
+    # {items: list}), so {"items": [...]} is that object unless what it holds could
+    # itself be the object (a mapping, or an object this boundary handed out).
     if isinstance(ret, dict):
         if key in ret and (len(ret) == 1 or not single):
-            return ret[key]
+            v = ret[key]
+            if single and own_field and not isinstance(v, dict) and _sigil_abi_fields(v) is None:
+                return ret
+            return v
         return ret if single else ""
     return _unwrap(ret, key, idx, single)
 

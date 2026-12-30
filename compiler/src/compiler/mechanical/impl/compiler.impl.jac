@@ -619,9 +619,15 @@ impl _assign_carry(tgt: any, expr: str, carries: any, types: any) -> str {
         and isinstance(types[tt], dict)
         and (types[tt].get("kind") in ["enum", "object"])
     {
+        selfnamed = (types[tt].get("kind") == "object")
+            and isinstance(types[tt].get("fields"), dict)
+            and (str(tgt) in types[tt]["fields"]);
         texpr = ("_unwrap_typed(" + expr[len("_unwrap("):])
             if expr.startswith("_unwrap(")
             else expr;
+        if selfnamed and texpr.startswith("_unwrap_typed(") and texpr.endswith(", True)") {
+            texpr = texpr[:-1] + ", True)";
+        }
         return f"        self.{_safe(str(tgt))} = _sigil_as_{tt}({texpr}, self.{_safe(str(tgt))});";
     }
     return f"        {expr};  # -> {tgt} ({tt}); carry keeps default";
@@ -1601,7 +1607,7 @@ impl _emit_types(ir: any) -> str {
             out.append("}");
         } elif ct.get("kind") == "object" {
             out.append(f"def _sigil_as_{cname}(v: any, cur: {cname}) -> {cname} {{");
-            out.append(f"    if isinstance(v, {cname}) {{ return v; }}");
+            out.append(f"    if isinstance(v, {cname}) {{ v = _sigil_obj_fields(v); }}");
             out.append("    if not isinstance(v, dict) { return cur; }");
             out.append(f"    made = {cname}();");
             for fkv3 in _items(ct.get("fields")) {
@@ -1613,13 +1619,13 @@ impl _emit_types(ir: any) -> str {
                 fs = _safe(fn3);
                 got = "v[" + _q(str(fn3)) + "]";
                 if ft3 == "str" {
-                    rhs = f"str({got})";
+                    rhs = f"str(_sigil_str({got}))";
                 } elif ft3 == "int" {
                     rhs = f"int(_as_num({got}, made.{fs}, True))";
                 } elif ft3 == "float" {
                     rhs = f"float(str(_as_num({got}, made.{fs}, False)))";
                 } elif ft3 == "bool" {
-                    rhs = f"bool({got})";
+                    rhs = f"bool(_sigil_bool({got}))";
                 } elif (ft3 in types) and (types[ft3].get("kind") in ["enum", "object"]) {
                     rhs = f"_sigil_as_{ft3}({got}, made.{fs})";
                 } else {
