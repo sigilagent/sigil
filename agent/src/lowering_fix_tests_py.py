@@ -74,3 +74,34 @@ def _budget_probe(ns, runs, per_run, reset):
         except RuntimeError:
             return r
     return 0
+
+
+def _stdin_escalate_probe(ns, timeout) -> list:
+    """Ask an ESCALATE on a terminal nobody types into; return (status, seconds, done).
+    `done` is False when the question was still waiting after 10 s."""
+    import sys, threading, time
+    saved = {k: _os.environ.get(k) for k in ("SIGIL_HUMAN", "SIGIL_HUMAN_ANSWERS", "HIL_QA_FILE")}
+    _os.environ["SIGIL_HUMAN"] = "stdin"
+    _os.environ.pop("SIGIL_HUMAN_ANSWERS", None)
+    _os.environ.pop("HIL_QA_FILE", None)
+    master, slave = _os.openpty()
+    tty = _os.fdopen(slave, "r")
+    real_in = sys.stdin
+    sys.stdin = tty
+    box = {}
+    try:
+        t0 = time.time()
+        th = threading.Thread(target=lambda: box.update(
+            r=ns["_sigil_escalate"]("ask", "Proceed?", [], ["yes", "no"], timeout, None)), daemon=True)
+        th.start()
+        th.join(10)
+        return [box.get("r", {}).get("status"), time.time() - t0, not th.is_alive()]
+    finally:
+        sys.stdin = real_in
+        _os.close(master)
+        tty.close()
+        for k, v in saved.items():
+            if v is None:
+                _os.environ.pop(k, None)
+            else:
+                _os.environ[k] = v

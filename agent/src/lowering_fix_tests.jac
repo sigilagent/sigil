@@ -27,7 +27,7 @@ import ast;
 import from .sigil_compiler { jac_module as transpile_ir }
 import from .compiler.agir_util { embedded_py }
 
-import from .lowering_fix_tests_py { _runtime_ns, _asset_text, _budget_probe }
+import from .lowering_fix_tests_py { _runtime_ns, _asset_text, _budget_probe, _stdin_escalate_probe }
 
 
 # ---------------------------------------------------------------- the injected runtime
@@ -2243,6 +2243,14 @@ test "run() resets run-scoped runtime state first, so a warm MCP server's Nth ca
     assert os.environ["SIGIL_THINK"] == "false";
     ns["_run_reset"]();
     assert "SIGIL_THINK" not in os.environ;
+}
+
+test "a question on the terminal honours its timeout" {
+    # ais-spec §4.6: an in-process wait MUST honour `timeout`; the stdin channel
+    # blocked on input() for as long as nobody typed
+    r: list[any] = list(_stdin_escalate_probe(_runtime_ns(), 0.3));
+    assert r[2], "the question waited past its 0.3 s timeout";
+    assert r[0] == "timeout" and r[1] < 5, r;
 }
 
 test "a reasoning model's tight slot cap is floored while it reasons, and 'think off' maps per provider" {

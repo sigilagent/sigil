@@ -464,6 +464,41 @@ def _sigil_ask_file(question, timeout):
         time.sleep(1)
     return None
 
+def _sigil_read_reply(prompt, timeout):
+    # One line from the terminal, or None when `timeout` seconds pass first (§4.6: an
+    # in-process wait MUST honour the timeout) or the input closes. With no timeout
+    # declared the person at the terminal is waited for.
+    import sys
+    sys.stdout.write(prompt)
+    sys.stdout.flush()
+    if timeout is None:
+        try:
+            return input()
+        except EOFError:
+            return None
+    try:
+        limit = max(0.0, float(timeout))
+    except (TypeError, ValueError):
+        limit = 0.0
+    try:
+        import select
+        ready, _, _ = select.select([sys.stdin], [], [], limit)
+    except (OSError, ValueError, TypeError, AttributeError):
+        ready = None          # no selectable stdin (Windows): read on a thread
+    if ready is not None:
+        if not ready:
+            return None
+        line = sys.stdin.readline()
+        return line.rstrip("\r\n") if line else None
+    import threading
+    box = []
+    t = threading.Thread(target=lambda: box.append(sys.stdin.readline()), daemon=True)
+    t.start()
+    t.join(limit)
+    if not box or not box[0]:
+        return None
+    return box[0].rstrip("\r\n")
+
 def _sigil_escalate(nid, doc, operands, options, timeout, atype):
     import os, sys, json
     global _SIGIL_HUMAN_QUEUE
@@ -487,7 +522,8 @@ def _sigil_escalate(nid, doc, operands, options, timeout, atype):
             sys.stdout.write("\n  ? " + question + "\n")
             sys.stdout.flush()
             try:
-                reply = input("  \u203a ").strip() or None
+                reply = _sigil_read_reply("  \u203a ", timeout)
+                reply = (reply.strip() or None) if reply is not None else None
             except (EOFError, KeyboardInterrupt):
                 reply = None
         else:
