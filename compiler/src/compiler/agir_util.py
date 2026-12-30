@@ -212,10 +212,15 @@ def embedded_py(module_src: str) -> list[str]:
     return out
 
 
-# The name sigil files an AG-IR under: its frontmatter `name`, slugged.
+# The name sigil files an AG-IR under: its frontmatter `name`, or a top-level
+# `name:` key, slugged. Only a `name:` at the start of a line counts: a walker's,
+# a type's or a tool's `name:` is indented under its own key, and reading the first
+# one anywhere named a program after its walker (`name: AbiA` gave abia.jac). With
+# none, `sigil lower` and `sigil check` use the file's stem, for every target alike
+# (src/sigil.jac `_default_name`); this returns "untitled_agent".
 def agir_name(agir: str) -> str:
     for line in str(agir).splitlines():
-        s = line.strip()
+        s = line.rstrip()
         if s.startswith("name:"):
             raw = s.split(":", 1)[1].strip().strip("\"").strip("'")
             return re.sub(r"[^a-z0-9_]+", "_", raw.lower()).strip("_") or "untitled_agent"

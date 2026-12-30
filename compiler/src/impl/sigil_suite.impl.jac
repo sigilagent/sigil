@@ -738,3 +738,18 @@ tools:
     assert "\"items\", 0, True, True), self.items)" in src, src;
     assert "\"other\", 0, True), self.other)" in src;
 }
+
+impl test_a_program_is_named_by_its_document -> None {
+    body = LEAN_GOOD.split("---\n", 2)[2];
+    assert "  name: GreetUserAgent" in body;
+    assert agir_name(body) == "untitled_agent";
+    assert agir_name(LEAN_GOOD) == "greet_user";
+    assert agir_name("name: Top Level\nwalker:\n  name: W\n") == "top_level";
+    path = _write(body, "triage.agir");
+    jac_dir = tempfile.mkdtemp(prefix="sigil_out_");
+    (rc, out, err) = _run(["lower", path, "--target", "jac", "-o", jac_dir]);
+    assert (rc == 0) and os.path.isfile(os.path.join(jac_dir, "triage.jac")), out + err;
+    adk_dir = tempfile.mkdtemp(prefix="sigil_out_");
+    (rc, out, err) = _run(["lower", path, "--target", "adk", "-o", adk_dir]);
+    assert (rc == 0) and os.path.isfile(os.path.join(adk_dir, "triage", "agent.py")), out + err;
+}
