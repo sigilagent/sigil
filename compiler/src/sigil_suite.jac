@@ -52,6 +52,77 @@ edges:
   - { from: write_greeting, to: finish }
 ''';
 
+glob TY_CONFLICT: str = """---
+name: ty-conflict
+description: model slot typed str feeding a tool that demands list[str].
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+types: {}
+walker:
+  name: TyAgent
+  carries:
+    task:
+      type: str
+      role: input
+    proposed:
+      type: str
+      produced_by: decide
+    out_path:
+      type: str
+      produced_by: emit
+nodes:
+  - id: decide
+    type: GEN-FILL
+    owner: model
+    reads: [task]
+    writes: [proposed]
+    doc: "Propose one clean name per input item."
+  - id: emit
+    type: ACT
+    owner: code
+    reads: [proposed]
+    writes: [out_path]
+    doc: "Write the proposed names to out.txt."
+  - id: done
+    type: TERMINAL
+edges:
+  - {from: decide, to: emit, modality: mandatory}
+  - {from: emit, to: done, modality: mandatory}
+tools:
+  write_out:
+    sig: "(proposed) -> path"
+    serves: [emit]
+    body: |
+      def write_out(proposed):
+          if not isinstance(proposed, list) or not all(isinstance(h, str) for h in proposed):
+              raise TypeError('proposed must be a list of strings')
+          with open('out.txt', 'w') as f:
+              f.write(','.join(proposed))
+          return 'out.txt'
+""";
+
+glob PY_MOD: str = "\n".join(
+    [
+        "import from jaclang.byllm.lib { Model }",
+        "def jac_side(x: int) -> int { return x; }",
+        "::py::",
+        "import re as _re",
+        "def _helper(s):",
+        "    return _re.findall(r\"\\d+\", s)",
+        "LIMIT = 3",
+        "def jac_side(x):",
+        "    return x",
+        "def Model():",
+        "    return None",
+        "def visit():",
+        "    return 1",
+        "::py::",
+        "with entry { print(_helper(\"a1\"), LIMIT); }",
+    ]
+);
+
 def _write(text: str, name: str = "greet.agir") -> str;
 
 def _run(argv: list[str]) -> tuple[int, str, str];
@@ -129,6 +200,14 @@ def _structure_of(text: str) -> str;
 
 def test_lower_module_writes_the_jac_module_alone -> None;
 
+def test_check_gate_reports_every_gate_on_its_own -> None;
+
+def test_diagnostic_keeps_the_error_blocks -> None;
+
+def test_embed_py_blocks_reads_back_byte_for_byte -> None;
+
+def test_embed_py_blocks_binds_what_jac_does_not_own -> None;
+
 def test_guard_paths_take_subscripts_and_get -> None;
 
 def test_a_css_at_rule_body_is_an_asset -> None;
@@ -174,6 +253,10 @@ glob SUITE: list[tuple[str, any]] = [
         "lower --target jac --module writes the Jac module alone",
         test_lower_module_writes_the_jac_module_alone,
     ),
+    ("check --gate reports every gate on its own", test_check_gate_reports_every_gate_on_its_own),
+    ("COMPILE's diagnostic keeps the error blocks", test_diagnostic_keeps_the_error_blocks),
+    ("embedded Python reads back byte for byte", test_embed_py_blocks_reads_back_byte_for_byte),
+    ("embedded Python binds the names Jac does not own", test_embed_py_blocks_binds_what_jac_does_not_own),
     ("targets, version and help", test_targets_version_and_help),
     (
         "structure names what points at nothing, before the gate",

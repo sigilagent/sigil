@@ -9,9 +9,22 @@ The name sigil files an AG-IR under: its frontmatter `name`, slugged.
 True when COMPILE can type-check here: an installed jac, or the runtime this
 process itself runs on (src/compiler/mechanical/jacbin.jac).
 
+## gate_verdict
+
+The compile oracle on one text, with every part of it. COMPILE, G4 and
+G2_OVERLOAD each run whatever the others found, so a caller that repairs an AG-IR
+sees every problem at once instead of the first. One that raises is reported as
+an issue of its gate, never as a pass. `carry_types` is what autofix_carry_types
+would make of the text (`agir` is the text itself when it changes nothing).
+`module` is the lowered Jac module COMPILE judged, "" when lowering raised.
+`report` is the text gate_report prints: COMPILE's failure first, then G4's, then
+G2_OVERLOAD's. `sigil check --gate --json` prints the whole verdict; the Sigil
+agent's lift reads its COMPILE, G4 and carry-type results from there, so the agent
+keeps no copy of these gates.
+
 ## gate_report
 
-The compile oracle on one text: {ok, report}. `sigil check` prints this report
+The compile oracle on one text: {ok, report}, from gate_verdict. `sigil check` prints this report
 as its gate pass; the Sigil agent's `gate` verb runs the same three checks, so an
 AG-IR judged by either is judged the same way.
 

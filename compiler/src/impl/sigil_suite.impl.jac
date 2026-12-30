@@ -147,6 +147,83 @@ impl test_lower_module_writes_the_jac_module_alone -> None {
     assert (rc == 1) and ("has no name" in err) and ("[at " in err) and (" in _items]" in err), out + err;
 }
 
+impl test_check_gate_reports_every_gate_on_its_own -> None {
+    traced = TY_CONFLICT.replace(
+        "    writes: [proposed]\n", "    writes: [proposed]\n    traces_to: [R1, R2, R3, R4, R5, R6, R7]\n"
+    );
+    (rc, out, err) = _run(["check", _write(traced), "--gate", "--no-typecheck", "--json"]);
+    assert rc == 1, out + err;
+    v = json.loads(out);
+    assert v["compile"]["ok"] and (not v["typechecked"]), out;
+    assert "def run(" in v["module"];
+    assert [i for i in v["type_unification"] if ("'proposed'" in i) and ("list[str]" in i)], out;
+    assert [d for d in v["overloaded"] if "'decide'" in d], out;
+    assert v["report"].startswith("gate: FAILED  (COMPILE ok, G4 found"), v["report"];
+    fixes = list(v["carry_types"]["fixes"]);
+    assert (len(fixes) == 1) and ("list[str]" in fixes[0]), out;
+    (rc, out, err) = _run(["check", _write(v["carry_types"]["agir"]), "--gate", "--no-typecheck", "--json"]);
+    w = json.loads(out);
+    assert w["type_unification"] == [] and w["carry_types"]["fixes"] == [], out;
+    assert "-> list[str] by llm" in w["module"];
+    (rc, out, err) = _run(["check", _write(TY_CONFLICT), "--gate", "--no-typecheck"]);
+    assert (rc == 1) and out.startswith("gate: FAILED  (COMPILE ok, G4 found"), out + err;
+    (rc, out, err) = _run(["check", _write(LEAN_GOOD), "--gate", "--no-typecheck"]);
+    assert (rc == 0) and out.startswith("gate: ok") and ("not type-checked" in out), out + err;
+    (rc, out, err) = _run(["check", _write(LEAN_GOOD), "--gate", "--target", "adk"]);
+    assert (rc == 2) and ("lowers to no target" in err), out + err;
+    (rc, out, err) = _run(["check", _write(LEAN_GOOD), "--no-typecheck"]);
+    assert (rc == 2) and ("goes with --gate" in err), out + err;
+}
+
+impl test_diagnostic_keeps_the_error_blocks -> None {
+    out = "\u2716 Error: error[E1001]: Cannot assign <Unknown> to list[str]\n  --> m.jac:908:9\n"
+        + ("\u26a0 warning[W3030]: noise\n  --> m.jac:1:1\n" * 60);
+    d = _diagnostic(out);
+    assert ("error[E1001]" in d) and ("Cannot assign" in d), d;
+    assert "FAILED" in _diagnostic("some\noutput\nFAILED with no diagnostic codes at all\n");
+    one = "\u2716 Error: error[E1001]: " + ("x" * 300) + "\n";
+    d = _diagnostic(one * 20, budget=900);
+    assert (len(d) < 1400) and ("more error(s)" in d), d;
+}
+
+impl test_embed_py_blocks_reads_back_byte_for_byte -> None {
+    plain = "def f() -> int { return 1; }\n";
+    assert (embed_py_blocks(plain) == plain) and (embedded_py(plain) == []);
+    out = embed_py_blocks(PY_MOD);
+    assert "::py::" not in [ln.strip() for ln in out.split("\n")];
+    py: list[str] = embedded_py(out);
+    assert (len(py) == 1) and (py[0] == "\n".join(PY_MOD.split("\n")[3:13]) + "\n"), repr(py);
+    assert ("exec(compile(" in out) and ("globals());" in out);
+    for body in [
+        "x = '''a'''\ny = r\"\\n\"",
+        "x = \"\"\"a\"\"\"\ny = 'b'",
+        "x = '''a'''\ny = \"\"\"b\\d\"\"\"\nz = ''''''",
+        "q = '\nr = \"\"\"''\"\"\"",
+    ] {
+        emb = embed_py_blocks("::py::\n" + body + "\n::py::\n");
+        assert embedded_py(emb) == [body + "\n"], repr(embedded_py(emb));
+        assert len(emb.split("\n")) >= len(body.split("\n")) + 2, emb;
+    }
+    twice = embed_py_blocks(out + "\n::py::\ndef _late():\n    return 2\n::py::\n");
+    py2: list[str] = embedded_py(twice);
+    assert (len(py2) == 2) and (py2[1] == "def _late():\n    return 2\n"), repr(py2);
+    assert twice.count("glob _helper: any") == 1;
+    tags: list[str] = [ln.split(":")[0] for ln in twice.split("\n") if ln.startswith("glob _PY_")];
+    assert len(set(tags)) == 2, str(tags);
+}
+
+impl test_embed_py_blocks_binds_what_jac_does_not_own -> None {
+    out = embed_py_blocks(PY_MOD);
+    assert "glob _helper: any = globals()[\"_helper\"];" in out;
+    assert "glob LIMIT: any = globals()[\"LIMIT\"];" in out;
+    assert "glob jac_side:" not in out;
+    assert "glob Model:" not in out;
+    assert "glob visit:" not in out;
+    assert "glob _late: any" not in out;
+    twice = embed_py_blocks(out + "\n::py::\ndef _late():\n    return 2\n::py::\n");
+    assert "glob _late: any = globals()[\"_late\"];" in twice;
+}
+
 impl test_targets_version_and_help -> None {
     (rc, out, err) = _run(["targets"]);
     assert (rc == 0) and (out.split() == ["adk", "jac", "maf", "openai-agents"]);

@@ -120,6 +120,20 @@ MISSED — sat unreachable while a 7-node fragment ran to TERMINAL and
 reported success. Graphs carrying unreachable nodes averaged AMC2 52
 against 62 for fully reachable ones.
 
+## autofix_carry_types
+
+The half of G4 that needs no model. For each carry, the demands are the types its
+consuming code tools declare for the parameter it binds to (`_g9_evidence`). When
+they all fall in one class (scalar, list or dict), the carry takes the longest
+spelling among them (`list[str]` over `list`) as its declared type. It does
+nothing when the declaration is already in that class (the author's spelling
+stands), when the tools disagree, or when the declaration is a custom type (an
+`obj` or an enum: `_ty_base` gives ""). It returns the text unchanged with no
+fixes, or the re-serialised text and one line per carry it changed. It never
+judges its own patch: the caller gates the patched text again, and a patch the
+gate rejects is not kept. The Sigil agent's lift is that caller; it gets this
+through `sigil check --gate --json`.
+
 ## _diagnostic
 
 `jac check` prints every diagnostic, errors first-come-first-served among

@@ -31,7 +31,7 @@ graph spaces {
 }
 
 graph import src {
-    compiler.check ++> sigil { check_report, agir_name, jac_available, all_targets, is_target, lower_jac, jac_module }
+    compiler.check ++> sigil { check_report, gate_verdict, agir_name, jac_available, all_targets, is_target, lower_jac, jac_module }
     compiler.mechanical.targets ++> sigil { eject_to }
     compiler.mechanical.eject ++> sigil { write_program }
     sigil ++> sigil_entry { main }
@@ -39,10 +39,12 @@ graph import src {
     compiler.check ++> sigil_suite { check_report, gate_report, structure, jac_available }
     compiler.mechanical.compiler ++> sigil_suite { transpile_ir, _guard_expr, _looks_python, _body_lines, _py_ok, _items, _rewrite_exec_subprocess }
     compiler.mechanical.eject ++> sigil_suite { eject_program }
+    compiler.gate.gates ++> sigil_suite { _diagnostic }
+    compiler.mechanical.pyembed ++> sigil_suite { embed_py_blocks, embedded_py }
     sigil_agir_yaml ++> compiler.check { load_agir }
     sigil_ais ++> sigil_agir_yaml { canonicalize_ais }
     sigil_agir_yaml ++> compiler.mechanical.targets { load_agir }
-    sigil_agir_yaml ++> compiler.gate.gates { load_agir }
+    sigil_agir_yaml ++> compiler.gate.gates { load_agir, dump_agir }
     sigil_ais ++> compiler.gate.gates { canonical_opcode }
     sigil_agir_yaml ++> compiler.mechanical.compiler { load_agir }
     sigil_ais ++> compiler.mechanical.compiler { PSEUDO_TOOLS }
@@ -52,7 +54,7 @@ graph import src.compiler {
     mechanical.jacbin ++> check { jac_command }
     mechanical.targets ++> check { transpile_to, target_names, is_framework_target }
     mechanical.agir_expand ++> check { expanded as agir_expanded, problems as agir_expand_problems }
-    gate.gates ++> check { compile_gate, gate_type_unification, det_overloaded }
+    gate.gates ++> check { compile_gate, gate_type_unification, det_overloaded, autofix_carry_types }
     mechanical.compiler ++> check { transpile_ir }
     mechanical.eject ++> check { eject_program }
     mechanical.compiler ++> gate.gates { transpile_ir, _load_ir, unparseable_tools }

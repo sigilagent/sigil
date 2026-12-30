@@ -1,7 +1,9 @@
 """The compile oracle on one AG-IR text, with no model call and no product around it.
 
     agir_name      the name an AG-IR files under: its frontmatter `name`, slugged
-    gate_report    COMPILE + G4 + G2_OVERLOAD: the `gate` verb's checks
+    gate_verdict   COMPILE, G4 and G2_OVERLOAD, each run and reported on its own, with the
+                   lowered module and the carry-type repair G4 proposes
+    gate_report    gate_verdict as one verdict and one report: the `gate` verb's checks
     structure      names that point at nothing (an edge to a node that is not there, a
                    read or write of a carry nobody declared, a guard over one), and
                    guards outside the portable grammar
@@ -23,6 +25,8 @@ import re;
 def agir_name(agir: str) -> str;
 
 def jac_available -> bool;
+
+def gate_verdict(ir_src: str, name: str = "", typecheck: bool = True) -> dict[str, any];
 
 def gate_report(ir_src: str, name: str = "", typecheck: bool = True) -> dict[str, any];
 

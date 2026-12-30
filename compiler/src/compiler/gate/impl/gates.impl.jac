@@ -562,6 +562,74 @@ impl gate_type_unification(ir_text: str) -> list[str] {
     return issues;
 }
 
+impl autofix_carry_types(ir_text: str) -> dict[str, any] {
+    fixes: list[str] = [];
+    ir: any = {};
+    try {
+        ir = _load_ir(ir_text);
+    } except Exception {
+        return {"ir_text": ir_text, "fixes": []};
+    }
+    if not isinstance(ir, dict) {
+        return {"ir_text": ir_text, "fixes": []};
+    }
+    ev = _g9_evidence(ir);
+    carries: dict[str, any] = ev[0] if isinstance(ev[0], dict) else {};
+    demands: dict[str, any] = ev[2] if isinstance(ev[2], dict) else {};
+    for cname in carries {
+        c = carries[cname];
+        if not isinstance(c, dict) {
+            continue;
+        }
+        dm: list[any] = list(demands.get(str(cname), []));
+        if not dm {
+            continue;
+        }
+        classes: list[str] = [];
+        for d in dm {
+            cl = _ty_class(d[2]);
+            if cl and (cl not in classes) {
+                classes.append(cl);
+            }
+        }
+        if len(classes) != 1 {
+            continue;
+        }
+        want = str(dm[0][2]);
+        for d in dm {
+            if len(str(d[2])) > len(want) {
+                want = str(d[2]);
+            }
+        }
+        declared = str(c.get("type") or "");
+        dcls = _ty_class(declared);
+        if dcls == classes[0] {
+            continue;
+        }
+        if declared.strip() and (_ty_base(declared) == "") {
+            continue;
+        }
+        c["type"] = want;
+        fixes.append(
+            "carry '"
+                + str(cname)
+                + "': type '"
+                + (declared or "missing")
+                + "' -> '"
+                + want
+                + "' (required by tool '"
+                + str(dm[0][0])
+                + "' param '"
+                + str(dm[0][1])
+                + "')"
+        );
+    }
+    if not fixes {
+        return {"ir_text": ir_text, "fixes": []};
+    }
+    return {"ir_text": dump_agir(ir), "fixes": fixes};
+}
+
 impl _diagnostic(out: str, budget: int = 2400) -> str {
     blocks: list[str] = re.split(
         r"\n(?=" + chr(0x2716) + r" Error: |" + chr(0x26A0) + r" warning\[)", out
