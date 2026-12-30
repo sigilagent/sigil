@@ -65,4 +65,4 @@ runs:
   - id: second_pass_refused
     human: [retry, abort]
     expect:
-      fault: true
+      fault: "unrecovered failure: 'fetch' failed"
