@@ -1438,19 +1438,83 @@ def _cap_in(v, n=60000):
 # raised to it. With reasoning OFF the compiled cap stands. The floor is a
 # hardening switch (on by default; SIGIL_REASONING_FLOOR=0 turns it off), so the
 # hook is installed even with no SIGIL_THINK in the env.
+#
+# A family name is not enough: deepseek-chat, qwen3-coder, the qwen3 *-instruct-2507
+# releases and glm-4 do not reason, and flooring them only let a 96-token enum pick
+# run to 8192. Those variants are left alone (_NON_REASONING); a name that says it
+# thinks (-thinking, -reasoner, -r1) is a reasoning model whatever else it says.
+#
+# A cap the USER set is never raised: the floor stops at it. User caps arrive on the
+# Model handed to run() (`Model(call_params={"max_tokens": 2500})`, which is what a
+# harness's `--model-arg max_tokens=2500` builds), in jac.toml's byllm call_params,
+# or as SIGIL_SLOT_BUDGET=<n> at compile time (the emitted run() passes it here).
+# _sigil_note_caps records them at the start of every run; the slot caps the
+# lowering sized are the only ones raised, and the first raise per model is said on
+# stderr.
 _THINK_FAM = ("glm", "deepseek", "qwen3", "qwq", "gpt-oss", "magistral")
 _OPENAI_REASONING = ("gpt-5", "o1", "o3", "o4")
+_NON_REASONING = ("instruct", "coder", "deepseek-chat", "deepseek-v2", "chatglm", "glm-3")
+_SAYS_REASONING = ("think", "reason", "-r1", ":r1", "/r1", "qwq", "gpt-oss", "magistral")
+_USER_CAP = {"n": 0}
+_CAPS_SEEN = {}
+_FLOOR_SAID = set()
 
 def _think_family(model):
     # "openai" | "think" | "" — prefix match on the bare model name, so "o3" does
     # not hit an unrelated name that merely contains it
+    import re as _re
     m = str(model or "").lower()
     base = m.rsplit("/", 1)[-1]
     if base.startswith(_OPENAI_REASONING) and not base.startswith("gpt-5-chat"):
         return "openai"
-    if any(f in m for f in _THINK_FAM):
+    if not any(f in m for f in _THINK_FAM):
+        return ""
+    if any(f in base for f in _SAYS_REASONING) or base.startswith("r1"):
         return "think"
-    return ""
+    if any(f in base for f in _NON_REASONING):
+        return ""
+    # glm-4 / glm-4-plus / glm-4.0-4.4 / deepseek-v3 (not v3.1+): the non-thinking releases
+    if _re.search(r"glm-?4(?![.\d])|glm-?4\.[0-4](?!\d)|deepseek-v3(?![.\d])", base):
+        return ""
+    return "think"
+
+def _sigil_note_caps(model, slot_budget=0):
+    # Run-scoped: the token caps the user set for this run (see the block above).
+    # The Model's call_params are read the first time the Model is seen, because a
+    # slot call with its own cap REPLACES them on the instance: read later, they
+    # would hold the last slot's compiled cap.
+    caps = []
+    try:
+        if int(slot_budget or 0) > 0:
+            caps.append(int(slot_budget))
+    except Exception:
+        pass
+    snap = None
+    try:
+        snap = getattr(model, "_sigil_user_call_params", None) or _CAPS_SEEN.get(id(model))
+        if snap is None:
+            snap = dict(getattr(model, "call_params", None) or {})
+            try:
+                setattr(model, "_sigil_user_call_params", snap)
+            except Exception:
+                _CAPS_SEEN[id(model)] = snap
+    except Exception:
+        snap = {}
+    for k in ("max_tokens", "max_completion_tokens"):
+        v = (snap or {}).get(k)
+        if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+            caps.append(v)
+    for modname in ("byllm.llm", "jaclang.byllm.llm"):
+        try:
+            import importlib
+            v = dict(getattr(importlib.import_module(modname), "_call_params_config", {}) or {}).get("max_tokens")
+            if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+                caps.append(v)
+            break
+        except Exception:
+            continue
+    _USER_CAP["n"] = min(caps) if caps else 0
+    return _USER_CAP["n"]
 
 def _openai_off_effort(model):
     import re as _re
@@ -1482,11 +1546,21 @@ def _think_kwargs(kw, mode):
         floor = int(os.environ.get("SIGIL_REASONING_MIN_TOKENS", "8192") or 0)
     except Exception:
         floor = 8192
+    user = int(_USER_CAP.get("n") or 0)
+    if user > 0:
+        floor = min(floor, user)
     if reasoning_on and floor > 0:
         for k in ("max_tokens", "max_completion_tokens"):
             v = kw.get(k)
             if isinstance(v, int) and 0 < v < floor:
                 kw[k] = floor
+                mname = str(kw.get("model", ""))
+                if mname not in _FLOOR_SAID:
+                    _FLOOR_SAID.add(mname)
+                    import sys
+                    sys.stderr.write("sigil: %s reasons before it answers; slot caps below %d tokens are raised "
+                                     "to %d (SIGIL_REASONING_MIN_TOKENS; SIGIL_REASONING_FLOOR=0 keeps them)\n"
+                                     % (mname, floor, floor))
     return kw
 
 def _install_think_hook():
@@ -1911,6 +1985,7 @@ def _run_reset():
     _DEST_PATHS.clear()
     _WRITTEN_PATHS.clear()
     _TASK_TEXT["t"] = ""
+    _USER_CAP["n"] = 0
     _JOIN_ARRIVALS.clear()
     _LOOP_VISITS.clear()
     # what a tool stashed for its author node (_stash) belongs to the call that made it

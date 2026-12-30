@@ -76,6 +76,12 @@ def _budget_probe(ns, runs, per_run, reset):
     return 0
 
 
+class _FakeModel:
+    """A Model as the runtime sees one: something with call_params."""
+    def __init__(self, call_params):
+        self.call_params = dict(call_params)
+
+
 def _stdin_escalate_probe(ns, timeout) -> list:
     """Ask an ESCALATE on a terminal nobody types into; return (status, seconds, done).
     `done` is False when the question was still waiting after 10 s."""

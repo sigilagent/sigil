@@ -47,6 +47,7 @@ glob PROSE_BUDGET: int = 2500,
          "list": 2000,
      };
 
+def _user_slot_budget -> int;
 def _slot_budget(ret: str, types: any) -> int;
 
 glob _FALLBACKS: list[any] = [];

@@ -1,3 +1,8 @@
+impl _user_slot_budget -> int {
+    env = str(os.environ.get("SIGIL_SLOT_BUDGET", "")).strip();
+    return int(env) if (env.isdigit() and (int(env) > 0)) else 0;
+}
+
 impl _slot_budget(ret: str, types: any) -> int {
     env = str(os.environ.get("SIGIL_SLOT_BUDGET", "")).strip().lower();
     if env in ["0", "off", "false", "no"] {
@@ -3283,6 +3288,7 @@ impl _emit_run(ir: any, walker_name: any, env: bool = False) -> str {
         "def run(task: str, model: Model, skill: str, params: dict[str, any] = {}) -> str {",
         "    _run_reset();",
         "    llm = model;",
+        f"    _sigil_note_caps(model, {_user_slot_budget()});",
         "",
     ];
     if env {

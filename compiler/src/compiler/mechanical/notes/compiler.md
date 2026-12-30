@@ -57,6 +57,12 @@ one member name (+ a reasoning model's preamble)
 
 a filled schema
 
+## _user_slot_budget
+
+SIGIL_SLOT_BUDGET=<n> is a cap the user chose. run() hands it to the runtime's
+_sigil_note_caps, so the reasoning-token floor (_think_kwargs) stops at it instead
+of raising the user's own cap to SIGIL_REASONING_MIN_TOKENS.
+
 ## _slot_budget
 
 0 means "no cap" to byllm's filter_params, and is how the operator turns
@@ -1234,6 +1240,9 @@ _run_reset() FIRST: under `--mcp` the program is one long-lived process and
 run() is called once per tools/call; every run-scoped runtime global (step
 budget, input/dest/written path registries, task text, join arrivals) must
 start over here, BEFORE the input registry below records this call's paths.
+Then _sigil_note_caps records the token caps the user set for this run (the
+Model's own call_params, jac.toml, SIGIL_SLOT_BUDGET at compile time): the
+reasoning-token floor never raises one of those.
 
 environment binding (SkillRT AOT pass 2): probe the manifest BEFORE
 the walker runs — a missing dep fails loud here, not mid-graph

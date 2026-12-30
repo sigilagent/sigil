@@ -27,7 +27,7 @@ import ast;
 import from .sigil_compiler { jac_module as transpile_ir }
 import from .compiler.agir_util { embedded_py }
 
-import from .lowering_fix_tests_py { _runtime_ns, _asset_text, _budget_probe, _stdin_escalate_probe, _mcp_serial_probe }
+import from .lowering_fix_tests_py { _runtime_ns, _asset_text, _budget_probe, _stdin_escalate_probe, _mcp_serial_probe, _FakeModel }
 
 
 # ---------------------------------------------------------------- the injected runtime
@@ -2304,6 +2304,36 @@ test "a reasoning model's tight slot cap is floored while it reasons, and 'think
     # non-reasoning models and look-alike names are untouched
     assert tk({"model": "gpt-4o", "max_tokens": 96}, "low") == {"model": "gpt-4o", "max_tokens": 96};
     assert tk({"model": "openai/gpt-4o-2024", "max_tokens": 96}, "") == {"model": "openai/gpt-4o-2024", "max_tokens": 96};
+    # ...and so are the non-reasoning members of a reasoning family
+    for nm in ["deepseek/deepseek-chat", "ollama_chat/qwen3-coder:30b", "qwen3-30b-a3b-instruct-2507",
+               "glm-4-plus", "zhipu/glm-4", "deepseek-v3"] {
+        assert tk({"model": nm, "max_tokens": 96}, "") == {"model": nm, "max_tokens": 96}, nm;
+    }
+    for nm in ["deepseek-reasoner", "ollama_chat/deepseek-r1:7b", "qwen3:8b", "qwen3-235b-a22b-thinking-2507",
+               "glm-4.5-air", "ollama_chat/glm-5.2", "glm-4.1v-thinking", "gpt-oss:20b"] {
+        assert tk({"model": nm, "max_tokens": 96}, "")["max_tokens"] == 8192, nm;
+    }
+    # a cap the USER set is never raised: the floor stops at it. It arrives on the
+    # Model handed to run() (a harness's `--model-arg max_tokens=2500`) or as
+    # SIGIL_SLOT_BUDGET at compile time; a slot call later REPLACES the Model's
+    # call_params, so what the Model held when first seen is what counts
+    m = _FakeModel({"max_tokens": 2500});
+    try {
+        assert ns["_sigil_note_caps"](m, 0) == 2500;
+        assert tk({"model": "glm-5.2", "max_tokens": 2500}, "")["max_tokens"] == 2500;
+        assert tk({"model": "glm-5.2", "max_tokens": 96}, "")["max_tokens"] == 2500;
+        m.call_params = {"max_tokens": 96};
+        ns["_run_reset"]();
+        assert ns["_sigil_note_caps"](m, 0) == 2500;
+        ns["_run_reset"]();
+        assert ns["_sigil_note_caps"](_FakeModel({}), 600) == 600;
+        assert tk({"model": "glm-5.2", "max_tokens": 96}, "")["max_tokens"] == 600;
+        ns["_run_reset"]();
+        assert ns["_USER_CAP"]["n"] == 0;
+        assert tk({"model": "glm-5.2", "max_tokens": 96}, "")["max_tokens"] == 8192;
+    } finally {
+        ns["_run_reset"]();
+    }
     # the floor is env-tunable and 0 disables it
     os.environ["SIGIL_REASONING_MIN_TOKENS"] = "0";
     assert tk({"model": "gpt-5.5", "max_tokens": 96}, "")["max_tokens"] == 96;
