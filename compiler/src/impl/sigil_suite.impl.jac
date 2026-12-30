@@ -763,3 +763,64 @@ impl test_a_program_is_named_by_its_document -> None {
     (rc, out, err) = _run(["lower", path, "--target", "adk", "-o", adk_dir]);
     assert (rc == 0) and os.path.isfile(os.path.join(adk_dir, "triage", "agent.py")), out + err;
 }
+
+impl test_a_loop_at_its_cap_leaves_by_the_exit_that_applies -> None {
+    ir = """walker:
+  name: LoopCapForwardGuards
+  carries:
+    task: {type: str, role: input}
+    target: {type: int, role: input}
+    count: {type: int, produced_by: step}
+    enough: {type: bool, produced_by: check}
+    final: {type: str, produced_by: fine}
+nodes:
+  - {id: step, type: COMPUTE, tool: bump, reads: [count], writes: [count]}
+  - {id: check, type: LOOP, cap: 3, tool: reached, reads: [count, target], writes: [enough]}
+  - {id: fine, type: COMPUTE, tool: say_fine, reads: [count], writes: [final]}
+  - {id: gave_up, type: COMPUTE, tool: say_gave_up, reads: [count], writes: [final]}
+  - {id: done, type: RETURN, reads: [final]}
+edges:
+  - {from: step, to: check}
+  - {from: check, to: fine, guard: "enough"}
+  - {from: check, to: step, guard: "not enough"}
+  - {from: check, to: gave_up, guard: otherwise}
+  - {from: fine, to: done}
+  - {from: gave_up, to: done}
+tools:
+  bump:
+    sig: "(count) -> int"
+    surface: OBSERVE
+    serves: [step]
+    body: |
+      def bump(count):
+          return int(count or 0) + 1
+  reached:
+    sig: "(count, target) -> bool"
+    surface: OBSERVE
+    serves: [check]
+    body: |
+      def reached(count, target):
+          return int(count) >= int(target)
+  say_fine:
+    sig: "(count) -> str"
+    surface: OBSERVE
+    serves: [fine]
+    body: |
+      def say_fine(count):
+          return "fine at " + str(count)
+  say_gave_up:
+    sig: "(count) -> str"
+    surface: OBSERVE
+    serves: [gave_up]
+    body: |
+      def say_gave_up(count):
+          return "gave up at " + str(count)
+""";
+    src = str(transpile_ir(ir, "loop_cap"));
+    cap = [ln.strip() for ln in src.splitlines() if ln.strip().startswith("if _sigil_loop_tick(")];
+    assert cap == [
+        "if _sigil_loop_tick(\"check\") >= 3 { if self.enough { visit [-->][?:Fine]; } else { visit [-->][?:GaveUp]; } }"
+    ], cap;
+    joins = [ln.strip() for ln in src.splitlines() if "_join_arrive(\"done\"" in ln];
+    assert joins and ("not (" in joins[0]), joins;
+}

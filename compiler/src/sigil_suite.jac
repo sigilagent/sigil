@@ -226,6 +226,8 @@ def test_check_parses_the_ejected_jac_program -> None;
 
 def test_a_program_is_named_by_its_document -> None;
 
+def test_a_loop_at_its_cap_leaves_by_the_exit_that_applies -> None;
+
 def test_check_names_what_is_wrong_with_a_recover -> None;
 
 def test_check_requires_an_escalate_s_outcome_to_be -> None;
@@ -353,6 +355,10 @@ glob SUITE: list[tuple[str, any]] = [
     (
         "a program is named by its document, not by its walker",
         test_a_program_is_named_by_its_document,
+    ),
+    (
+        "a LOOP at its cap leaves by the exit that applies, and its merge waits for one",
+        test_a_loop_at_its_cap_leaves_by_the_exit_that_applies,
     ),
 ];
 

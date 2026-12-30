@@ -971,12 +971,19 @@ value naming a CARRY compares against the carry's VALUE, not the quoted name
 A LOOP's declared cap, under any of the names the readers accept (the same list
 the agent-framework lowerings use), or 0 when it declares none.
 
-## _loop_advance
+## _loop_exits
 
-Where a LOOP goes when its cap is reached: its first out-edge that is not a back
-edge. A back edge closes a cycle, found by DFS from the entry in program order, the
-same definition the agent-framework lowerings use, so every backend advances to the
-same instruction. Returns the target's archetype name, or "" when there is none.
+A LOOP's exits: its out-edges whose target cannot reach the LOOP again. That is
+the frameworks' definition (agir_core_runtime `sigil_decide`'s `advance`), so
+every backend leaves by the same edges. The DFS back-edge reading it replaces
+called whichever edge the walk happened to meet first "forward".
+
+## _loop_exit_flow
+
+Where a LOOP goes when its cap is reached: by the exit whose guard holds, in
+edge order, else the exit with no guard, else the first exit. Taking the first
+exit whatever its guard sent a loop that gave up down its success edge
+(loop_cap_forward_guards). One line of Jac, "" when the LOOP has no exit.
 
 ## _emit_flow
 
@@ -1046,8 +1053,11 @@ is unconditional, `(1 if <its guards> else 0)` when it lives under a route.
 
 route id -> guard labels of its guarded out-edges
 
-A BRANCH takes the FIRST guard that holds (§4.4.1), so its i-th edge
-is taken only when its guard holds and no earlier one does. Labelling
+A BRANCH, or a LOOP (a router with a cap), takes the FIRST guard that
+holds (§4.4.1), so its i-th edge is taken only when its guard holds and no
+earlier one does, and its default only when none does. A LOOP's default
+exit counted as unconditional made the merge after the loop wait for an
+arrival from the exit not taken, and the run ended without RETURN. Labelling
 the edge with the bare guard counted an arrival for EVERY guard that
 held: with overlapping guards (`n >= 10`, then `word == 'blue'`) the
 merge after the branch waited for arrivals that could not come, never

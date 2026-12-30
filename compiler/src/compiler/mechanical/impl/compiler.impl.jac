@@ -2311,55 +2311,72 @@ impl _loop_cap(n: any) -> int {
     return 0;
 }
 
-impl _loop_advance(nid: any, out_edges: any, edges: any, nodes: any, nidx: any) -> str {
-    ids: list[str] = [
-        str(x.get("id"))
-        for x in _list(nodes)
-        if isinstance(x, dict) and x.get("id")
-    ];
-    if not ids {
-        return "";
-    }
+impl _loop_exits(nid: any, out_edges: any, edges: any) -> list[any] {
     outs: dict[str, list[str]] = {};
     for e in _list(edges) {
-        if not isinstance(e, dict) {
-            continue;
-        }
-        f = str(e.get("from") or "");
-        t = str(e.get("to") or "");
-        if (f in ids) and (t in ids) and (str(e.get("modality") or "").lower() != "forbidden") {
-            outs.setdefault(f, []).append(t);
+        if isinstance(e, dict) and (str(e.get("modality") or "").lower() != "forbidden") {
+            outs.setdefault(str(e.get("from") or ""), []).append(str(e.get("to") or ""));
         }
     }
-    back: list[str] = [];
-    color: dict[str, int] = {};
-    stack: list[any] = [[ids[0], 0]];
-    color[ids[0]] = 1;
-    while stack {
-        top: any = stack[-1];
-        u = str(top[0]);
-        succ: list[str] = outs.get(u, []);
-        if int(top[1]) >= len(succ) {
-            color[u] = 2;
-            stack.pop();
-            continue;
-        }
-        v = succ[int(top[1])];
-        top[1] = int(top[1]) + 1;
-        if color.get(v) == 1 {
-            back.append(u + "->" + v);
-        } elif v not in color {
-            color[v] = 1;
-            stack.append([v, 0]);
-        }
-    }
+    exits: list[any] = [];
     for e2 in _list(out_edges) {
-        t2 = str(e2.get("to") or "");
-        if ((str(nid) + "->" + t2) not in back) and nidx.get(e2.get("to")) {
-            return str(nidx.get(e2.get("to"))[0]);
+        seen: list[str] = [];
+        stack: list[str] = [str(e2.get("to") or "")];
+        back = False;
+        while stack {
+            x = stack.pop();
+            if x == str(nid) {
+                back = True;
+                break;
+            }
+            if x in seen {
+                continue;
+            }
+            seen.append(x);
+            stack.extend(outs.get(x, []));
+        }
+        if not back {
+            exits.append(e2);
         }
     }
-    return "";
+    return exits;
+}
+
+impl _loop_exit_flow(exits: any, nidx: any, m2e: any, carries: any, types: any) -> str {
+    guarded: list[any] = [];
+    deflt = "";
+    first = "";
+    for e in _list(exits) {
+        ti = nidx.get(e.get("to"));
+        if not ti {
+            continue;
+        }
+        tgt = str(ti[0]);
+        first = first or tgt;
+        g = str(e.get("guard") or "");
+        if g.strip().lower() not in GUARD_SENTINELS {
+            guarded.append([g, tgt]);
+        } elif not deflt {
+            deflt = tgt;
+        }
+    }
+    last = deflt or first;
+    if not last {
+        return "";
+    }
+    if (not guarded) or ((not deflt) and (len(guarded) == 1)) {
+        return f"visit [-->][?:{last}];";
+    }
+    parts: list[str] = [];
+    i = 0;
+    for gp in guarded {
+        gpp: any = gp;
+        kw = "if" if i == 0 else "elif";
+        parts.append(f"{kw} {_guard_expr(gpp[0], m2e, carries, types)} {{ visit [-->][?:{gpp[1]}]; }}");
+        i += 1;
+    }
+    parts.append(f"else {{ visit [-->][?:{last}]; }}");
+    return " ".join(parts);
 }
 
 impl _emit_flow(
@@ -2540,11 +2557,11 @@ impl _emit_walker(ir: any) -> list[any] {
         _to = str(_je2.get("to"));
         if _gl and (_gl.lower() not in GUARD_SENTINELS) {
             _elabel[(_fr, _to)] = _gl;
-            if _ntype_of.get(_fr, "") == "BRANCH" {
+            if _ntype_of.get(_fr, "") in ["BRANCH", "LOOP"] {
                 _route_conds.setdefault(_fr, []).append(_gl);
                 _elabel[(_fr, _to)] = "__nth__:" + str(len(_route_conds[_fr]) - 1) + ":" + _fr;
             }
-        } elif _ntype_of.get(_fr, "") == "BRANCH" {
+        } elif _ntype_of.get(_fr, "") in ["BRANCH", "LOOP"] {
             _elabel[(_fr, _to)] = "__default__:" + _fr;
         } else {
             _elabel[(_fr, _to)] = "";
@@ -3257,12 +3274,11 @@ impl _emit_walker(ir: any) -> list[any] {
                 out_edges, nid, nidx, member_to_enum, carries, types
             );
             lcap = _loop_cap(n) if str(ntype or "").upper() == "LOOP" else 0;
-            ladv = _loop_advance(nid, out_edges, edges, ir.get("nodes"), nidx) if lcap else "";
+            ladv = _loop_exit_flow(_loop_exits(nid, out_edges, edges), nidx, member_to_enum, carries, types)
+                if lcap
+                else "";
             if lcap and ladv and (len(list(out_edges)) > 1) {
-                body.append(
-                    f"        if _sigil_loop_tick({_q(str(nid))}) >= {lcap} {{ visit "
-                    f"[-->][?:{ladv}]; }}",
-                );
+                body.append(f"        if _sigil_loop_tick({_q(str(nid))}) >= {lcap} {{ {ladv} }}");
                 body.append("        else {");
                 for fl in flow_lines {
                     body.append("    " + str(fl).replace("\n", "\n    "));

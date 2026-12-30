@@ -279,7 +279,9 @@ def _guard_expr(g: any, m2e: any, carries: any = None, types: any = None) -> str
 
 def _loop_cap(n: any) -> int;
 
-def _loop_advance(nid: any, out_edges: any, edges: any, nodes: any, nidx: any) -> str;
+def _loop_exits(nid: any, out_edges: any, edges: any) -> list[any];
+
+def _loop_exit_flow(exits: any, nidx: any, m2e: any, carries: any, types: any) -> str;
 
 def _emit_flow(
     out_edges: any, nid: any, nidx: any, m2e: any, carries: any = None, types: any = None
