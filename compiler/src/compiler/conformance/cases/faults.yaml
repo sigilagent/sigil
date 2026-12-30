@@ -45,4 +45,4 @@ runs:
   - id: route_dead_end
     task: "20"
     expect:
-      fault: true
+      fault: "route dead-end at"
