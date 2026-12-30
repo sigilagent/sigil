@@ -816,3 +816,133 @@ def test_recover_expansion_leaves_the_document_alone_and_is_idempotent():
 def test_recover_cycles_are_not_reported_as_uncapped(h, tmp_path):
     _mod, res = lower(h, RECOVER_IR, tmp_path)
     assert not [d for d in res["deviations"] if "carry no LOOP cap" in d], res["deviations"]
+
+
+# ============================================== names and typed values ====
+ALIAS_IR = """
+types:
+  Row:
+    kind: object
+    fields:
+      class: {type: str, doc: "the class"}
+      due-date: {type: str, doc: "when"}
+      match: {type: str, doc: "the rule"}
+      case: {type: int, doc: "the case"}
+walker:
+  carries:
+    task: {type: str, role: input}
+    row: {type: Row, produced_by: fill}
+    class: {type: str, produced_by: fill2}
+    seen: {type: str, produced_by: look}
+nodes:
+  - {id: fill, type: EXTRACT, output: Row, reads: [task], writes: [row], doc: "Fill the row."}
+  - {id: fill2, type: EXTRACT, reads: [task], writes: [class], doc: "Name the class."}
+  - {id: look, type: COMPUTE, tool: look, reads: [row], writes: [seen]}
+  - {id: done, type: RETURN, reads: [seen]}
+edges:
+  - {from: fill, to: fill2}
+  - {from: fill2, to: look}
+  - {from: look, to: done}
+tools:
+  look:
+    sig: "(row) -> str"
+    surface: OBSERVE
+    body: |
+      def look(row):
+          return row["class"] + "/" + row["due-date"] + "/" + row["match"] + "/" + str(row["case"])
+"""
+
+
+def test_names_that_are_not_identifiers_keep_their_name_in_schemas_and_values(h, tmp_path):
+    # a field or carry renamed for Python (`class_`, `due_date`, and the soft keywords
+    # `match_`, `case_`) was what the model was asked to fill, and the result was then
+    # looked up under the original name
+    mod, res = lower(h, ALIAS_IR, tmp_path)
+    assert not [d for d in res["deviations"] if "not a Python identifier" in d]
+    h.script(mod, {"fill": [{"class": "B", "due-date": "May", "match": "m", "case": 4}], "fill2": [{"class": "A"}]})
+    report, st = h.run(mod, "go")
+    assert st["row"] == {"class": "B", "due-date": "May", "match": "m", "case": 4} and st["class"] == "A"
+    assert st["seen"] == "B/May/m/4"
+
+
+def test_lowering_helpers_handle_quotes_brackets_and_colliding_ids():
+    assert agir_lower._pystr("a\nb'") == repr("a\nb'")
+    for s in ("a\nb'", "a\nb", "x\r\ny", "q'''\nz"):
+        assert eval(agir_lower._pystr(s)) == s
+    assert agir_lower._parse_sig("(a: dict[str, int], b) -> str")[:2] == (["a", "b"], ["dict[str, int]", ""])
+    assert agir_lower._ident("type") == "type" and agir_lower._ident("class") == "class_"
+    ir = agir_lower.parse_agir_file("""
+nodes:
+  - {id: a-b, type: COMPUTE, writes: [x], body: "x = 1"}
+  - {id: a_b, type: COMPUTE, writes: [y], body: "y = 2"}
+  - {id: done, type: RETURN}
+edges:
+  - {from: a-b, to: a_b}
+  - {from: a_b, to: done}
+""")
+    for t in agir_lower.TARGETS:
+        src = agir_lower.lower_to(t, ir, "ids")["source"]
+        assert src.count("def n_a_b(") == 1 and src.count("def n_a_b_2(") == 1, t
+
+
+def test_knowledge_ending_in_a_quote_lowers(h, tmp_path):
+    ir = """
+knowledge:
+  note: {body: "line one\\nit's 'quoted'", resident_on: [w]}
+walker:
+  carries:
+    task: {type: str, role: input}
+    out: {type: str, produced_by: w}
+nodes:
+  - {id: w, type: COMPUTE, reads: [note], writes: [out], body: "out = note"}
+  - {id: done, type: RETURN, reads: [out]}
+edges:
+  - {from: w, to: done}
+"""
+    mod, _ = lower(h, ir, tmp_path)
+    assert mod.SIGIL_KNOWLEDGE["note"] == "line one\nit's 'quoted'"
+
+
+LIST_FIELDS_IR = """
+types:
+  Rec:
+    kind: object
+    fields:
+      - {count: {type: int}}
+      - {name: label, type: str}
+walker:
+  carries:
+    task: {type: str, role: input}
+    rec: {type: Rec, produced_by: make}
+    seen: {type: str, produced_by: look}
+nodes:
+  - {id: look, type: COMPUTE, tool: look, reads: [rec], writes: [seen]}
+  - {id: make, type: COMPUTE, tool: make, reads: [task], writes: [rec]}
+  - {id: done, type: RETURN, reads: [rec]}
+edges:
+  - {from: look, to: make}
+  - {from: make, to: done}
+tools:
+  look:
+    sig: "(rec) -> str"
+    surface: OBSERVE
+    body: |
+      def look(rec):
+          import json
+          return json.dumps(rec, sort_keys=True)
+  make:
+    sig: "(task) -> Rec"
+    surface: OBSERVE
+    body: |
+      def make(task):
+          return {"count": "4", "label": 7, "extra": 1}
+"""
+
+
+def test_object_fields_given_as_a_list(h, tmp_path):
+    # the list form of `fields` gave an unwritten carry the default {} and typed every
+    # `{name: {type: ..}}` field as `any`
+    mod, _ = lower(h, LIST_FIELDS_IR, tmp_path)
+    report, st = h.run(mod, "go")
+    assert st["seen"] == '{"count": 0, "label": ""}'
+    assert st["rec"] == {"count": 4, "label": "7"}

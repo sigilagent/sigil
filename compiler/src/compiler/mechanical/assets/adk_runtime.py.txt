@@ -30,9 +30,21 @@ def sigil_static(text):
     return _provider
 
 
+def _sigil_by_alias(schema, out):
+    """ADK hands a structured answer back as the schema's model_dump(): keyed by
+    attribute (`class_`), where the carries and fields are named as written (`class`)."""
+    if schema is None or not isinstance(out, dict):
+        return out
+    try:
+        return schema.model_validate(out).model_dump(by_alias=True)
+    except Exception:
+        return out
+
+
 async def sigil_slot(ctx, nid, agent, reads, writes, opcode):
-    await sigil_slot_with(ctx.state, nid, lambda m: ctx.run_node(agent, node_input=m),
-                          reads, writes, opcode, agent.output_schema is None)
+    async def invoke(m):
+        return _sigil_by_alias(agent.output_schema, await ctx.run_node(agent, node_input=m))
+    await sigil_slot_with(ctx.state, nid, invoke, reads, writes, opcode, agent.output_schema is None)
 
 
 async def sigil_parallel(ctx, nid, worker, items, writes):

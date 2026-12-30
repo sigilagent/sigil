@@ -83,9 +83,28 @@ def _ident(s: Any) -> str:
     out = re.sub(r"\W", "_", str(s or "_"))
     if not out or out[0].isdigit():
         out = "_" + out
-    if keyword.iskeyword(out) or keyword.issoftkeyword(out):
+    # only the hard keywords: `type`, `match`, `case` and `_` are soft keywords and
+    # valid names; renaming them made a schema field differ from the carry it fills
+    if keyword.iskeyword(out):
         out += "_"
     return out
+
+
+def _field(name: Any) -> tuple[str, str]:
+    """A pydantic field for an IR name: (attribute, alias). The alias is the IR name
+    whenever the attribute has to differ from it (a keyword, a '-', a leading '_' that
+    pydantic would make private), so the schema a model fills and the mapping a result
+    dumps to (by_alias) both use the name as written."""
+    nm = str(name or "")
+    attr = _ident(nm)
+    if attr.startswith("_"):
+        attr = "f" + attr
+    return attr, ("" if attr == nm else nm)
+
+
+def _field_line(name: Any, ann: str, desc: str) -> str:
+    attr, alias = _field(name)
+    return f"    {attr}: {ann} = Field(" + (f"alias={alias!r}, " if alias else "") + f"description={desc!r})"
 
 
 def _camel(s: Any) -> str:
@@ -95,9 +114,24 @@ def _camel(s: Any) -> str:
 def _pystr(s: Any) -> str:
     """A Python string literal, triple-quoted when that stays readable."""
     s = str(s or "")
-    if "\n" in s and "'''" not in s and not s.endswith("\\") and "\\" not in s:
+    # a trailing quote would run into the closing delimiter, and a \r would be
+    # normalized away inside the literal
+    if "\n" in s and "'''" not in s and "\\" not in s and "\r" not in s and not s.endswith("'"):
         return "'''" + s + "'''"
     return repr(s)
+
+
+def _split_top(s: str) -> list[str]:
+    """Split on the commas outside brackets: '(a: dict[str, int], b)' has two params."""
+    out, depth, cur = [], 0, ""
+    for ch in s:
+        depth += (ch in "([{") - (ch in ")]}")
+        if ch == "," and depth == 0:
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    return out + [cur]
 
 
 def _parse_sig(sig: Any) -> tuple[list[str], list[str], str]:
@@ -111,13 +145,31 @@ def _parse_sig(sig: Any) -> tuple[list[str], list[str], str]:
     ptypes: list[str] = []
     raw = m.group(1).strip()
     if raw:
-        for p in raw.split(","):
+        for p in _split_top(raw):
             nm = p.split("=")[0].split(":")[0].strip()
             ty = p.split("=")[0].split(":")[1].strip() if ":" in p.split("=")[0] else ""
             if nm and nm not in params:
                 params.append(nm)
                 ptypes.append(ty)
     return params, ptypes, (m.group(3) or "any").strip()
+
+
+def _fields_of(td: Any) -> dict:
+    """An object type's fields as {name: definition}. `fields` may be a mapping, or a
+    list of `{name: x, type: t}` or `{x: {type: t}}` / `{x: t}` entries."""
+    fields = _dict(td).get("fields")
+    if isinstance(fields, dict):
+        return {str(k): v for k, v in fields.items()}
+    out: dict = {}
+    for f in _list(fields):
+        if isinstance(f, dict) and "name" in f:
+            out[str(f["name"])] = f
+        elif isinstance(f, dict) and len(f) == 1:
+            k = next(iter(f))
+            out[str(k)] = f[k]
+        elif isinstance(f, str):
+            out[f] = "any"
+    return out
 
 
 def _is_sentinel(g: Any) -> bool:
@@ -144,6 +196,16 @@ class AgirLowering:
         self.knowledge: dict = _dict(self.ir.get("knowledge"))
         self.nodes: list[dict] = [n for n in _list(self.ir.get("nodes")) if isinstance(n, dict) and n.get("id")]
         self.nidx: dict = {str(n["id"]): n for n in self.nodes}
+        # §3.1: one sanitized name per instruction, the same everywhere it is used. Two
+        # ids that sanitize alike (`a-b`, `a_b`) would define one function twice, the
+        # second silently replacing the first: the later one takes a numbered suffix.
+        self.pyid: dict[str, str] = {}
+        for nid in self.nidx:
+            base = k = _ident(nid)
+            i = 2
+            while k in self.pyid.values():
+                k, i = f"{base}_{i}", i + 1
+            self.pyid[nid] = k
         self.edges: list[dict] = []
         seen = set()
         for e in _list(self.ir.get("edges")):
@@ -324,13 +386,15 @@ class AgirLowering:
             out.append(f"T_{_ident(k)} = Literal[{mem}]")
         for k, v in objs:
             out.append(f"class T_{_ident(k)}(BaseModel):")
-            fields = _dict(_dict(v).get("fields"))
+            fields = _fields_of(v)
+            if any(_field(fk)[1] for fk in fields):
+                out.append("    model_config = ConfigDict(populate_by_name=True)")
             if not fields:
                 out.append("    value: str = Field(description='the value')")
             for fk, fv in fields.items():
                 fv = fv if isinstance(fv, dict) else {"type": fv}
                 desc = str(fv.get("doc") or fk)
-                out.append(f"    {_ident(fk)}: {self._pytype(fv.get('type'), quote_objs=True)} = Field(description={desc!r})")
+                out.append(_field_line(fk, self._pytype(fv.get("type"), quote_objs=True), desc))
             out.append("")
         for k, _ in objs:
             out.append(f"T_{_ident(k)}.model_rebuild()")
@@ -455,7 +519,7 @@ class AgirLowering:
 
     def _slot_schema(self, n: dict, writes: list[str]) -> tuple[list[str], str]:
         nid = str(n["id"])
-        cls = "Slot_" + _ident(nid)
+        cls = "Slot_" + self.pyid[nid]
         out_t = str(n.get("output") or "").strip()
         if out_t in self.types and _dict(self.types[out_t]).get("kind") != "enum":
             return [], "T_" + _ident(out_t)
@@ -473,9 +537,9 @@ class AgirLowering:
                 step = str(n.get("doc") or "").strip().split("\n")[0][:300]
                 desc = (f"{w}: the result of this step — {step}" if (step and len(writes) == 1)
                         else w.replace("_", " "))
-            lines.append(f"    {_ident(w)}: {self._pytype(t)} = Field(description={desc!r})")
-            if _ident(w) != w:
-                self.deviations.append(f"carry '{w}' is not a Python identifier; its schema field is '{_ident(w)}'")
+            lines.append(_field_line(w, self._pytype(t), desc))
+        if any(_field(w)[1] for w in writes):
+            lines.insert(1, "    model_config = ConfigDict(populate_by_name=True)")
         return lines, cls
 
     def _delegate_tool(self, tname: str) -> str:
@@ -533,7 +597,7 @@ class AgirLowering:
         reads = [str(r) for r in _list(n.get("reads"))]
         writes = [str(w) for w in _list(n.get("writes"))]
         tool = self._node_tool(n)
-        p: dict = {"id": nid, "op": op, "fn": "n_" + _ident(nid), "reads": reads, "writes": writes,
+        p: dict = {"id": nid, "op": op, "fn": "n_" + self.pyid[nid], "reads": reads, "writes": writes,
                    "unit": "model" if op in SEM_OPS else "code", "code": [], "routes": None,
                    "cap": 0, "advance": None, "doc": str(n.get("doc") or "").strip().splitlines()[:1],
                    "generated": str(n.get("_generated") or "")}
@@ -563,7 +627,7 @@ class AgirLowering:
                 if not tools:
                     self.deviations.append(f"DELEGATE '{nid}' has no usable tools; it runs as a plain slot")
             p.update(kind="slot", opcode=op_eff, plain=plain, schema=schema, cls=cls, instr=instr,
-                     tools=tools, agent="agent_" + _ident(nid))
+                     tools=tools, agent="agent_" + self.pyid[nid])
         elif op == "RETURN":
             p.update(kind="return")
         elif op == "PARALLEL" and (
@@ -573,8 +637,8 @@ class AgirLowering:
             spawn = _dict(n.get("concurrency")).get("spawn")
             items = f"_get(st, {list_src!r})" if list_src else repr([str(s) for s in spawn])
             p.update(kind="workers", unit="code (fan-out of model workers)", items=items,
-                     agent="worker_" + _ident(nid), cls="Worker_" + _ident(nid),
-                     schema=[f"class Worker_{_ident(nid)}(BaseModel):",
+                     agent="worker_" + self.pyid[nid], cls="Worker_" + self.pyid[nid],
+                     schema=[f"class Worker_{self.pyid[nid]}(BaseModel):",
                              "    result: str = Field(description='the result for this one sub-task')"],
                      instr=self._slot_instruction(n, "GENERATE")
                      + "\n\nYou are handling exactly ONE sub-task, given in the user message.")
