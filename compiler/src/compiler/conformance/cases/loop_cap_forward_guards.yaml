@@ -1,0 +1,68 @@
+name: loop_cap_forward_guards
+covers: [LOOP, COMPUTE]
+doc: A LOOP with two ways forward. Whether it stops on its verdict or at its cap, it goes forward by the edge whose guard holds, and by the default when none does - reaching the cap does not mean taking the first forward edge.
+observe: [count, final]
+known_divergence:
+  jac: "a LOOP with two forward edges: stopping on its verdict, the run ends without reaching RETURN; at its cap it takes the first forward edge (`fine`) without testing its guard, where the default (`gave_up`) is the edge that applies"
+agir: |
+  walker:
+    name: LoopCapForwardGuards
+    carries:
+      task: {type: str, role: input}
+      target: {type: int, role: input}
+      count: {type: int, produced_by: step}
+      enough: {type: bool, produced_by: check}
+      final: {type: str, produced_by: fine}
+  nodes:
+    - {id: step, type: COMPUTE, tool: bump, reads: [count], writes: [count]}
+    - {id: check, type: LOOP, cap: 3, tool: reached, reads: [count, target], writes: [enough]}
+    - {id: fine, type: COMPUTE, tool: say_fine, reads: [count], writes: [final]}
+    - {id: gave_up, type: COMPUTE, tool: say_gave_up, reads: [count], writes: [final]}
+    - {id: done, type: RETURN, reads: [final]}
+  edges:
+    - {from: step, to: check}
+    - {from: check, to: fine, guard: "enough"}
+    - {from: check, to: step, guard: "not enough"}
+    - {from: check, to: gave_up, guard: otherwise}
+    - {from: fine, to: done}
+    - {from: gave_up, to: done}
+  tools:
+    bump:
+      sig: "(count) -> int"
+      surface: OBSERVE
+      serves: [step]
+      body: |
+        def bump(count):
+            return int(count or 0) + 1
+    reached:
+      sig: "(count, target) -> bool"
+      surface: OBSERVE
+      serves: [check]
+      body: |
+        def reached(count, target):
+            return int(count) >= int(target)
+    say_fine:
+      sig: "(count) -> str"
+      surface: OBSERVE
+      serves: [fine]
+      body: |
+        def say_fine(count):
+            return "fine at " + str(count)
+    say_gave_up:
+      sig: "(count) -> str"
+      surface: OBSERVE
+      serves: [gave_up]
+      body: |
+        def say_gave_up(count):
+            return "gave up at " + str(count)
+runs:
+  - id: verdict_takes_its_edge
+    params: {target: 2}
+    expect:
+      visits: {step: 2, check: 2, fine: 1, done: 1}
+      snapshot: {count: 2, final: "fine at 2"}
+  - id: cap_takes_the_default
+    params: {target: 99}
+    expect:
+      visits: {step: 3, check: 3, gave_up: 1, done: 1}
+      snapshot: {count: 3, final: "gave up at 3"}

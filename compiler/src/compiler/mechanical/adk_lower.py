@@ -92,22 +92,30 @@ class AdkLowering(AgirLowering):
             'if __name__ == "__main__":\n    sys.exit(sigil_main(root_agent))'])
 
     def _edges(self) -> list[str]:
-        jvars = {t: "join_" + _ident(t) for t in self.joins}
-        out = ["EDGES = [", f"    (START, sigil_seed_node, n_{_ident(self.entry)}),"]
+        jvars = {t: "join_" + self.pyid[t] for t in self.joins}
+        mvars = {m: "m_" + m for m in self.merges}
+        out = ["EDGES = [", f"    (START, sigil_seed_node, n_{self.pyid[self.entry]}),"]
         for e in self.edges:
             f, t = e["from"], e["to"]
             if f not in self.reach or t not in self.reach:
                 continue
-            src, dst = "n_" + _ident(f), "n_" + _ident(t)
-            if t in jvars and f in self.joins[t] and (f, t) not in self.back:
+            src, dst = "n_" + self.pyid[f], "n_" + self.pyid[t]
+            if (f, t) in self.merge_of and (f, t) not in self.back:
+                dst = mvars[self.merge_of[(f, t)]]
+            elif t in jvars and f in self.joins[t] and (f, t) not in self.back:
                 dst = jvars[t]
             if self._routing(f):
                 out.append(f"    Edge(from_node={src}, to_node={dst}, route={self._label(f, t)!r}),")
             else:
                 out.append(f"    ({src}, {dst}),")
-        out += [f"    ({jv}, n_{_ident(t)})," for t, jv in jvars.items()] + ["]"]
+        out += [f"    ({mv}, {jvars[self.merges[m]['join']]})," for m, mv in mvars.items()]
+        out += [f"    ({jv}, n_{self.pyid[t]})," for t, jv in jvars.items()] + ["]"]
         head = [f"{jv} = JoinNode(name={('join__' + t)!r})  # mandatory fan-in of {', '.join(self.joins[t])}"
                 for t, jv in jvars.items()]
+        for m, mv in mvars.items():
+            head += [f"@node(name={m!r})", f"def {mv}(ctx: Context):",
+                     f"    {('one arrival at ' + self.merges[m]['join'] + ' from whichever of ' + ', '.join(self.merges[m]['preds']) + ' ran')!r}",
+                     "    return None", ""]
         return head + ([""] if head else []) + out
 
 

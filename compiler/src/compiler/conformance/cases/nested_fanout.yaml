@@ -1,0 +1,69 @@
+name: nested_fanout
+covers: [COMPUTE, RETURN]
+doc: A fan-out nested inside one branch of another rejoins at its own join first; the outer join runs once, after the inner join and the other branch, and so does everything after it.
+observe: [inner, c2v, total]
+agir: |
+  walker:
+    name: NestedFanout
+    carries:
+      task: {type: str, role: input}
+      s: {type: int, produced_by: a}
+      bv: {type: int, produced_by: b}
+      b1v: {type: int, produced_by: b1}
+      b2v: {type: int, produced_by: b2}
+      inner: {type: int, produced_by: j1}
+      cv: {type: int, produced_by: c}
+      c1v: {type: int, produced_by: c1}
+      c2v: {type: int, produced_by: c2}
+      total: {type: int, produced_by: j2}
+  nodes:
+    - {id: a, type: COMPUTE, tool: seed, reads: [task], writes: [s]}
+    - {id: b, type: COMPUTE, tool: inc, reads: [s], writes: [bv]}
+    - {id: c, type: COMPUTE, tool: inc, reads: [s], writes: [cv]}
+    - {id: b1, type: COMPUTE, tool: inc, reads: [bv], writes: [b1v]}
+    - {id: b2, type: COMPUTE, tool: inc, reads: [bv], writes: [b2v]}
+    - {id: j1, type: COMPUTE, tool: add, reads: [b1v, b2v], writes: [inner]}
+    - {id: c1, type: COMPUTE, tool: inc, reads: [cv], writes: [c1v]}
+    - {id: c2, type: COMPUTE, tool: inc, reads: [c1v], writes: [c2v]}
+    - {id: j2, type: COMPUTE, tool: add, reads: [inner, c2v], writes: [total]}
+    - {id: done, type: RETURN, reads: [total]}
+  edges:
+    - {from: a, to: b}
+    - {from: a, to: c}
+    - {from: b, to: b1}
+    - {from: b, to: b2}
+    - {from: b1, to: j1}
+    - {from: b2, to: j1}
+    - {from: j1, to: j2}
+    - {from: c, to: c1}
+    - {from: c1, to: c2}
+    - {from: c2, to: j2}
+    - {from: j2, to: done}
+  tools:
+    seed:
+      sig: "(task) -> int"
+      surface: OBSERVE
+      serves: [a]
+      body: |
+        def seed(task):
+            return len(task)
+    inc:
+      sig: "(x) -> int"
+      surface: OBSERVE
+      serves: [b, c, b1, b2, c1, c2]
+      body: |
+        def inc(x):
+            return int(x) + 1
+    add:
+      sig: "(x, y) -> int"
+      surface: OBSERVE
+      serves: [j1, j2]
+      body: |
+        def add(x, y):
+            return int(x) + int(y)
+runs:
+  - id: inner_join_then_outer_join_once
+    task: "abcd"
+    expect:
+      visits: {a: 1, b: 1, c: 1, b1: 1, b2: 1, j1: 1, c1: 1, c2: 1, j2: 1, done: 1}
+      snapshot: {inner: 12, c2v: 7, total: 19}

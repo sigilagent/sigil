@@ -269,6 +269,18 @@ class AgirLowering:
         dfs(str(self.nodes[0]["id"]))
         return back
 
+    def _reaches(self, src: str, dst: str) -> bool:
+        seen, stack = {src}, [src]
+        while stack:
+            u = stack.pop()
+            if u == dst:
+                return True
+            for e in self._out(u):
+                if e["to"] not in seen:
+                    seen.add(e["to"])
+                    stack.append(e["to"])
+        return False
+
     def _reachable(self) -> set:
         if not self.nodes:
             return set()
@@ -300,46 +312,127 @@ class AgirLowering:
                 pass
         return 0
 
-    def _joins(self, back: set) -> dict[str, list[str]]:
-        """A node is an AND-join when >= 2 FORWARD in-edges come from siblings of one
-        unconditional fan-out: some node reaches every one of those predecessors via
-        unguarded forward edges and itself has >= 2 unguarded forward out-edges. A
-        merge after a guarded BRANCH is an OR-merge (one arrival) and stays a plain
-        node. Returns {join target: [the predecessors that feed the JoinNode]}."""
-        fwd_unguarded: dict[str, list[str]] = {}
+    def _fanout_arms(self, nid: str, fwd: dict) -> list[str]:
+        """The successors `nid` starts at once: every forward successor of a plain node,
+        the default (unguarded) routes of a routing node — sigil_decide takes them all
+        when no guard holds. A capped LOOP takes exactly one route (§4.4.2)."""
+        n = self.nidx[nid]
+        if self._ntype(n) == "LOOP" and self._loop_cap(n):
+            return []
+        if self._routing(nid):
+            arms = [e["to"] for e in self._out(nid)
+                    if e["to"] in fwd.get(nid, []) and _is_sentinel(e.get("guard"))]
+        else:
+            arms = list(fwd.get(nid, []))
+        arms = list(dict.fromkeys(arms))
+        return arms if len(arms) >= 2 else []
+
+    def _analyze_joins(self) -> None:
+        """Where the branches of each fan-out meet again, and how that AND-join waits.
+
+        A fan-out's join is the nearest instruction (breadth-first) that every one of its
+        branches reaches along forward edges. The join waits for one arrival per branch:
+        a branch is a CHANNEL, the predecessors of the join it can arrive through. A
+        branch that can arrive through several (a BRANCH inside it, whose routes reach the
+        join by different ways) gets a synthetic OR-merge, so it still arrives once; so
+        does a lone predecessor that routes (only its route to the join may count). A
+        fan-out nested in a branch that meets at the same join adds one channel per
+        predecessor (a flat join). A predecessor outside every branch (a guarded route
+        around the fan-out) reaches the join directly, as a plain edge.
+
+        Sets:
+          joins     {join: [channel sources]}   a source is a predecessor or a merge id
+          merges    {merge id: {"join": j, "preds": [...]}}
+          merge_of  {(pred, join): merge id}
+          join_of   {fan-out: join}             (the OpenAI target drives branches to it)
+        """
+        self.joins, self.merges, self.merge_of, self.join_of = {}, {}, {}, {}
+        fwd: dict[str, list[str]] = {}
         for e in self.edges:
-            if (e["from"], e["to"]) in back or not _is_sentinel(e.get("guard")):
+            f, t = e["from"], e["to"]
+            if (f, t) in self.back or f not in self.reach or t not in self.reach:
                 continue
-            if self._routing(e["from"]):
-                continue
-            fwd_unguarded.setdefault(e["from"], []).append(e["to"])
-        rev: dict[str, list[str]] = {}
-        for u, vs in fwd_unguarded.items():
-            for v in vs:
-                rev.setdefault(v, []).append(u)
+            if t not in fwd.setdefault(f, []):
+                fwd[f].append(t)
+        memo: dict[str, set] = {}
 
-        def ancestors(x: str) -> set:
-            seen = {x}
-            stack = [x]
-            while stack:
-                y = stack.pop()
-                for p in rev.get(y, []):
-                    if p not in seen:
-                        seen.add(p)
-                        stack.append(p)
-            return seen
+        def desc(x: str) -> set:
+            if x not in memo:
+                seen, stack = {x}, [x]
+                while stack:
+                    for y in fwd.get(stack.pop(), []):
+                        if y not in seen:
+                            seen.add(y)
+                            stack.append(y)
+                memo[x] = seen
+            return memo[x]
 
-        joins: dict[str, list[str]] = {}
-        for nid in self.nidx:
-            preds = [e["from"] for e in self._in(nid)
-                     if (e["from"], nid) not in back and _is_sentinel(e.get("guard")) and not self._routing(e["from"])]
-            preds = list(dict.fromkeys(preds))
-            if len(preds) < 2:
+        fanouts = {nid: a for nid in self.nidx if nid in self.reach for a in [self._fanout_arms(nid, fwd)] if a}
+        meet: dict[str, str] = {}
+        for f, arms in fanouts.items():
+            seen, queue = set(), list(arms)
+            while queue:
+                x = queue.pop(0)
+                if x in seen:
+                    continue
+                seen.add(x)
+                if all(x in desc(a) for a in arms):
+                    meet[f] = x
+                    break
+                queue += fwd.get(x, [])
+        by_join: dict[str, list[str]] = {}
+        for f, j in meet.items():
+            by_join.setdefault(j, []).append(f)
+        for j, fs in by_join.items():
+            outer = [f for f in fs if all(g == f or g in desc(f) for g in fs)]
+            if not outer:
+                self.deviations.append(
+                    f"'{j}' is where the branches of {fs} meet, from fan-outs on separate paths; "
+                    "it runs once per arriving branch (no AND-join)")
                 continue
-            common = set.intersection(*[ancestors(p) for p in preds])
-            if any(len(fwd_unguarded.get(c, [])) >= 2 for c in common):
-                joins[nid] = preds
-        return joins
+            f = outer[0]
+            preds = list(dict.fromkeys(e["from"] for e in self._in(j) if e["from"] in fwd and j in fwd[e["from"]]))
+            channels: list[list[str]] = []
+            placed: list[str] = []
+            why = ""
+            for a in fanouts[f]:
+                if a == j:
+                    ps, region = [f], set()
+                else:
+                    region, stack = {a}, [a]
+                    while stack:
+                        for y in fwd.get(stack.pop(), []):
+                            if y != j and y not in region:
+                                region.add(y)
+                                stack.append(y)
+                    if any(j not in desc(x) for x in region):
+                        why = f"its branch at '{a}' can end without reaching it"
+                        break
+                    ps = [p for p in preds if p in region]
+                if any(p in placed for p in ps):
+                    why = f"its branch at '{a}' shares a predecessor with another branch"
+                    break
+                placed += ps
+                flat = any(g in region and meet.get(g) == j for g in fanouts)
+                channels += [[p] for p in ps] if flat else [ps]
+            if why:
+                self.deviations.append(
+                    f"'{j}' is where the branches of '{f}' meet, but {why}; it runs once per arriving "
+                    "branch (no AND-join)")
+                continue
+            srcs: list[str] = []
+            for ch in channels:
+                if len(ch) == 1 and not self._routing(ch[0]):
+                    srcs.append(ch[0])
+                    continue
+                mid = f"sigil_merge__{self.pyid[j]}__{len(self.merges) + 1}"
+                self.merges[mid] = {"join": j, "preds": ch}
+                for p in ch:
+                    self.merge_of[(p, j)] = mid
+                srcs.append(mid)
+            self.joins[j] = srcs
+            for g in fs:
+                self.join_of[g] = j
 
     # ---- tool resolution ---------------------------------------------------
     def _node_tool(self, n: dict) -> str:
@@ -680,8 +773,16 @@ class AgirLowering:
                            for e in self._out(nid)]
             if op == "LOOP" and self._loop_cap(n):
                 p["cap"] = self._loop_cap(n)
-                fwd = [e for e in self._out(nid) if (nid, e["to"]) not in back]
-                p["advance"] = self._label(nid, fwd[0]["to"]) if fwd else None
+                # its exits, the routes that do not lead back to it: what it may take
+                # once the cap is reached (which edge DFS calls the back edge depends on
+                # the order the edges are written in, so it does not tell repeat from exit)
+                fwd = [e for e in self._out(nid) if not self._reaches(e["to"], nid)]
+                fwd = fwd or [e for e in self._out(nid) if (nid, e["to"]) not in back]
+                p["advance"] = [self._label(nid, e["to"]) for e in fwd] or None
+                if all(_is_sentinel(e.get("guard")) for e in self._out(nid)):
+                    self.deviations.append(
+                        f"LOOP '{nid}' has no guarded edge, so no verdict (§4.4.2); it repeats until its "
+                        "cap, then goes forward")
         elif op == "LOOP" and len(self._out(nid)) > 1 and not self._loop_cap(n):
             self.deviations.append(f"LOOP '{nid}' declares no cap (§4.4.2); bounded only by the step budget")
         p["headline"] = p["op"] + " · " + p["unit"] + (" — " + p["doc"][0][:140] if p["doc"] else "")
@@ -725,7 +826,7 @@ class AgirLowering:
             raise ValueError("AG-IR has no nodes")
         self.back = self._back_edges()
         self.reach = self._reachable()
-        self.joins = {t: ps for t, ps in self._joins(self.back).items() if t in self.reach}
+        self._analyze_joins()
         self.entry = str(self.nodes[0]["id"])
         rets = [n for n in self.nodes if self._ntype(n) == "RETURN"]
         if len(rets) != 1:

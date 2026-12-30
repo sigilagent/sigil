@@ -51,28 +51,6 @@ class OpenAIAgentsLowering(AgirLowering):
             out.append(f"    tools=[{', '.join('function_tool(' + t + ')' for t in p['tools'])}],")
         return out + [")", ""]
 
-    def _join_of(self) -> dict[str, str]:
-        """For each node that fans out (several successors at once), the AND-join its
-        branches converge on: the nearest join whose predecessors it reaches."""
-        out: dict[str, str] = {}
-        for p in self.plans:
-            succ = self.successors(p["id"])
-            if len(succ) < 2 and not (p["routes"] and sum(1 for _, g in p["routes"] if g is None) > 1):
-                continue
-            seen, order, frontier = {p["id"]}, [], list(succ)
-            while frontier:
-                x = frontier.pop(0)
-                if x in seen:
-                    continue
-                seen.add(x)
-                order.append(x)
-                frontier += [e["to"] for e in self._out(x) if (x, e["to"]) not in self.back]
-            for x in order:
-                if x in self.joins and all(pr in seen for pr in self.joins[x]):
-                    out[p["id"]] = x
-                    break
-        return out
-
     def emit(self) -> str:
         self.prepare()
         agents = self.slot_schema_lines()
@@ -96,7 +74,7 @@ class OpenAIAgentsLowering(AgirLowering):
             steps.append(f"    {p['headline']!r}")
             steps += ["    " + b for b in body] + ["", ""]
         control = ["STEPS = {"] + [f"    {p['id']!r}: {p['fn']}," for p in self.plans] + ["}"]
-        control.append(f"JOIN_OF = {self._join_of()!r}   # fan-out -> the AND-join its branches rejoin at")
+        control.append(f"JOIN_OF = {self.join_of!r}   # fan-out -> the AND-join its branches rejoin at")
         control.append(f"SIGIL_ENTRY = {self.entry!r}")
         control.append(f"SIGIL_WORKFLOW_NAME = {self.wname!r}")
         control += ["", "", "async def run_workflow(task: str, params: dict | None = None) -> dict | None:",

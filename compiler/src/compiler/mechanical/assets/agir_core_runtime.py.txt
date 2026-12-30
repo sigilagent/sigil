@@ -284,7 +284,8 @@ def sigil_compute(st, nid, expr, writes, outcome=None):
         target, e = m.group(1), m.group(2)
     e = re.sub(r"\bself\.", "", e)
     try:
-        val = eval(compile(e, f"<{nid}>", "eval"), {"__builtins__": __builtins__}, _GuardNames(st))
+        val = eval(compile(e, f"<{nid}>", "eval"), {"__builtins__": __builtins__},
+                   _GuardNames(st, _BUILTIN_NAMES))
     except Exception as ex:
         _outcome(st, nid, outcome, f"{type(ex).__name__}: {str(ex)[:300]}")
         return
@@ -601,11 +602,18 @@ class _Fields(dict):
 
 
 class _GuardNames(dict):
-    def __init__(self, state):
+    """The names an expression sees: carries (and their defaults), true/false/null, and
+    otherwise the bare word itself (an enum member: `op == merge`). A name in
+    `builtins` that is not a carry is left to the builtins — answering it with its own
+    spelling would make `len(items)` call a string."""
+    def __init__(self, state, builtins=()):
         super().__init__()
         self._state = state
+        self._builtins = builtins
 
     def __missing__(self, key):
+        if key in self._builtins and key not in self._state and key not in SIGIL_CARRIES:
+            raise KeyError(key)
         if key in ("true", "True"):
             return True
         if key in ("false", "False"):
@@ -620,7 +628,25 @@ class _GuardNames(dict):
         return key   # a bare enum member: `op == merge`
 
 
-def _guard_holds(st, guard):
+import builtins as _builtins_mod
+_BUILTIN_NAMES = frozenset(dir(_builtins_mod))
+_GUARD_BUILTINS = {"len": len, "str": str, "int": int, "float": float, "bool": bool, "any": any, "all": all}
+
+
+def _called_names(expr):
+    """The bare names an expression calls (`len` in `len(items) > 2`)."""
+    try:
+        tree = ast.parse(expr, mode="eval")
+    except SyntaxError:
+        return frozenset()
+    return frozenset(n.func.id for n in ast.walk(tree)
+                     if isinstance(n, ast.Call) and isinstance(n.func, ast.Name))
+
+
+def _guard_holds(st, guard, nid=None):
+    """Whether a guard holds. One that cannot be evaluated does not hold, and that is
+    never silent: the error is recorded against the instruction (§10.1), so the report
+    carries it and the CLI exits non-zero."""
     g = str(guard or "").strip()
     if g.lower() in _SENTINELS:
         return True
@@ -635,11 +661,14 @@ def _guard_holds(st, guard):
         return m.group(0)
     expr = re.sub(r"\b([A-Z]\w*)\.(\w+)\b", _enum_ref, expr)
     try:
-        return bool(eval(compile(expr, "<guard>", "eval"), {"__builtins__": {
-            "len": len, "str": str, "int": int, "float": float, "bool": bool, "any": any, "all": all}},
-            _GuardNames(st)))
+        calls = _called_names(expr) & frozenset(_GUARD_BUILTINS)
+        return bool(eval(compile(expr, "<guard>", "eval"), {"__builtins__": _GUARD_BUILTINS},
+                         _GuardNames(st, calls)))
     except Exception as e:
-        _trace(f"    guard {g!r} did not evaluate ({type(e).__name__}: {e}); treated as false")
+        err = f"guard {g!r} did not evaluate ({type(e).__name__}: {str(e)[:200]}); treated as false"
+        _trace(f"    !! {err}")
+        if nid:
+            st[ERR_KEY + nid] = err
         return False
 
 
@@ -651,15 +680,29 @@ def sigil_decide(st, nid, routes, loop_cap=0, advance=None, visits=0, recovering
     is a route dead-end FAULT. A LOOP whose cap is reached advances. Every target
     calls this: the decision is always code, whatever carries it to the framework
     (ADK ctx.route, an MAF edge condition, a plain Python `node = ...`)."""
-    if loop_cap and visits >= loop_cap and advance:
-        _trace(f"    LOOP cap {loop_cap} reached -> {advance}")
-        return advance
+    forward = ([advance] if isinstance(advance, str) else list(advance or [])) if loop_cap else []
+    if forward and visits >= loop_cap:
+        # the cap is reached: go forward, by the forward edge whose guard holds, else
+        # the forward default, else the first forward edge
+        fwd_routes = [(lab, g) for lab, g in routes if lab in forward]
+        for lab, g in fwd_routes:
+            if g is not None and str(g).strip().lower() not in _SENTINELS and _guard_holds(st, g, nid):
+                _trace(f"    LOOP cap {loop_cap} reached -> {lab} ({g})")
+                return lab
+        lab = next((lab for lab, g in fwd_routes if g is None or str(g).strip().lower() in _SENTINELS),
+                   forward[0])
+        _trace(f"    LOOP cap {loop_cap} reached -> {lab}")
+        return lab
     guarded = [(lab, g) for lab, g in routes if g is not None and str(g).strip().lower() not in _SENTINELS]
     defaults = [lab for lab, g in routes if g is None or str(g).strip().lower() in _SENTINELS]
     for lab, g in guarded:
-        if _guard_holds(st, g):
+        if _guard_holds(st, g, nid):
             _trace(f"    route: {g}")
             return lab
+    if defaults and forward:
+        # a LOOP takes one route, never several: below its cap a default back edge
+        # repeats the work (§4.4.2)
+        return next((lab for lab in defaults if lab not in forward), defaults[0])
     if defaults:
         return defaults if len(defaults) > 1 else defaults[0]
     if len(guarded) == 1:

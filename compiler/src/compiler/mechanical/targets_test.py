@@ -946,3 +946,110 @@ def test_object_fields_given_as_a_list(h, tmp_path):
     report, st = h.run(mod, "go")
     assert st["seen"] == '{"count": 0, "label": ""}'
     assert st["rec"] == {"count": 4, "label": "7"}
+
+
+# ============================================ guards, loops and joins ====
+GUARD_BUILTIN_IR = """
+walker:
+  carries:
+    task: {type: str, role: input}
+    items: {type: "list[str]", produced_by: split}
+    n: {type: int, produced_by: count}
+    note: {type: str, produced_by: [many, few]}
+nodes:
+  - {id: split, type: COMPUTE, reads: [task], writes: [items], body: "items = task.split()"}
+  - {id: count, type: COMPUTE, reads: [items], writes: [n], body: "n = len(items)"}
+  - {id: pick, type: BRANCH, reads: [items]}
+  - {id: many, type: COMPUTE, reads: [n], writes: [note], body: "note = 'many ' + str(n)"}
+  - {id: few, type: COMPUTE, reads: [n], writes: [note], body: "note = 'few ' + str(n)"}
+  - {id: done, type: RETURN, reads: [note]}
+edges:
+  - {from: split, to: count}
+  - {from: count, to: pick}
+  - {from: pick, to: many, guard: "len(items) > 2"}
+  - {from: pick, to: few, guard: otherwise}
+  - {from: many, to: done}
+  - {from: few, to: done}
+"""
+
+
+def test_builtins_resolve_in_guards_and_compute_bodies(h, tmp_path):
+    # the guard and body namespaces answered every unknown name with its own spelling,
+    # so `len` was the string 'len': the guard was silently false and `n` stayed 0
+    mod, _ = lower(h, GUARD_BUILTIN_IR, tmp_path)
+    report, st = h.run(mod, "a b c")
+    assert st["n"] == 3 and st["note"] == "many 3", st
+    assert "_errors" not in report, report
+    report, st = h.run(mod, "a b")
+    assert st["note"] == "few 2"
+
+
+def test_a_guard_that_cannot_be_evaluated_is_recorded(h, tmp_path):
+    ir = GUARD_BUILTIN_IR.replace('"len(items) > 2"', '"items.nope > 2"')
+    mod, _ = lower(h, ir, tmp_path)
+    report, st = h.run(mod, "a b c")
+    assert st["note"] == "few 3"          # it does not hold: the default is taken ...
+    assert "items.nope" in report["_errors"]["pick"], report   # ... and it is not silent
+
+
+UNGUARDED_LOOP_IR = """
+walker:
+  carries:
+    task: {type: str, role: input}
+    count: {type: int, produced_by: body}
+    seen: {type: int, produced_by: chk}
+nodes:
+  - {id: body, type: COMPUTE, reads: [count], writes: [count], body: "count = count + 1"}
+  - {id: chk, type: LOOP, cap: 3, reads: [count], writes: [seen], body: "seen = count"}
+  - {id: done, type: RETURN, reads: [count]}
+edges:
+  - {from: body, to: chk}
+  - {from: chk, to: body}
+  - {from: chk, to: done}
+"""
+
+
+def test_a_capped_loop_without_guards_repeats_until_its_cap(h, tmp_path):
+    # both unguarded edges used to fire on every pass: body and done ran together and
+    # RETURN ran three times
+    mod, res = lower(h, UNGUARDED_LOOP_IR, tmp_path)
+    assert any("LOOP 'chk' has no guarded edge" in d for d in res["deviations"]), res["deviations"]
+    report, st = h.run(mod, "go")
+    assert (visits(st, "body"), visits(st, "chk"), visits(st, "done")) == (3, 3, 1)
+    assert st["count"] == 3 and report["count"] == 3
+
+
+ROUTED_FANOUT_IR = """
+walker:
+  carries:
+    task: {type: str, role: input}
+    skip: {type: bool, produced_by: start}
+    x: {type: int, produced_by: d1}
+    y: {type: int, produced_by: d2}
+    total: {type: int, produced_by: merge}
+nodes:
+  - {id: start, type: BRANCH, reads: [task], writes: [skip], body: "skip = task == 'skip'"}
+  - {id: d1, type: COMPUTE, reads: [task], writes: [x], body: "x = 1"}
+  - {id: d2, type: COMPUTE, reads: [task], writes: [y], body: "y = 2"}
+  - {id: merge, type: COMPUTE, reads: [x, y], writes: [total], body: "total = x + y"}
+  - {id: done, type: RETURN, reads: [total]}
+edges:
+  - {from: start, to: merge, guard: "skip"}
+  - {from: start, to: d1}
+  - {from: start, to: d2}
+  - {from: d1, to: merge}
+  - {from: d2, to: merge}
+  - {from: merge, to: done}
+"""
+
+
+def test_a_routing_fanout_joins_its_defaults_and_its_guarded_route_bypasses(h, tmp_path):
+    # no guard holding, both default routes run: their merge is an AND-join (it ran
+    # once per branch); the guarded route reaches the same instruction around the join
+    mod, _ = lower(h, ROUTED_FANOUT_IR, tmp_path / "go")
+    report, st = h.run(mod, "go")
+    assert (visits(st, "d1"), visits(st, "d2"), visits(st, "merge"), visits(st, "done")) == (1, 1, 1, 1)
+    assert st["total"] == 3
+    mod, _ = lower(h, ROUTED_FANOUT_IR, tmp_path / "skip")
+    report, st = h.run(mod, "skip")
+    assert (visits(st, "d1"), visits(st, "merge"), visits(st, "done")) == (0, 1, 1)

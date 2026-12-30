@@ -85,7 +85,7 @@ class MafLowering(AgirLowering):
                 "    sigil_seed(st)",
                 "    await ctx.send_message(SigilToken('sigil_seed'))", "", ""]
         return self.assemble(agents, [
-            ("INSTRUCTIONS (one executor per AG-IR instruction)", seed + fns),
+            ("INSTRUCTIONS (one executor per AG-IR instruction)", seed + fns + self._merge_executors()),
             ("CONTROL (the AG-IR edges)", self._builder()),
         ], ['if __name__ == "__main__":\n    sys.exit(sigil_main(workflow))'])
 
@@ -101,19 +101,41 @@ class MafLowering(AgirLowering):
             f, t = e["from"], e["to"]
             if f not in self.reach or t not in self.reach:
                 continue
+            cond = f", condition=sigil_when({self._label(f, t)!r})" if self._routing(f) else ""
+            if (f, t) in self.merge_of and (f, t) not in self.back:
+                out.append(f"_builder.add_edge(n_{self._pid(f)}, {self._pid(self.merge_of[(f, t)])}{cond})")
+                continue
             if t in self.joins and f in self.joins[t] and (f, t) not in self.back:
                 if t not in fanin_done:
                     fanin_done.add(t)
-                    srcs = ", ".join("n_" + self._pid(x) for x in self.joins[t])
+                    srcs = ", ".join(self._src(x) for x in self.joins[t])
                     out.append(f"_builder.add_fan_in_edges([{srcs}], n_{self._pid(t)})   # AND-join")
                 continue
-            cond = f", condition=sigil_when({self._label(f, t)!r})" if self._routing(f) else ""
             out.append(f"_builder.add_edge(n_{self._pid(f)}, n_{self._pid(t)}{cond})")
+        for t, srcs in self.joins.items():
+            if t not in fanin_done:
+                fanin_done.add(t)
+                out.append(f"_builder.add_fan_in_edges([{', '.join(self._src(x) for x in srcs)}], n_{self._pid(t)})   # AND-join")
         out.append("workflow = _builder.build()")
         return out
 
     def _pid(self, nid: str) -> str:
+        if nid in self.merges:
+            return "m_" + nid   # sigil_merge__<join pyid>__<n>: already an identifier
         return next(p["fn"][2:] for p in self.plans if p["id"] == nid)
+
+    def _src(self, x: str) -> str:
+        """A fan-in source: an instruction's executor, or a synthetic OR-merge."""
+        return self._pid(x) if x in self.merges else "n_" + self._pid(x)
+
+    def _merge_executors(self) -> list[str]:
+        out: list[str] = []
+        for m, md in self.merges.items():
+            out += [f"@executor(id={m!r})",
+                    f"async def {self._pid(m)}(msg: SigilToken | list[SigilToken], ctx: WorkflowContext[SigilToken]) -> None:",
+                    f"    {('one arrival at ' + md['join'] + ' from whichever of ' + ', '.join(md['preds']) + ' ran')!r}",
+                    f"    await ctx.send_message(SigilToken({m!r}))", "", ""]
+        return out
 
 
 if __name__ == "__main__":

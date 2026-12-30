@@ -1,0 +1,62 @@
+name: compute_builtins
+covers: [COMPUTE, BRANCH]
+doc: A COMPUTE's inline body is an expression over the carries, and it may call the language's builtins (len, max, sorted, str). A boolean it computes is what a guard then tests.
+observe: [n, top, order, label, many]
+agir: |
+  walker:
+    name: ComputeBuiltins
+    carries:
+      task: {type: str, role: input}
+      items: {type: "list[int]", produced_by: parse}
+      n: {type: int, produced_by: count}
+      top: {type: int, produced_by: highest}
+      order: {type: "list[int]", produced_by: sort}
+      label: {type: str, produced_by: name_it}
+      many: {type: bool, produced_by: judge}
+      verdict: {type: str, produced_by: say_many}
+  nodes:
+    - {id: parse, type: COMPUTE, tool: parse, reads: [task], writes: [items]}
+    - {id: count, type: COMPUTE, reads: [items], writes: [n], body: "self.n = len(self.items)"}
+    - {id: highest, type: COMPUTE, reads: [items], writes: [top], body: "self.top = max(self.items)"}
+    - {id: sort, type: COMPUTE, reads: [items], writes: [order], body: "self.order = sorted(self.items)"}
+    - {id: name_it, type: COMPUTE, reads: [n], writes: [label], body: "self.label = str(self.n) + ' items'"}
+    - {id: judge, type: COMPUTE, reads: [n], writes: [many], body: "self.many = self.n > 2"}
+    - {id: route, type: BRANCH, reads: [many]}
+    - {id: say_many, type: COMPUTE, tool: say, reads: [label], writes: [verdict]}
+    - {id: done, type: RETURN, reads: [n]}
+  edges:
+    - {from: parse, to: count}
+    - {from: count, to: highest}
+    - {from: highest, to: sort}
+    - {from: sort, to: name_it}
+    - {from: name_it, to: judge}
+    - {from: judge, to: route}
+    - {from: route, to: say_many, guard: "many"}
+    - {from: route, to: done, guard: otherwise}
+    - {from: say_many, to: done}
+  tools:
+    parse:
+      sig: "(task) -> list[int]"
+      surface: OBSERVE
+      serves: [parse]
+      body: |
+        def parse(task):
+            return [int(x) for x in task.split()]
+    say:
+      sig: "(label) -> str"
+      surface: OBSERVE
+      serves: [say_many]
+      body: |
+        def say(label):
+            return "many: " + label
+runs:
+  - id: three_items
+    task: "5 2 9"
+    expect:
+      visits: {parse: 1, count: 1, highest: 1, sort: 1, name_it: 1, judge: 1, route: 1, say_many: 1, done: 1}
+      snapshot: {n: 3, top: 9, order: [2, 5, 9], label: "3 items", many: true}
+  - id: two_items
+    task: "4 1"
+    expect:
+      visits: {parse: 1, count: 1, highest: 1, sort: 1, name_it: 1, judge: 1, route: 1, done: 1}
+      snapshot: {n: 2, top: 4, order: [1, 4], label: "2 items", many: false}
