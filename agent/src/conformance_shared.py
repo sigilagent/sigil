@@ -32,4 +32,7 @@ verdict = _mod.verdict
 write_inputs = _mod.write_inputs
 jac_env = _mod.jac_env
 jac_collect = _mod.jac_collect
+jac_log = _mod.jac_log
 JAC_DRIVER = _mod.JAC_DRIVER
+find = _mod.find
+CRASHED = _mod.CRASHED
