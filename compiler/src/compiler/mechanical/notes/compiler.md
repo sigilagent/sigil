@@ -67,29 +67,6 @@ bounded by its keys, not open prose.
 
 prose (str, or anything that fell back to it)
 
-## PATH_PARAMS
-
-Tool params that name a DESTINATION rather than a value — an ACT tool's write
-path. Kept in sync with the `ppar` sniff in the embodiment ladder.
-
-## _PATH_SUFFIXES
-
-Exact names were never enough: a skill names its locations in its own domain
-terms — `input_media`/`output_media` (ffmpeg), `image_paths` (object-counter),
-`wav_path`, `script_path`. None matched, so no input carry was minted and the
-artifact shipped _EJ_PARAM_KEYS = [] with the filename mined from the task
-sentence. Match the SHAPE of the name as well as the name, and keep content
-params out of it — binding content to a path param is the misbinding that
-wrote a 0-byte file named after its own contents.
-
-## CONTENT_PARAMS
-
-Tool params that carry the CONTENT being written. A write tool's content param
-must bind to the node's content carry BY ROLE — the blind positional fallback
-bound reads[0] (the content) to `path` and left `content` None, so every
-compiled deliverable was a 0-byte file named after its own content (caught
-live: algorithmic-art wrote an empty file literally called "Organic Fusion").
-
 ## _FALLBACKS
 
 Embodiment-ladder rung-3 fallbacks recorded during a transpile: tools with no
@@ -101,10 +78,6 @@ of a silent `pass`. Reset per _transpile; reported by _main (loud, not silent).
 Carries written by one node and READ by another: scratch files on the way to
 the deliverable, never the deliverable itself. Reset per transpile, like
 _FALLBACKS, and consulted by _bind_args before it mines a name out of the task.
-
-## RESERVED
-
-Jac/Python reserved words that must not be emitted as bare identifiers.
 
 ## BIND
 
@@ -168,15 +141,6 @@ the node id only, so _emit_slots and _emit_walker agree without threading state.
 
 a leading/trailing quote in the content abuts the triple-quote delimiter
 (\"\"\"\" -> unterminated string) — pad with a newline, harmless for sems/knowledge
-
-## _param
-
-Sanitize a sig param token to a valid Python identifier (sigs sometimes use
-CLI-ish notation: `[out_prefix]`, `[--cols N]`, `model_id?`).
-
-## _parse_sig
-
-drop default + type ann
 
 ## _jac_type
 
@@ -293,24 +257,6 @@ carry — never a single str. The str-slot lowering handed the model's whole rep
 ("fill two fields: state_code, nws_url" -> a JSON blob) to the first carry and left
 the rest empty via _unwrap(str, key, i>0) == "" (nws-flood-thresholds: http_get got a
 non-URL, the table came out header-only; 46 of 209 artifacts, 34 tasks).
-
-## _record_fields
-
-RECORD SLOTS. A model slot whose untyped `list` carry holds RECORDS ("Each
-record has story_id, title, url, publication_timestamp, source_limitations")
-has no element type to give byLLM, and both fallbacks are broken by
-construction: `list[str]` hands every consumer strings to `.get()` on, and
-the multi-write object typed the field `str`, so the walker's `list(...)` of
-the model's JSON reply split it into characters (hackernews_chat_summary's
-parse_entries -> prioritize: "'str' object has no attribute 'get'", every
-run, caught live). A generated obj with one field per named key is what
-byLLM fills reliably (measured 4/4, vs 0/4 for list[dict[str, str]]).
-Field names come only from an explicit list in the prose: `{a, b, c}` or
-"each record/item/entry ... has a, b and c". Anything vaguer yields no fields
-and the slot keeps the list[str] + _record_items fallback.
-
-every token must be a bare identifier the module can declare as-is: a
-renamed field (`type` -> `type_`) would break the consumer's .get("type")
 
 ## _record_fields_for
 
@@ -530,16 +476,6 @@ the in-place workbook is the input AND the deliverable, the script is neither)
 same rule on the caller-supplied rung: an intermediate falls
 back to its derived name, never to a filename in the task
 
-## _load_ir
-
----------------------------------------------------------------------------
-IR loading
----------------------------------------------------------------------------
-
-Delegates to the shared AG-IR reader — the Observatory parses the same
-documents to draw them, and a viewer that disagreed with the compiler about
-what parses would render a graph the compiler never built.
-
 ## _dispatcher_lines
 
 ---------------------------------------------------------------------------
@@ -552,12 +488,6 @@ its steps in sequence over the shared workspace and returns the last. (Was: one
 `if op==X: return tool()` per (tool,op) pair -> duplicate keys, only the first ran.)
 
 unknown op -> no-op, never raise (grounding: a missing branch must not crash the walker)
-
-## _py_ok
-
-A tool body in the IR is the verbatim snippet, but NOT always Python — some are
-shell commands (pandoc/soffice/qpdf), CSS, or JSON templates. Emitting those as a
-Python function body breaks compilation. Detect + lower them so the agent loads.
 
 ## _looks_python
 
@@ -642,15 +572,6 @@ start line marks interior lines that must be emitted verbatim.
 ## _py_parse_error
 
 line numbers are the body's own: the wrapper def above is line 1
-
-## unparseable_tools
-
-Tools whose Python body did not parse, as gate diagnostics. Such a tool lowers
-to a stub that raises SyntaxError, which is itself valid Python: `jac check`
-passes, the compile reports FAITHFUL, and the skill dies the first time the
-walker reaches the tool (hackernews_chat_summary v4: `from datetime import
-datetime import datetime, timezone` in order_records, caught live). A gate
-that reads this list fails the compile instead, with the line to fix.
 
 ## _body_lines
 

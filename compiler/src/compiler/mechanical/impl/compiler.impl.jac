@@ -28,41 +28,6 @@ impl _slot_budget(ret: str, types: any) -> int {
     return int(PROSE_BUDGET);
 }
 
-impl is_path_param(name: any) -> bool {
-    n = str(name or "").lower();
-    if not n {
-        return False;
-    }
-    if n in CONTENT_PARAMS {
-        return False;
-    }
-    if n in PATH_PARAMS {
-        return True;
-    }
-    for suf in _PATH_SUFFIXES {
-        if n.endswith(suf) {
-            return True;
-        }
-    }
-    if n.startswith("input_") or n.startswith("output_") or n.startswith("dest_") {
-        return True;
-    }
-    return False;
-}
-
-impl _pathish_carry(name: any) -> bool {
-    nl = str(name).lower();
-    if nl in ["task"] {
-        return False;
-    }
-    for sfx in ["_path", "_file", "_filename", "_dest", "_out", "_target"] {
-        if nl.endswith(sfx) {
-            return True;
-        }
-    }
-    return ("path" == nl) or ("filename" == nl);
-}
-
 impl _list(x: any) -> any {
     return x or [];
 }
@@ -140,17 +105,6 @@ impl _camel(s: any) -> str {
     return out;
 }
 
-impl _safe(s: any) -> str {
-    r = str(re.sub(r"[^0-9a-zA-Z_]", "_", str(s)));
-    if r and r[0:1].isdigit() {
-        r = "_" + r;
-    }
-    if r in RESERVED {
-        r = r + "_";
-    }
-    return r;
-}
-
 impl _arch(nid: any, types: any) -> str {
     c = _camel(nid);
     if c in list(types) {
@@ -187,40 +141,6 @@ impl _block_lit(s: any) -> str {
     lead = "\n" if t.startswith("\"") else "";
     tail = "\n" if t.endswith("\"") else "";
     return "\"\"\"" + lead + t + tail + "\"\"\"";
-}
-
-impl _param(nm: any) -> str {
-    r = str(re.sub(r"[^0-9a-zA-Z_]", "_", str(nm))).strip("_");
-    if not r {
-        return "_arg";
-    }
-    if r[0:1].isdigit() {
-        r = "_" + r;
-    }
-    return r;
-}
-
-impl _parse_sig(sig: any) -> list[any] {
-    if not sig {
-        return [[], "any"];
-    }
-    m: any = re.match(r"\s*\((.*?)\)\s*(->\s*(.*))?$", str(sig).strip());
-    if not m {
-        return [[], "any"];
-    }
-    params_raw = str(m.group(1)).strip();
-    ret = str(m.group(3) or "any").strip();
-    params: list[any] = [];
-    if params_raw {
-        for p in params_raw.split(",") {
-            raw = p.split("=")[0].split(":")[0].strip();
-            nm = _param(raw);
-            if nm and (nm not in params) {
-                params.append(nm);
-            }
-        }
-    }
-    return [params, ret];
 }
 
 impl _jac_type(tstr: any, types: any) -> list[any] {
@@ -595,37 +515,6 @@ impl _multi_writes(n: any, carries: any, types: any) -> list[any] {
 
 impl _multi_out_type(nid: any, types: any) -> str {
     return _arch(nid, types) + "Out";
-}
-
-impl _record_fields(text: any) -> list[str] {
-    t = re.sub(r"\s+", " ", str(text or ""));
-    ident = r"[A-Za-z_][A-Za-z0-9_]*";
-    cands: list[str] = [];
-    mb: any = re.search(r"\{\s*(" + ident + r"(?:\s*,\s*" + ident + r")+)\s*\}", t);
-    if mb {
-        cands.append(str(mb.group(1)));
-    }
-    for m2 in re.finditer(
-        r"\b(?:each|every)\s+(?:[A-Za-z-]+\s+){0,2}?(?:record|item|entry|object|row|element|result)s?\s+(?:has|have|contains|includes|carries|holds|with)\s*:?\s*([^.;]+)",
-        t,
-        re.I,
-    ) {
-        cands.append(str(m2.group(1)));
-    }
-    for c in cands {
-        toks: list[str] = [
-            str(x).strip().strip("`'\"").strip()
-            for x in re.split(r",|\band\b|\bor\b", c)
-        ];
-        toks = [x for x in toks if x];
-        if (len(toks) < 2) or (len(toks) > 24) or (len(set(toks)) != len(toks)) {
-            continue;
-        }
-        if all([(re.fullmatch(ident, x) is not None) and (_safe(x) == x) for x in toks]) {
-            return toks;
-        }
-    }
-    return [];
 }
 
 impl _record_fields_for(n: any, w: str, carries: any, types: any) -> list[str] {
@@ -1052,10 +941,6 @@ impl _shared_helpers -> str {
     return OSP_RUNTIME;
 }
 
-impl _load_ir(text: str) -> any {
-    return load_agir(text);
-}
-
 impl _dispatcher_lines(
     fnname: str, toollist: any, arg_fields: any, sense: bool = False
 ) -> list[any] {
@@ -1094,16 +979,6 @@ impl _dispatcher_lines(
     }
     lines.append("    return None");
     return lines;
-}
-
-impl _py_ok(code: str) -> bool {
-    import ast;
-    try {
-        ast.parse("def _f():\n" + textwrap.indent(code, "    "));
-        return True;
-    } except Exception {
-        return False;
-    }
 }
 
 impl _looks_python(body: str) -> bool {
@@ -1296,33 +1171,6 @@ impl _py_parse_error(body: str) -> str {
         return str(e2)[:120];
     }
     return "";
-}
-
-impl unparseable_tools(osp: str) -> list[str] {
-    out: list[str] = [];
-    cur = "";
-    for ln in str(osp).splitlines() {
-        m: any = re.match(r"def _?([A-Za-z0-9_]+?)__impl\(", ln);
-        if m {
-            cur = str(m.group(1));
-            continue;
-        }
-        if "sigil: tool body failed to parse as Python" in ln {
-            detail = "";
-            md: any = re.search(r"failed to parse as Python \((.*?)\); the compiler refused", ln);
-            if md {
-                detail = " (" + str(md.group(1)) + ")";
-            }
-            out.append(
-                "tool '"
-                    + (cur or "?")
-                    + "': body is not valid Python"
-                    + detail
-                    + " — rewrite that tool's `body:` so it parses",
-            );
-        }
-    }
-    return out;
 }
 
 impl _body_lines(body: str, params: list[any]) -> list[any] {

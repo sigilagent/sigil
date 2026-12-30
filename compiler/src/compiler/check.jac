@@ -22,8 +22,6 @@ G4 and G2_OVERLOAD, and the report says the type-check did not run.
 import builtins;
 import re;
 
-def agir_name(agir: str) -> str;
-
 def jac_available -> bool;
 
 def gate_verdict(ir_src: str, name: str = "", typecheck: bool = True) -> dict[str, any];

@@ -137,7 +137,7 @@ jobs:
         # default; the CLI entry must execute. (`-s` is `--show` there, not a session.)
         run: printf '/exit\n' | jac run --no-serve src/main.jac -- chat
 
-      # The AG-IR library (sigil_ais, sigil_agir_yaml, toolib, envbind) has one
+      # The AG-IR library (sigil_ais, sigil_agir_yaml, agir_util, toolib, envbind) has one
       # source, the compiler's; agent/src holds a copy of each module. The compiler's
       # CI tests that source, so the copy is held to it byte for byte here.
       - name: The agent's AG-IR library is the compiler's

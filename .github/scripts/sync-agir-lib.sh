@@ -12,6 +12,7 @@ files=(
   sigil_agir_yaml.py
   compiler/mechanical/toolib.py
   compiler/mechanical/envbind.py
+  compiler/agir_util.py
 )
 check=0
 [ "${1:-}" = "--check" ] && check=1

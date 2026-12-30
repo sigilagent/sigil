@@ -1,14 +1,3 @@
-impl agir_name(agir: str) -> str {
-    for line in str(agir).splitlines() {
-        s = line.strip();
-        if s.startswith("name:") {
-            raw = s.split(":", 1)[1].strip().strip("\"").strip("'");
-            return re.sub(r"[^a-z0-9_]+", "_", raw.lower()).strip("_") or "untitled_agent";
-        }
-    }
-    return "untitled_agent";
-}
-
 impl jac_available -> bool {
     return bool(jac_command()[0]);
 }

@@ -1,6 +1,6 @@
 graph layers {
     """The AG-IR itself: its classes, its YAML form, and the expansion every back-end starts from."""
-    layer ir { src.sigil_ais | src.sigil_agir_yaml | src.compiler.mechanical.agir_expand; }
+    layer ir { src.sigil_ais | src.sigil_agir_yaml | src.compiler.agir_util | src.compiler.mechanical.agir_expand; }
     src.compiler.mechanical.toolib;
     """Lowering an AG-IR to Google ADK, the OpenAI Agents SDK and Microsoft Agent Framework."""
     layer frameworks {
@@ -31,21 +31,22 @@ graph spaces {
 }
 
 graph import src {
-    compiler.check ++> sigil { check_report, gate_verdict, agir_name, jac_available, all_targets, is_target, lower_jac, jac_module }
+    compiler.check ++> sigil { check_report, gate_verdict, jac_available, all_targets, is_target, lower_jac, jac_module }
+    compiler.agir_util ++> sigil { agir_name }
     compiler.mechanical.targets ++> sigil { eject_to }
     compiler.mechanical.eject ++> sigil { write_program }
     sigil ++> sigil_entry { main }
     sigil ++> sigil_suite { main, skill_text }
     compiler.check ++> sigil_suite { check_report, gate_report, structure, jac_available }
-    compiler.mechanical.compiler ++> sigil_suite { transpile_ir, _guard_expr, _looks_python, _body_lines, _py_ok, _items, _rewrite_exec_subprocess }
+    compiler.mechanical.compiler ++> sigil_suite { transpile_ir, _guard_expr, _looks_python, _body_lines, _items, _rewrite_exec_subprocess }
+    compiler.agir_util ++> sigil_suite { _py_ok, embedded_py }
     compiler.mechanical.eject ++> sigil_suite { eject_program }
     compiler.gate.gates ++> sigil_suite { _diagnostic }
-    compiler.mechanical.pyembed ++> sigil_suite { embed_py_blocks, embedded_py }
+    compiler.mechanical.pyembed ++> sigil_suite { embed_py_blocks }
     sigil_agir_yaml ++> compiler.check { load_agir }
     sigil_agir_yaml ++> compiler.mechanical.targets { load_agir }
     sigil_agir_yaml ++> compiler.gate.gates { load_agir, dump_agir }
     sigil_ais ++> compiler.gate.gates { canonical_opcode }
-    sigil_agir_yaml ++> compiler.mechanical.compiler { load_agir }
     sigil_ais ++> compiler.mechanical.compiler { PSEUDO_TOOLS }
 }
 
@@ -56,7 +57,10 @@ graph import src.compiler {
     gate.gates ++> check { compile_gate, gate_type_unification, det_overloaded, autofix_carry_types }
     mechanical.compiler ++> check { transpile_ir }
     mechanical.eject ++> check { eject_program }
-    mechanical.compiler ++> gate.gates { transpile_ir, _load_ir, unparseable_tools }
+    mechanical.compiler ++> gate.gates { transpile_ir }
+    agir_util ++> gate.gates { _load_ir, unparseable_tools }
+    agir_util ++> check { agir_name }
+    agir_util ++> mechanical.compiler { CONTENT_PARAMS, is_path_param, _pathish_carry, _safe, _parse_sig, _record_fields, _load_ir, _py_ok }
     mechanical.jacbin ++> gate.gates { jac_command }
 }
 
@@ -74,7 +78,7 @@ graph import src.compiler.mechanical {
 }
 
 graph import {
-    edge Ir: ir --> frameworks | jac_backend | src.compiler.gate.gates | cli;
+    edge Ir: ir --> frameworks | jac_backend | src.compiler.gate.gates | cli | src.sigil_suite;
     edge Toolib: src.compiler.mechanical.toolib --> frameworks | jac_backend;
     edge Frameworks: frameworks --> cli;
     edge JacBackend: jac_backend --> src.compiler.gate.gates | cli;
@@ -86,5 +90,6 @@ graph import {
     src.compiler.mechanical.agir_lower --> src.compiler.mechanical.maf_lower { AgirLowering, _pystr, main }
     src.compiler.mechanical.agir_lower --> src.compiler.mechanical.openai_agents_lower { AgirLowering, _pystr, main }
     src.sigil_ais --> src.sigil_agir_yaml { canonicalize_ais }
+    src.sigil_agir_yaml --> src.compiler.agir_util { load_agir }
     src.compiler.mechanical.toolib --> src.compiler.mechanical.agir_lower { BUILTINS }
 }

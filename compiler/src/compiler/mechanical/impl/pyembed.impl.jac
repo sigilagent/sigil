@@ -54,15 +54,6 @@ impl _jac_declares(jac: str, name: str) -> bool {
     return bool(re.search(r"\bimport\s+" + nm + r"\s*;", jac));
 }
 
-impl embedded_py(module_src: str) -> list[str] {
-    out: list[str] = [];
-    pat = r"^glob (_PY_[0-9a-f]+): str = (.*?);\nwith entry \{ exec\(compile\(\1,";
-    for m in re.finditer(pat, str(module_src), re.M | re.S) {
-        out.append(str(ast.literal_eval(m.group(2))));
-    }
-    return out;
-}
-
 impl embed_py_blocks(module_src: str) -> str {
     lines: list[str] = str(module_src).split("\n");
     spans: list[any] = [];
