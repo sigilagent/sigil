@@ -670,3 +670,34 @@ impl test_an_input_file_that_cannot_be_read_exits_2 -> None {
         }
     }
 }
+
+impl test_guard_values_lower_as_the_frameworks_compare -> None {
+    ty = {
+        "Kind": {"kind": "enum", "members": ["alpha", "beta", "gamma"]},
+        "Rec": {"kind": "object", "fields": {"count": {"type": "int"}, "kind": {"type": "Kind"}}},
+    };
+    cs = {
+        "n": {"type": "int"},
+        "word": {"type": "str"},
+        "pair": {"type": "str"},
+        "tag": {"type": "str"},
+        "kind": {"type": "Kind"},
+        "rec": {"type": "Rec"},
+    };
+    m2e = {"alpha": "Kind", "beta": "Kind", "gamma": "Kind"};
+    assert _guard_expr("word in {'blue', 'green'}", m2e, cs, ty) == "self.word in ['blue', 'green']";
+    assert _guard_expr("n in {0, 1}", m2e, cs, ty) == "self.n in [0, 1]";
+    assert _guard_expr("rec.count in {3, 4}", m2e, cs, ty) == "self.rec.count in [3, 4]";
+    assert _guard_expr("pair in {'a,b', c}", m2e, cs, ty) == "self.pair in ['a,b', \"c\"]";
+    assert _guard_expr("kind == Kind.beta", m2e, cs, ty) == "self.kind == Kind.beta";
+    assert _guard_expr("kind != Kind.alpha", m2e, cs, ty) == "self.kind != Kind.alpha";
+    assert _guard_expr("kind in {Kind.beta, 'gamma'}", m2e, cs, ty) == "self.kind in [Kind.beta, Kind.gamma]";
+    assert _guard_expr("rec.kind == 'beta'", m2e, cs, ty) == "self.rec.kind == Kind.beta";
+    assert _guard_expr("tag == beta", m2e, cs, ty) == "self.tag == \"beta\"";
+    assert _guard_expr("tag == Kind.beta", m2e, cs, ty) == "self.tag == \"beta\"";
+    assert _guard_to_cond("tag == beta", m2e, cs, ty) == "self.tag == \"beta\"";
+    assert _guard_to_cond("kind == beta", m2e, cs, ty) == "self.kind == Kind.beta";
+    assert _guard_to_cond("kind == Kind.beta", m2e, cs, ty) == "self.kind == Kind.beta";
+    assert _guard_to_cond("word in {'blue', green}", m2e, cs, ty) == "self.word in ['blue', \"green\"]";
+    assert _guard_to_cond("n in {0, 1}", m2e, cs, ty) == "self.n in [0, 1]";
+}

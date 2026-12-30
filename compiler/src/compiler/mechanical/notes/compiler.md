@@ -863,6 +863,11 @@ the i-th guarded edge of a BRANCH: its own guard, and none before it
 
 ## _guard_to_cond
 
+The set form and the `==` form take their values from _guard_value, the same as
+the general lowerer: quoting each raw token made `word in {'blue'}` compare with
+"'blue'" and `n in {0, 1}` with "0". The `==` form returns early only when the
+value is an enum member; any other value goes to _guard_expr.
+
 A true/false RHS is a VERDICT, not an enum member. Quoting it compared a
 bool carry to the string "true" — both branches dead, the walker stalled
 at the route forever. Translate by the carry's declared type instead.
@@ -894,9 +899,35 @@ guard isn't a boolean verdict; carries/types decide the shape: a bool carry
 lowers to its truthy form, a str/any carry to a case-normalized compare (the
 model may have stringified the verdict either way).
 
-## _enum_member_of
+## _guard_path_type
 
-`Enum.member` when `carry` is declared with an enum type that has `member`, else "".
+The declared type of a guard's subject: the carry's type, then each `.field` step's
+type through declared objects. "" when the path leaves what is declared (a
+subscript, a method call, an `any` carry), so callers fall back to the old
+type-blind reading.
+
+## _guard_value
+
+One value of a guard (the right of a comparison, or one member of a set) as a Jac
+expression that compares the way the frameworks' eval of the guard does (ais-spec
+§5.3, agir_core_runtime `_guard_holds`):
+
+- a quoted string is that string, unless the subject is an enum carry or field and
+  the text names a member: then it is the member (`kind == 'beta'`, `rec.kind ==
+  'beta'`), since a Jac enum carry holds the member, not its name;
+- a number stays a number (`n in {0, 1}` compared an int with "0" before);
+- `Type.member` against a declared enum is that member (spelling matched as the
+  frameworks do, case-insensitively); against a subject of another declared type it
+  is the member's name as a string, which is what the frameworks compare;
+- a word naming a carry is the carry's value (frameworks look state up first);
+- a bare word is a member only when the subject's type is an enum that has it, or
+  the subject's type is unknown and some enum has it; a str carry compared with a
+  word that happens to be a member (`tag == beta`) compares with the string.
+
+## _guard_set
+
+The members of `x in {a, b}` as _guard_value terms, split on the commas between
+values only, so a quoted value may hold a comma (`pair in {'a,b', c}` is two values).
 
 ## _guard_expr
 
@@ -912,13 +943,12 @@ parenthetical/prose comment, e.g. `pages > 1 (user requested more)`. Keep
 true/false RHS — bare OR quoted — is a verdict: translate by carry type
 (see _bool_guard) so a bool carry never gets compared to a string.
 
-a quoted member name against an ENUM carry is the member, not a string:
-`kind != 'alpha'` compared a member with a str and was true for every
-value (the `==` form is caught earlier, in _guard_to_cond)
-
-RHS naming a CARRY compares against the carry's VALUE, not the quoted
-name (caught live: `input_tokens_estimate > context_window` lowered to
-`> "context_window"` — int>str TypeError killed all 9 claude-api cells)
+Every other value, and every member of a set, is _guard_value's: a quoted
+member name against an ENUM carry is the member, not a string (`kind !=
+'alpha'` compared a member with a str and was true for every value), and a
+value naming a CARRY compares against the carry's VALUE, not the quoted name
+(caught live: `input_tokens_estimate > context_window` lowered to `>
+"context_window"`, an int>str TypeError that killed all 9 claude-api cells).
 
 ## _loop_cap
 

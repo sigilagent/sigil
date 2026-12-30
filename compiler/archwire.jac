@@ -38,7 +38,7 @@ graph import src {
     sigil ++> sigil_entry { main }
     sigil ++> sigil_suite { main, skill_text }
     compiler.check ++> sigil_suite { check_report, gate_report, structure, jac_available }
-    compiler.mechanical.compiler ++> sigil_suite { transpile_ir, _guard_expr, _looks_python, _body_lines, _items, _rewrite_exec_subprocess }
+    compiler.mechanical.compiler ++> sigil_suite { transpile_ir, _guard_expr, _guard_to_cond, _looks_python, _body_lines, _items, _rewrite_exec_subprocess }
     compiler.agir_util ++> sigil_suite { _py_ok, embedded_py }
     compiler.mechanical.eject ++> sigil_suite { eject_program }
     compiler.gate.gates ++> sigil_suite { _diagnostic }

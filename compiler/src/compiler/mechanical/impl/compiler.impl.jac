@@ -2126,29 +2126,26 @@ impl _guard_to_cond(
     guard: any, member_to_enum: any, carries: any = None, types: any = None
 ) -> str {
     g = str(guard).strip();
-    m: any = re.match(r"(\w+)\s+in\s+\{(.+)\}", g);
+    m: any = re.match(r"(\w+)\s+in\s+\{(.+)\}\s*$", g);
     if m {
         fld = _safe(m.group(1));
-        members = [x.strip() for x in str(m.group(2)).split(",") if x.strip()];
-        terms: list[any] = [];
-        for mem in members {
-            en = member_to_enum.get(mem, "");
-            terms.append(f"{en}.{mem}" if en else _q(mem));
-        }
-        joined = _j(", ", terms);
+        joined = _guard_set(str(m.group(1)), str(m.group(2)), member_to_enum, carries, types);
         return f"self.{fld} in [{joined}]";
     }
-    m2: any = re.match(r"(\w+)\s*==\s*['\"]?(\w+)['\"]?\s*$", g);
+    m2: any = re.match(r"(\w+)\s*==\s*(['\"]?)(\w+)\2\s*$", g);
     if m2 {
         fld2 = _safe(m2.group(1));
-        mem2 = str(m2.group(2));
+        mem2 = str(m2.group(3));
         bt = _bool_guard(fld2, mem2, "==", carries, types);
         if bt {
             return bt;
         }
-        en2 = member_to_enum.get(mem2, "");
-        if en2 {
-            return f"self.{fld2} == {en2}.{mem2}";
+        cd2: any = carries or {};
+        if m2.group(2) or (mem2 not in list(cd2)) {
+            ev = _guard_value(str(m2.group(1)), str(m2.group(2)) + mem2 + str(m2.group(2)), member_to_enum, carries, types);
+            if re.match(r"^[A-Za-z_]\w*\.\w+$", ev) and (not ev.startswith("self.")) {
+                return f"self.{fld2} == {ev}";
+            }
         }
     }
     cd: any = carries or {};
@@ -2183,22 +2180,77 @@ impl _bool_guard(fld: str, rhs: str, op: str, carries: any, types: any) -> str {
     return (f"self.{fld} == True") if want else (f"self.{fld} == False");
 }
 
-impl _enum_member_of(carry: str, member: str, carries: any, types: any) -> str {
+impl _guard_path_type(path: str, carries: any, types: any) -> str {
     cd: any = carries or {};
     td: any = types or {};
-    base = str(carry).split(".")[0];
-    if base not in list(cd) {
+    steps = str(path).strip().split(".");
+    if (not steps) or (steps[0] not in list(cd)) or (not isinstance(cd[steps[0]], dict)) {
         return "";
     }
-    ct = str((cd[base] or {}).get("type") or "").strip();
-    if (ct in list(td))
-        and isinstance(td[ct], dict)
-        and (td[ct].get("kind") == "enum")
-        and (member in [str(x) for x in _list(td[ct].get("members"))])
-    {
-        return ct + "." + member;
+    t = str(cd[steps[0]].get("type") or "").strip();
+    for step in steps[1:] {
+        od: any = td.get(t);
+        fields: any = od.get("fields") if isinstance(od, dict) and (od.get("kind") == "object") else None;
+        if (not isinstance(fields, dict)) or (step not in fields) {
+            return "";
+        }
+        fdef: any = fields[step];
+        t = str((fdef.get("type") if isinstance(fdef, dict) else fdef) or "").strip();
     }
-    return "";
+    return "" if t in ["", "any"] else t;
+}
+
+impl _guard_value(path: str, tok: str, m2e: any, carries: any, types: any) -> str {
+    t = str(tok).strip();
+    td: any = types or {};
+    pt = _guard_path_type(path, carries, types);
+    ptd: any = td.get(pt);
+    members: list[str] = [str(x) for x in _list(ptd.get("members"))]
+        if isinstance(ptd, dict) and (ptd.get("kind") == "enum")
+        else [];
+    if (len(t) >= 2) and (t[0] in ["'", "\""]) and (t[-1] == t[0]) {
+        return (pt + "." + t[1:-1]) if (t[1:-1] in members) else t;
+    }
+    tl = t.lower();
+    if tl == "true" {
+        return "True";
+    }
+    if tl == "false" {
+        return "False";
+    }
+    if t in ["null", "None", "none"] {
+        return "None";
+    }
+    if re.match(r"^-?\d+(\.\d+)?$", t) {
+        return t;
+    }
+    de: any = re.match(r"^([A-Za-z_]\w*)\.(\w+)$", t);
+    if de and isinstance(td.get(str(de.group(1))), dict) and (td[str(de.group(1))].get("kind") == "enum") {
+        for mem in _list(td[str(de.group(1))].get("members")) {
+            if str(mem).lower() == str(de.group(2)).lower() {
+                return (_q(str(mem)) if (pt and (pt != str(de.group(1)))) else (str(de.group(1)) + "." + str(mem)));
+            }
+        }
+    }
+    if carries and (re.split(r"[.\[]", t)[0] in list(carries)) {
+        return "self." + t;
+    }
+    if members or pt {
+        return (pt + "." + t) if (t in members) else _q(t);
+    }
+    if t in m2e {
+        return str(m2e[t]) + "." + t;
+    }
+    return _q(t);
+}
+
+impl _guard_set(path: str, body: str, m2e: any, carries: any, types: any) -> str {
+    toks: list[str] = [
+        str(x).strip()
+        for x in re.findall(r"\s*('[^']*'|\"[^\"]*\"|[^,]+)\s*(?:,|$)", str(body))
+        if str(x).strip()
+    ];
+    return _j(", ", [_guard_value(path, x, m2e, carries, types) for x in toks]);
 }
 
 impl _guard_expr(g: any, m2e: any, carries: any = None, types: any = None) -> str {
@@ -2207,12 +2259,7 @@ impl _guard_expr(g: any, m2e: any, carries: any = None, types: any = None) -> st
     if mi {
         fp = str(mi.group(1));
         fld = _safe(fp) if re.match(r"^\w+$", fp) else fp;
-        terms: list[any] = [];
-        for mem in [x.strip() for x in str(mi.group(2)).split(",") if x.strip()] {
-            en = m2e.get(mem, "");
-            terms.append(f"{en}.{mem}" if en else _q(mem));
-        }
-        return f"self.{fld} in [{_j(', ', terms)}]";
+        return f"self.{fld} in [{_guard_set(fp, str(mi.group(2)), m2e, carries, types)}]";
     }
     mc: any = re.match(r"(not\s+)?(" + GUARD_PATH + r")\s*(==|!=|>=|<=|>|<)\s*(.+)$", s);
     if mc {
@@ -2229,27 +2276,7 @@ impl _guard_expr(g: any, m2e: any, carries: any = None, types: any = None) -> st
                 return neg + bg;
             }
         }
-        rl = rt.lower();
-        rv = "";
-        if rl == "true" {
-            rv = "True";
-        } elif rl == "false" {
-            rv = "False";
-        } elif (rt.startswith("\"") or rt.startswith("'"))
-            and _enum_member_of(str(mc.group(2)), rt.strip("\"'"), carries, types)
-        {
-            rv = _enum_member_of(str(mc.group(2)), rt.strip("\"'"), carries, types);
-        } elif rt.startswith("\"") or rt.startswith("'") {
-            rv = rt;
-        } elif re.match(r"^-?\d+(\.\d+)?$", rt) {
-            rv = rt;
-        } elif rt in m2e {
-            rv = str(m2e[rt]) + "." + str(rt);
-        } elif carries and (re.split(r"[.\[]", rt)[0] in list(carries)) {
-            rv = "self." + str(rt);
-        } else {
-            rv = _q(rt);
-        }
+        rv = _guard_value(str(mc.group(2)), rt, m2e, carries, types);
         return f"{neg}{left} {op} {rv}";
     }
     mb: any = re.match(r"(not\s+)?(" + GUARD_PATH + r")$", s);
