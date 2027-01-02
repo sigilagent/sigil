@@ -1,6 +1,6 @@
 [project]
 name = "sigil"
-version = "0.7.18"
+version = "0.8.0"
 description = "Sigil, the agent compiler: checks an AG-IR and lowers it to Jac, Google ADK, the OpenAI Agents SDK or Microsoft Agent Framework, with no model call."
 neojac = "0.6"
 # Not Jac sources of the compiler: its packaging, its docs, and the Python tests
