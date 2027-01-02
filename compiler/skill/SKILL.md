@@ -38,8 +38,9 @@ python out/<name>/agent.py "<task>" [--<input> <value> ...]
    later ones are often caused by it. Do not add, drop or reword steps to get past a
    diagnostic. If a diagnostic can only be satisfied by changing what the agent does,
    stop and ask the user.
-4. When it prints `gate: ok`, **lower** it: `sigil lower <name>.agir --target <t> -o
-   <dir>`. This writes `<dir>/<name>/agent.py` and an `__init__.py`. The three framework
+4. When it exits `0`, **lower** it: `sigil lower <name>.agir --target <t> -o
+   <dir>`. Go by the exit status, not by `gate: ok`: the gate line comes before the
+   targets, and a target can still fail after it. This writes `<dir>/<name>/agent.py` and an `__init__.py`. The three framework
    targets all write that same path, so give each target its own `-o` directory.
 5. **Report** to the user: the path written, the target, any `(deviation)` lines
    (places where the target could not do exactly what the AG-IR says), and how to run

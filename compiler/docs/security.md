@@ -56,8 +56,11 @@ writes a file when imported, when its `def` is evaluated and when it is called. 
 of the three files may appear.
 
 `check` starts at most one child process: `jac check`, to type-check the lowered
-program. It runs the `jac` named by `SIGIL_JAC`, or the one on your PATH. Without
-one, `check` starts no process and its report says the type-check did not run.
+program. It runs the program `SIGIL_JAC` names whenever that variable is set,
+whatever it is; otherwise the `jac` on your PATH, otherwise `~/.local/bin/jac`. So
+whoever sets `SIGIL_JAC` in sigil's environment chooses the program `check` runs.
+Without any of them, `check` starts no process and its report says the type-check
+did not run.
 `lower`, `skill` and `version` start none.
 
 **The emitted program does run the tool bodies**, including the built-in
@@ -74,7 +77,8 @@ would review code, because code is what it becomes.
 | the file named by `skill -o` | the skill file | `skill -o` |
 
 `sigil` reads the `.agir` you name and nothing else of yours. The `jac check` it
-starts keeps jac's own cache (`~/.cache/jac`), as any `jac` command does.
+starts keeps jac's own cache, as any `jac` command does: `~/.cache/jac` on Linux,
+`~/Library/Caches/jac` on macOS.
 
 The program writes nothing beside itself, so it runs from a read-only location. The
 container image runs as any `--user` and with `--read-only`.

@@ -13,7 +13,10 @@
 # sigil opens no connection, so `--network none` is always safe, and it runs as
 # any user (`--user "$(id -u):$(id -g)"` makes the files it writes into /work
 # yours). It writes nothing but what it is asked to, so `--read-only` works too.
-FROM debian:stable-slim
+# Pinned, release and digest (the multi-arch index), so a release's image is built
+# on the base it was tested on; compiler.yml runs the build on the same one. Move
+# both together, by hand.
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 COPY sigil /opt/sigil
 

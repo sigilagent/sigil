@@ -106,3 +106,18 @@ touching the first, each source named by its own hash.
 
 Each name a block defines is bound for the type checker, except a name the Jac
 half declares or imports, or a Jac keyword: rebinding one of those would shadow it.
+
+## _failing_jac
+
+A stand-in for jac that exits `rc` and prints nothing: what a crashed or wrong
+type-checker looks like to the gate. A `.cmd` on Windows, a shell script elsewhere.
+
+## test_require_typecheck_fails_a_check_with_no_jac
+
+PATH and HOME point at an empty directory, so no jac can be found: neither on PATH
+nor at ~/.local/bin/jac.
+
+## test_an_input_file_that_cannot_be_read_exits_2
+
+The permission case is skipped where the file stays readable after `chmod 0` (root),
+and on Windows, which has no such mode.

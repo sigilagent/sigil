@@ -29,9 +29,12 @@ permissions:
 # The agent is one project of a two-project repo (agent/ is jaclang; the compiler
 # lives in compiler/ on its own workflow). Every step here runs inside agent/;
 # docs/ and examples/ are at the repo root, one above it.
+# shell: bash runs every step as `bash -eo pipefail`: without it a step is `bash -e`,
+# and `cmd | tee log` passes whatever cmd exits with.
 defaults:
   run:
     working-directory: agent
+    shell: bash
 
 jobs:
   test:
@@ -65,13 +68,15 @@ jobs:
         # ready to handle it. Upgrading is now an explicit commit that moves this
         # number and carries the migration with it. The number is jac.toml's
         # `jac-version` — the same pin install.sh installs and the launcher checks.
+        # The install script is that release's own copy (the tag), not main's, which
+        # moves.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           JAC_VERSION="$(sed -n 's/^jac-version *= *"=*\([0-9][0-9.]*\)".*/\1/p' jac.toml | head -1)"
           [ -n "$JAC_VERSION" ] || { echo "::error::jac.toml has no jac-version pin"; exit 1; }
           for i in 1 2 3; do
-            curl -fsSL https://raw.githubusercontent.com/jaseci-labs/jaseci/main/scripts/install.sh \
+            curl -fsSL "https://raw.githubusercontent.com/jaseci-labs/jaseci/v$JAC_VERSION/scripts/install.sh" \
               | bash -s -- --version "$JAC_VERSION" && break
             echo "install attempt $i failed; retrying in $((i*10))s..."
             sleep $((i*10))
@@ -95,6 +100,12 @@ jobs:
       # "No module named 'rich'" (#87).
       - name: Provision runtime dependencies (from jac.toml)
         run: jac install
+
+      # The compiler's COMPILE gate type-checks the Jac it lowers with `jac check`, and
+      # this job is the one that has the pinned jac. --require-typecheck fails the
+      # check if the compiler did not find it, instead of passing without a type-check.
+      - name: The compiler type-checks with the pinned jac
+        run: ../compiler/dist/sigil/sigil check ../examples/ticket-triage/ticket-triage.agir --require-typecheck
 
       # Same class of drift, one layer down. jac 0.36 dropped litellm from the runtime
       # closure, leaving it an OPTIONAL dep of byLLM: without a top-level [byllm] section
@@ -200,10 +211,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # With the install script of the jac this tree pins (a tag, not main).
       - name: Start from the jac earlier releases installed
         run: |
+          JAC_VERSION="$(sed -n 's/^jac-version *= *"=*\([0-9][0-9.]*\)".*/\1/p' jac.toml | head -1)"
+          [ -n "$JAC_VERSION" ] || { echo "::error::jac.toml has no jac-version pin"; exit 1; }
           for i in 1 2 3; do
-            curl -fsSL https://raw.githubusercontent.com/jaseci-labs/jaseci/main/scripts/install.sh \
+            curl -fsSL "https://raw.githubusercontent.com/jaseci-labs/jaseci/v$JAC_VERSION/scripts/install.sh" \
               | bash -s -- --version 0.36.1 && break
             echo "install attempt $i failed; retrying in $((i*10))s..."
             sleep $((i*10))
@@ -248,7 +262,7 @@ jobs:
             echo "::error::sigil-agent ran under jac 0.36.1"; exit 1
           fi
           echo "$out"
-          echo "$out" | grep -q "runs on jac"
+          grep -q "runs on jac" <<<"$out"
 
       # Two separate processes: the write has to survive the first one exiting.
       - name: The CLI keeps its graph between runs
@@ -283,7 +297,7 @@ jobs:
         run: |
           # listening on loopback only, not on the runner's network address
           ss -ltn | grep ':8199 ' | tee "$RUNNER_TEMP/listen.txt"
-          if grep -vE '127\.0\.0\.1:8199|\[::1\]:8199' "$RUNNER_TEMP/listen.txt" | grep -q ':8199'; then
+          if awk '/:8199/ && !/(127\.0\.0\.1|\[::1\]):8199/ { beyond = 1 } END { exit !beyond }' "$RUNNER_TEMP/listen.txt"; then
             echo "::error::the Observatory listens beyond loopback"; exit 1
           fi
           lan="$(hostname -I | awk '{print $1}')"
@@ -301,10 +315,11 @@ jobs:
           check 403 -H 'Sec-Fetch-Site: cross-site'
           check 403 -H 'Host: evil.example:8199'          # DNS rebinding
           check 200 -H 'Origin: http://localhost:8199' -H 'Sec-Fetch-Site: same-origin'
-          # no CORS grant to other sites
-          if curl -sS -D - -o /dev/null -X OPTIONS http://localhost:8199/walker/api_soul \
-               -H 'Origin: https://evil.example' -H 'Access-Control-Request-Method: POST' \
-             | grep -qi '^access-control-allow-origin'; then
+          # no CORS grant to other sites (the headers in a variable: under pipefail, a
+          # `grep -q` that matches early can SIGPIPE curl and hide the match)
+          hdrs="$(curl -sS -D - -o /dev/null -X OPTIONS http://localhost:8199/walker/api_soul \
+               -H 'Origin: https://evil.example' -H 'Access-Control-Request-Method: POST')"
+          if grep -qi '^access-control-allow-origin' <<<"$hdrs"; then
             echo "::error::CORS still grants other origins"; exit 1
           fi
           # no admin portal, so no default-password admin account
@@ -382,6 +397,8 @@ jobs:
         run: |
           docker exec sigil sigil version
           docker cp ../examples/ticket-triage/ticket-triage.agir sigil:/tmp/tt.agir
+          # the image's jac is the one the compiler type-checks with
+          docker exec -w /tmp sigil sigil check /tmp/tt.agir --require-typecheck
           docker exec -w /tmp sigil sigil-agent lower /tmp/tt.agir --target maf -o /tmp/out | tee "$RUNNER_TEMP/lower.txt"
           grep -q "lowered to maf: /tmp/out/" "$RUNNER_TEMP/lower.txt"
           docker exec sigil test -f /tmp/out/ticket_triage/agent.py

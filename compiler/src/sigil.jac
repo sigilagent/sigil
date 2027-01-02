@@ -1,7 +1,7 @@
 """sigil — the Sigil compiler: check an AG-IR, and lower it to Jac or an agent framework.
 
-    sigil check <file.agir> [--target <t>]... [--name <name>] [--json]
-    sigil check <file.agir> --gate [--no-typecheck] [--name <name>] [--json]
+    sigil check <file.agir> [--target <t>]... [--name <name>] [--json] [--require-typecheck]
+    sigil check <file.agir> --gate [--no-typecheck | --require-typecheck] [--name <name>] [--json]
     sigil lower <file.agir> --target jac|adk|openai-agents|maf [-o <dir>] [--name <name>] [--module]
     sigil targets
     sigil skill [-o <file>]
@@ -14,7 +14,9 @@ Agent Framework program. It makes no model call, opens no network connection,
 starts no server and keeps no state: every command reads the file it is given and
 writes only where `-o` points.
 
-Exit status: 0 ok, 1 the AG-IR failed a check, 2 the command line was wrong.
+Exit status: 0 ok, 1 the AG-IR failed a check (or is not UTF-8 text, or
+--require-typecheck found no jac), 2 the command line was wrong (a file that is
+missing or cannot be read included).
 """
 
 import os;
@@ -30,11 +32,12 @@ glob JAC_TOML: str = embed("../jac.toml").decode("utf-8");
 glob USAGE: str = "\n".join([
     "sigil - check an AG-IR and lower it to an agent framework (no model call)",
     "",
-    "  sigil check <file.agir> [--target <t>]... [--name <name>] [--json]",
+    "  sigil check <file.agir> [--target <t>]... [--name <name>] [--json] [--require-typecheck]",
     "      check names (edges, carries, guards), run the gate (COMPILE, G4,",
     "      G2_OVERLOAD), then lower to each target and parse what it emits.",
-    "      No --target checks every target.",
-    "  sigil check <file.agir> --gate [--no-typecheck] [--name <name>] [--json]",
+    "      No --target checks every target. --require-typecheck fails the check",
+    "      when no jac is there to type-check the Jac program with.",
+    "  sigil check <file.agir> --gate [--no-typecheck | --require-typecheck] [--name <name>] [--json]",
     "      run the gate alone and report each of its checks; --json also gives the",
     "      lowered module and the carry types G4 would declare",
     "  sigil lower <file.agir> --target <t> [-o <dir>] [--name <name>]",
@@ -49,6 +52,7 @@ glob USAGE: str = "\n".join([
     "  sigil version",
     "",
     "exit status: 0 ok, 1 the AG-IR failed a check, 2 bad command line",
+    "(a file that is missing or cannot be read is a bad command line)",
 ]);
 
 def version -> str;

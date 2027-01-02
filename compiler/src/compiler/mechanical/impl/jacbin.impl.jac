@@ -48,7 +48,7 @@ impl _installed -> list[str] {
 impl jac_command -> tuple[list[str], dict[str, str]] {
     env: dict[str, str] = dict(os.environ);
     forced = os.environ.get("SIGIL_JAC", "");
-    if forced and os.path.isfile(forced) {
+    if forced {
         return ([forced], env);
     }
     (emb, site) = _embedded();

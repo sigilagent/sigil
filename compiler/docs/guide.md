@@ -64,13 +64,18 @@ python out/<name>/agent.py "<task>" [--<input> <value> ...]
 
 | Command | What it does |
 |---|---|
-| `sigil check <file.agir> [--target <t>]... [--name <n>] [--json]` | Three passes, stopping at the first that fails. (1) **Structure**: an edge to a node that is not there, a read or write of an undeclared carry, a guard over one, a guard outside the [portable grammar](../../docs/reference/ais-spec.md#53-the-control-plane--edges), no `RETURN`. (2) The **gate**: `COMPILE`, `G4`, `G2_OVERLOAD`. (3) Each **target**: it lowers the text, and the program it emits must parse. With no `--target` it checks all four. |
+| `sigil check <file.agir> [--target <t>]... [--name <n>] [--json] [--require-typecheck]` | Three passes, stopping at the first that fails. (1) **Structure**: an edge to a node that is not there, a read or write of an undeclared carry, a guard over one, a guard outside the [portable grammar](../../docs/reference/ais-spec.md#53-the-control-plane--edges), no `RETURN`. (2) The **gate**: `COMPILE`, `G4`, `G2_OVERLOAD`. (3) Each **target**: it lowers the text, and the program it emits must parse. With no `--target` it checks all four. |
 | `sigil lower <file.agir> --target <t> [-o <dir>] [--name <n>]` | Writes `<dir>/<name>/agent.py` and an `__init__.py` that exports the entry object. For `--target jac` it writes one executable file, `<dir>/<name>.jac`. The three framework targets write the same path, so use a separate `-o` directory for each. |
 | `sigil targets` | Lists the targets. |
 | `sigil skill [-o <file>]` | Prints the skill file for this version, or writes it to a file. |
 | `sigil version` | Prints the version. |
 
 Exit status: `0` ok, `1` the AG-IR failed a check, `2` the command line was wrong.
+An input file that is missing or cannot be read (a directory, no permission) is a
+wrong command line, `2`. A file that is read but is not UTF-8 text is a failed
+AG-IR, `1`. Either way `sigil` names the file on stderr. `check` also prints
+`gate: ok` before it lowers to each target, so a target can still fail after it: read
+the exit status, not the gate line.
 
 Until the compiler took the name, `sigil` was the agent's command. An agent command
 given here (`sigil chat`, `sigil compile`, `sigil gate` …) exits `2` with the
@@ -80,8 +85,13 @@ given here (`sigil chat`, `sigil compile`, `sigil gate` …) exits `2` with the
 and `targets[]`. Each target entry has `ok`, `deviations[]` and `error`.
 
 `COMPILE` type-checks the lowered Jac with `jac check`. It uses `SIGIL_JAC` if that is
-set, otherwise a `jac` on your PATH. With neither, the gate still lowers the AG-IR and
-still runs G4 and G2_OVERLOAD, and the report says the type-check did not run.
+set, otherwise a `jac` on your PATH, otherwise `~/.local/bin/jac`. A `SIGIL_JAC` that
+does not run, or a `jac` that exits non-zero without a diagnostic, fails the gate
+(`jac check could not run` / `could not type-check`): a check that never happened is
+not counted as passed. With no jac at all, the gate still lowers the AG-IR and still
+runs G4 and G2_OVERLOAD, the report says the type-check did not run, `--json` says
+`"typechecked": false`, and the check passes. `--require-typecheck` makes that a
+failure (exit `1`), for a pipeline that installed jac and must not pass without it.
 
 A `(deviation)` line is not a failure. It records where a target does something other
 than exactly what the AG-IR says, and it is the same on every target. Some deviations
@@ -150,8 +160,8 @@ export OPENAI_API_KEY=...        # or OPENAI_BASE_URL for an OpenAI-compatible e
 python out/ticket_triage/agent.py "triage this ticket" --ticket_path ticket.txt
 ```
 
-The package exports `workflow`, a `WorkflowBuilder` graph that DevUI can open. The
-default model is `gpt-5.4-nano`.
+The package exports `workflow`, a built `Workflow` (made with `WorkflowBuilder`)
+that DevUI can open. The default model is `gpt-5.4-nano`.
 
 **Jac**
 

@@ -8,7 +8,7 @@
 |---|---|---|---|
 | `adk` | [Google ADK](https://google.github.io/adk-docs/) 2.x | a `Workflow` graph: function nodes, routed `Edge`s, `JoinNode`s | `python agent.py`, `adk run`, `adk web`, Vertex AI Agent Engine |
 | `openai-agents` | [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) (AgentKit's code half) | `Agent`s with `output_type`, and the control flow as plain async Python | `python agent.py`, `await run_workflow(task)` |
-| `maf` | [Microsoft Agent Framework](https://learn.microsoft.com/agent-framework/) | a `WorkflowBuilder` graph: executors, conditional edges, fan-in edge groups | `python agent.py`, `workflow.run(...)`, DevUI |
+| `maf` | [Microsoft Agent Framework](https://learn.microsoft.com/agent-framework/) | a `Workflow` built with `WorkflowBuilder`: executors, conditional edges, fan-in edge groups | `python agent.py`, `workflow.run(...)`, DevUI |
 
 ```bash
 sigil check ticket-triage.agir --target maf        # names, the gate, then the target

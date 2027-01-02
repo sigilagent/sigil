@@ -155,3 +155,9 @@ A tool whose body did not parse lowers to a stub that raises SyntaxError —
 valid Python, so `jac check` below passes and the skill would ship FAITHFUL
 and die on first use. Reject it here, naming the tool and the line.
 
+A checker that exits non-zero with no diagnostic did not type-check anything: it
+crashed, or is not jac at all (`SIGIL_JAC=/bin/false`). Counting that as a pass
+would print `gate: ok` for a module nobody checked, so it fails, and says the
+type-check could not run. A checker that cannot be started at all (a SIGIL_JAC
+that is not there) raises from subprocess.run and fails the same way.
+

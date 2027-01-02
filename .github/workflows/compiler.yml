@@ -314,6 +314,8 @@ jobs:
             echo "::error::the launcher ran a build whose checksum did not match"; exit 1
           fi
           [ -z "$(ls -A "$tmp/cache/9.9.9" 2>/dev/null)" ] || { ls -la "$tmp/cache/9.9.9"; echo "::error::a refused download was kept"; exit 1; }
+          # an interrupted or killed download leaves nothing behind; musl gets the container
+          if [ "$RUNNER_OS" != Windows ]; then bash npm/test/launcher_test.sh "$a"; fi
 
       # Linux x86_64 only, as the jaclang build's CI did: what the emitted code is,
       # that nothing reaches the network, and the container image.
@@ -332,9 +334,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/out" && chmod 777 "$RUNNER_TEMP/out"
           docker run --rm --network none \
             -v "$PWD/dist/sigil:/b:ro" -v "$PWD/../examples:/ex:ro" -v "$RUNNER_TEMP/out:/out" \
-            debian:stable-slim sh -euc '
+            debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 sh -euc '
               /b/sigil version
-              /b/sigil check /ex/ticket-triage/ticket-triage.agir | tee /tmp/check.txt
+              # dash has no pipefail: `check | tee` would pass whatever check exits with
+              rc=0; /b/sigil check /ex/ticket-triage/ticket-triage.agir > /tmp/check.txt || rc=$?
+              cat /tmp/check.txt
+              [ "$rc" = 0 ] || { echo "::error::sigil check exited $rc"; exit 1; }
               grep -q "^gate: ok" /tmp/check.txt
               for t in adk openai-agents maf jac; do
                 /b/sigil lower /ex/ticket-triage/ticket-triage.agir --target "$t" -o "/out/$t"
@@ -356,8 +361,10 @@ jobs:
           ex=../examples/ticket-triage/ticket-triage.agir
           for verb in "check $ex" "lower $ex --target adk -o $RUNNER_TEMP/traceout" "skill" "version"; do
             strace -f -qq -e trace=%network -o "$RUNNER_TEMP/net.trace" dist/sigil/sigil $verb > /dev/null
-            # signals are all a run may show: no socket, no connect, no send
-            if grep -vE '^[0-9]+ +(---|\+\+\+)' "$RUNNER_TEMP/net.trace" | grep -q .; then
+            # signals are all a run may show: no socket, no connect, no send (one grep:
+            # piped into `grep -q`, the first could die of SIGPIPE and, under pipefail,
+            # hide the very line it found)
+            if grep -qvE '^[0-9]+ +(---|\+\+\+)' "$RUNNER_TEMP/net.trace"; then
               echo "::error::sigil $verb made a network system call:"; cat "$RUNNER_TEMP/net.trace"; exit 1
             fi
           done

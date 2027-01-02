@@ -34,10 +34,24 @@ function die(msg) {
   process.exit(1);
 }
 
+// The Linux builds link against glibc. Node built for musl (Alpine) reports no
+// glibc runtime in its diagnostic report; /etc/alpine-release is the fallback.
+function isMusl() {
+  if (process.platform !== "linux") return false;
+  try {
+    const header = process.report.getReport().header;
+    if (header) return !header.glibcVersionRuntime;
+  } catch (_) { /* no report: look at the system instead */ }
+  return fs.existsSync("/etc/alpine-release");
+}
+
 function asset() {
   const p = process.platform;
   const a = process.arch;
   const container = 'docker run --rm -v "$PWD:/work" ghcr.io/sigilagent/sigil check agent.agir';
+  if (p === "linux" && isMusl()) {
+    die("this is a musl system (Alpine, say), and the sigil builds for Linux need glibc. Use the container image instead:\n  " + container);
+  }
   if (p === "linux" && a === "x64") return "sigil-linux-x86_64.tar.gz";
   if (p === "linux" && a === "arm64") return "sigil-linux-aarch64.tar.gz";
   if (p === "darwin" && a === "arm64") return "sigil-macos-aarch64.tar.gz";
@@ -115,9 +129,17 @@ async function resolveBinary() {
 
   const base = process.env.SIGIL_COMPILER_DOWNLOAD_BASE || "https://github.com/" + REPO + "/releases/download/v" + version;
   fs.mkdirSync(dir, { recursive: true });
+  removeStale(dir);
   const tmp = path.join(dir, "download-" + process.pid);
   const archive = tmp + "." + (name.endsWith(".zip") ? "zip" : "tar.gz");
   const unpacked = tmp + ".unpacked";
+  // Whatever ends this process mid-download (an error, Ctrl-C, a kill) leaves no
+  // partial download behind.
+  const clean = () => { for (const f of [archive, tmp + ".sha256", unpacked]) rmrf(f); };
+  const onSignal = (sig) => { clean(); process.kill(process.pid, sig); };
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
+  process.on("exit", clean);
+  for (const sig of signals) process.once(sig, onSignal);
   process.stderr.write("sigil: downloading " + name + " " + version + " (once)...\n");
   try {
     await fetchTo(base + "/" + name, archive);
@@ -134,11 +156,26 @@ async function resolveBinary() {
     // another launcher may have unpacked it meanwhile: keep the first
     if (!fs.existsSync(bin)) fs.renameSync(path.join(unpacked, "sigil"), path.dirname(bin));
   } catch (e) {
-    for (const f of [archive, tmp + ".sha256", unpacked]) rmrf(f);
     die(e.message);
   }
-  for (const f of [archive, tmp + ".sha256", unpacked]) rmrf(f);
+  clean();
+  process.removeListener("exit", clean);
+  for (const sig of signals) process.removeListener(sig, onSignal);
   return bin;
+}
+
+// A download-<pid>.* that a launcher killed outright (SIGKILL, a crash) left
+// behind: its process is gone, so nothing will finish it.
+function removeStale(dir) {
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch (_) { return; }
+  for (const n of names) {
+    const m = /^download-(\d+)\./.exec(n);
+    if (!m || Number(m[1]) === process.pid) continue;
+    let alive = true;
+    try { process.kill(Number(m[1]), 0); } catch (e) { alive = e.code === "EPERM"; }
+    if (!alive) rmrf(path.join(dir, n));
+  }
 }
 
 resolveBinary().then((bin) => {

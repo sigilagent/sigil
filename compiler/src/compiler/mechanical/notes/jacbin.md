@@ -14,7 +14,10 @@ when this process is not running on a bundled jac runtime.
 
 The command that runs jac, as (argv prefix, environment for the child). Append
 the verb and its arguments: `argv + ["check", path]`. ([], {}) means no jac can
-be run from here. $SIGIL_JAC always wins. A sealed binary then prefers its own
+be run from here. $SIGIL_JAC always wins, even when it names nothing that runs:
+a person who set it asked for that jac, and quietly checking with another one (or
+with none) would hide that the one they named is broken. The type-check then fails
+and says so. A sealed binary then prefers its own
 runtime; everything else prefers the installed jac and falls back to the runtime.
 
 The child is plain jac, not this app: without these it would try to run
