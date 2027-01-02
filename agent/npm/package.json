@@ -1,18 +1,18 @@
 {
-  "name": "@sigilagent/sigil",
+  "name": "@sigilagent/sigil-agent",
   "version": "0.0.0",
-  "description": "The skill compiler: SKILL.md compiled through a typed AG-IR into a runnable agent harness, so any model (small and local included) follows the skill by construction.",
+  "description": "The Sigil agent: SKILL.md lowered to a typed AG-IR and compiled into a runnable agent harness, so any model (small and local included) follows the skill by construction.",
   "keywords": ["agent", "skills", "compiler", "llm", "jac", "mcp"],
   "homepage": "https://sigilagent.com",
   "bugs": "https://github.com/sigilagent/sigil/issues",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/sigilagent/sigil.git",
-    "directory": "npm"
+    "directory": "agent/npm"
   },
   "license": "MIT",
   "author": "Jayanaka Dantanarayana",
-  "bin": { "sigil": "bin/sigil" },
+  "bin": { "sigil-agent": "bin/sigil-agent" },
   "files": ["bin/", "install.sh"],
   "os": ["darwin", "linux"],
   "scripts": {

@@ -4,35 +4,35 @@ Sigil's scheduler needs a process that outlives a command. The daemon is that
 process: start it once and your schedule runs whether or not the TUI is open.
 
 ```bash
-sigil daemon start          # background, ticks every 30s
-sigil daemon start 5        # tick every 5 seconds instead
-sigil daemon status
-sigil daemon logs 50
-sigil daemon stop
-sigil daemon install        # start at login (launchd on macOS, systemd on Linux)
-sigil daemon uninstall
+sigil-agent daemon start          # background, ticks every 30s
+sigil-agent daemon start 5        # tick every 5 seconds instead
+sigil-agent daemon status
+sigil-agent daemon logs 50
+sigil-agent daemon stop
+sigil-agent daemon install        # start at login (launchd on macOS, systemd on Linux)
+sigil-agent daemon uninstall
 ```
 
-`sigil daemon run [interval]` is the supervisor loop in the foreground — what
+`sigil-agent daemon run [interval]` is the supervisor loop in the foreground — what
 `start` spawns, and what the service unit executes. Run it directly when you want
 to watch it work.
 
 ## Status
 
 ```
-$ sigil daemon status
-sigil daemon: running — pid 86668, up 14s, tick 5s
+$ sigil-agent daemon status
+sigil-agent daemon: running — pid 86668, up 14s, tick 5s
   graph   : /Users/you/.sigil/app/.jac/data/sigil.db
   log     : /Users/you/.sigil/log/daemon.log
   jobs    : 3 scheduled, 3 armed
   next due: 2026-08-07 09:00:00 (in 17h22m)
-  at login: installed   (sigil daemon install)
+  at login: installed   (sigil-agent daemon install)
 ```
 
 Each log line is a heartbeat:
 
 ```
-2026-08-06 11:53:33  sigil daemon up — pid 86668, tick 5s, graph …/sigil.db
+2026-08-06 11:53:33  sigil-agent daemon up — pid 86668, tick 5s, graph …/sigil.db
 2026-08-06 11:53:36  tick: fired 0 job(s), 3 armed
 2026-08-06 11:54:15  tick: fired 1 job(s), 3 armed
 2026-08-06 11:54:15    morning_digest -> ok
@@ -44,22 +44,22 @@ the scheduler cannot see your jobs, the second says nothing is due yet.
 ## One agent, wherever you run it
 
 Sigil's whole state — soul, memory, skills, schedule — is one graph, and jac
-resolves that graph's store **relative to the working directory**. Run `sigil`
+resolves that graph's store **relative to the working directory**. Run `sigil-agent`
 from two directories and you had two agents that had never met.
 
 Every entry point now pins its working directory to the project, so the CLI, the
-TUI, the daemon, and every job the daemon fires are the same agent. `sigil where`
+TUI, the daemon, and every job the daemon fires are the same agent. `sigil-agent where`
 answers the question directly:
 
 ```
-$ sigil where
+$ sigil-agent where
 graph     : /Users/you/.sigil/app/.jac/data/sigil.db
 project   : /Users/you/.sigil/app
 invoked in: /Users/you/code/some-project
 daemon    : running
 ```
 
-Paths you type still resolve against the directory you typed them in — `sigil
+Paths you type still resolve against the directory you typed them in — `sigil-agent
 compile ./SKILL.md` reads the `SKILL.md` next to *you*, not next to the project.
 (That is also a fix: the installed launcher already changed directory, so relative
 paths could not be found at all.)
@@ -77,7 +77,7 @@ runs on top of it.
 
 ## Approvals in the background
 
-The exec gate (`sigil approvals`) still applies to a job the daemon fires, and
+The exec gate (`sigil-agent approvals`) still applies to a job the daemon fires, and
 nothing headless can answer a prompt. A command that needs approval is **blocked
 and reported** — the job continues and says what was refused; it does not hang
 and it does not silently run.
@@ -85,21 +85,21 @@ and it does not silently run.
 Blocked commands queue up for you:
 
 ```bash
-sigil approvals pending                                   # what is waiting, and for how long
-sigil approvals approve "rsync" allow-always              # answer one
-sigil approvals allow "rsync *"                           # or allowlist it ahead of time
-sigil approvals clear                                     # drop the queue
+sigil-agent approvals pending                                   # what is waiting, and for how long
+sigil-agent approvals approve "rsync" allow-always              # answer one
+sigil-agent approvals allow "rsync *"                           # or allowlist it ahead of time
+sigil-agent approvals clear                                     # drop the queue
 ```
 
 The queue deduplicates by command, so a job that retries the same blocked command
 every hour asks once rather than filling the graph with copies of one question.
 
 To let background work run unattended, allowlist what it needs
-(`sigil approvals allow`) rather than loosening the policy globally.
+(`sigil-agent approvals allow`) rather than loosening the policy globally.
 
 ## Service files
 
-`sigil daemon install` writes and loads:
+`sigil-agent daemon install` writes and loads:
 
 | OS | Unit |
 |---|---|
@@ -107,19 +107,19 @@ To let background work run unattended, allowlist what it needs
 | Linux | `~/.config/systemd/user/sigil.service` (`Restart=always`) |
 
 Both pin the working directory to the project and append to
-`$SIGIL_HOME/log/daemon.log`. `sigil daemon uninstall` unloads and removes them.
+`$SIGIL_HOME/log/daemon.log`. `sigil-agent daemon uninstall` unloads and removes them.
 
 The service is how Sigil comes back after a reboot, so it brings back all of it: it
 sets `SIGIL_SERVICE_SERVE=1`, and a daemon started that way also starts the
-Observatory (a deliberate `sigil serve stop` still keeps it down).
-`sigil daemon start` by hand starts the scheduler alone, as before.
+Observatory (a deliberate `sigil-agent serve stop` still keeps it down).
+`sigil-agent daemon start` by hand starts the scheduler alone, as before.
 
 A login service starts with a bare `PATH`, which finds neither jac in
 `~/.local/bin` nor the CLIs a model tier or a job may drive (`claude`, `ollama`
 under nvm or Homebrew). So the unit records the `PATH` of the shell that ran
-`sigil daemon install`, the jac binary (`SIGIL_JAC`), and `SIGIL_HOME` when it is
+`sigil-agent daemon install`, the jac binary (`SIGIL_JAC`), and `SIGIL_HOME` when it is
 set. If you install a new CLI later and the background work needs it, re-run
-`sigil daemon install` from a shell that finds it.
+`sigil-agent daemon install` from a shell that finds it.
 
 The installer offers to install the service: on a fresh install at a terminal it
 asks "Start Sigil automatically when you log in?" (`SIGIL_AUTOSTART=1` or `0`
@@ -130,19 +130,19 @@ State lives under `$SIGIL_HOME` (default `~/.sigil`): `run/daemon.pid`,
 
 ## Stopping
 
-`sigil daemon stop` sends `SIGTERM` and waits up to 30 seconds. A tick that is
+`sigil-agent daemon stop` sends `SIGTERM` and waits up to 30 seconds. A tick that is
 mid-solve can legitimately outlast that; the command says so and hands you the
 pid rather than escalating to `SIGKILL` behind your back.
 
 ## The Observatory
 
-`sigil serve` runs the web UI and the HTTP API against **the same graph as
+`sigil-agent serve` runs the web UI and the HTTP API against **the same graph as
 everything else** — the CLI, the TUI, the daemon, and every job it fires.
 
 That had never been true. Measured three ways: the CLI reported 9 skills while
 `POST /walker/api_soul` on the running server reported `skills: 0`; a `teach`
 through the server answered "remembered" and the fact landed in no anchor in the
-store, so anything done in the web UI was thrown away; and `sigil serve` exec'd
+store, so anything done in the web UI was thrown away; and `sigil-agent serve` exec'd
 `jac start` directly, skipping the guest-root alignment `src/main.jac` performs.
 
 Root alignment alone does not fix it — a server booted with `__guest__` already
@@ -152,8 +152,8 @@ mode that demonstrably reads and writes the real store, and returns its result.
 The same seam the scheduler and the channel bridges use.
 
 ```bash
-sigil serve                   # Observatory + API, on the real graph
-sigil api soul '{}'           # the same seam, from the shell (JSON out)
+sigil-agent serve                   # Observatory + API, on the real graph
+sigil-agent api soul '{}'           # the same seam, from the shell (JSON out)
 ```
 
 A request therefore costs one process start. For a local dashboard that is the
@@ -186,14 +186,14 @@ Two things the console adds outside the graph:
 
 ### Running it in the background
 
-Bare `sigil serve` holds the terminal until Ctrl-C. The subcommands give it the
+Bare `sigil-agent serve` holds the terminal until Ctrl-C. The subcommands give it the
 same lifecycle the daemon has:
 
 ```bash
-sigil serve start             # detached; the prompt comes straight back
-sigil serve status            # running? which pid, which port, which graph
-sigil serve logs [n]          # what the foreground run would have printed
-sigil serve stop
+sigil-agent serve start             # detached; the prompt comes straight back
+sigil-agent serve status            # running? which pid, which port, which graph
+sigil-agent serve logs [n]          # what the foreground run would have printed
+sigil-agent serve stop
 ```
 
 `start` returns as soon as the server is spawned and confirmed alive — it does
@@ -208,14 +208,14 @@ end up watching a previous run's agent without knowing. For the same reason
 `stop` will only signal a process it can identify as an Observatory — a foreign
 server on the port is reported and left alone.
 
-An Observatory started any other way (a bare `jac start`, or a `sigil serve` in
+An Observatory started any other way (a bare `jac start`, or a `sigil-agent serve` in
 another terminal) is still visible to `status`, and `stop` will adopt and stop it:
 the foreground path registers itself, and an unregistered one is recognised from
 the port.
 
 ## Lifecycle hooks
 
-`sigil hook add <name> <event> <action-kind> <action>` — four documented events
+`sigil-agent hook add <name> <event> <action-kind> <action>` — four documented events
 had no call site anywhere in the codebase, so registering for them registered for
 something that never happened. All of them fire now:
 

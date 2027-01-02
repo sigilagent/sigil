@@ -131,7 +131,7 @@ test "the autostart backoff stops a broken daemon costing every command a spawn"
 test "work the daemon fired never starts services of its own" {
     # Regression: the daemon runs each tick as `jac run main.jac -- cron ...`,
     # an ORDINARY command, so it took the CLI autostart and every tick spawned
-    # another Observatory. One `sigil daemon start` left two supervisors racing
+    # another Observatory. One `sigil-agent daemon start` left two supervisors racing
     # for port 8199 — and `serve stop` knows a single pidfile, so the surplus
     # could not be cleaned up. daemon_run exports SIGIL_CHILD for every child.
     import os;

@@ -23,7 +23,7 @@ test "memory_context renders bullet facts, empty for none" {
 
 test "describe_soul reports the EFFECTIVE tiers the chat banner shows" {
     # The banner reads chat_model to tell you who you are talking to. Reporting
-    # the graph value there meant `sigil --claude chat` announced "gpt-4o-mini"
+    # the graph value there meant `sigil-agent --claude chat` announced "gpt-4o-mini"
     # while every word came from Claude.
     use_claude_code(False);
     plain = describe_soul();

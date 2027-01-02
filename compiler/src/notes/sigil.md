@@ -15,6 +15,16 @@ repeat; flags in `bare` take no value.
 one runnable file, not a package: <dir>/<name>.jac, executable. An -o
 that already names a .jac file is that file, as in `sigil lower`.
 
+## AGENT_VERBS
+
+The Sigil agent's commands. Until the compiler took the name, the agent's command
+was `sigil`, so these are what a person with the old habit types here.
+
+## agent_hint
+
+For a verb that belongs to the agent: where it went, and how to get the agent.
+Empty for anything else, which is an unknown command as before.
+
 ## skill_text
 
 The skill file for this build (src/compiler/skill/SKILL.md, embedded as SKILL_MD):

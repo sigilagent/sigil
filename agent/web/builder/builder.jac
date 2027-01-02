@@ -10,7 +10,7 @@ current text with every message) and hands chat edits back through `incoming`
 lit up.
 
 Sigil does the judging, never this page: Validate and Save run the same gate as
-`sigil gate` (src/sigil_builder.jac), and Run starts a job whose node trace lights
+`sigil-agent gate` (src/sigil_builder.jac), and Run starts a job whose node trace lights
 the canvas as the agent walks it.
 """
 

@@ -27,10 +27,10 @@ TWO GATES stand in front of every skill tool, and both are the operator's:
      the model start one unprompted is exactly the kind of side effect the exec
      gate exists for. The first autonomous call asks the operator inline
      (`allow-always` on a yes, so nobody is asked twice); headless, it queues in
-     `sigil approvals pending` and the model gets an honest BLOCKED string.
+     `sigil-agent approvals pending` and the model gets an honest BLOCKED string.
 
 The gate lives at the TOOL boundary, not in `run_task` — an operator typing
-`sigil solve …` has already given their permission, and re-asking them for it
+`sigil-agent solve …` has already given their permission, and re-asking them for it
 would be theatre.
 """
 
@@ -111,7 +111,7 @@ def gate(signature: str, task: str) -> str {
     _trace("skill", signature + " (needs approval)", False);
     return ("BLOCKED: running the compiled skill '" + signature + "' needs operator "
             + "approval. It is queued — the operator can allow it with "
-            + "`sigil approvals approve \"skill:" + signature + "\" allow-always`. Nothing was run.");
+            + "`sigil-agent approvals approve \"skill:" + signature + "\" allow-always`. Nothing was run.");
 }
 
 # ---------------------------------------------------------------------------

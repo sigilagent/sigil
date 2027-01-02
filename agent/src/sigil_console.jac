@@ -341,7 +341,7 @@ def overview() -> dict[str, any] {
         "cron": cron_list(),
         "tasks": tasks_list(12),
         "channels": channel_list(),
-        # "will a schedule fire?": the daemon or `sigil cron daemon`, either one
+        # "will a schedule fire?": the daemon or `sigil-agent cron daemon`, either one
         "daemon": scheduler_running(),
         "today": today,
         "connected": _connected()
@@ -611,7 +611,7 @@ def _gate_row(gid: str, name: str, severity: str, issues: list[any], enabled: bo
 
 def skill_gates(signature: str) -> dict[str, any] {
     # The mechanical gates, re-run on demand against the AG-IR this version was
-    # stored with: the same functions `sigil gate` and the compile's gate battery
+    # stored with: the same functions `sigil-agent gate` and the compile's gate battery
     # call. The gates that need the extracted spec (faithfulness, G2, G3_HIL) only run
     # inside a compile, so they are not here.
     import from .compiler.ai.gates {
@@ -761,7 +761,7 @@ def tools_view() -> dict[str, any] {
     }
     return {"groups": [{"name": g[0], "tools": g[1]} for g in TOOL_GROUPS],
             "policy": tools_policy_info(), "served": served, "servers": mcp_status(),
-            "command": "claude mcp add sigil -- sigil mcp-serve"};
+            "command": "claude mcp add sigil -- sigil-agent mcp-serve"};
 }
 
 def _ollama_models() -> list[str] {
@@ -1198,7 +1198,7 @@ def _job_event(ev: dict[str, any]) {
     if not _JOB { return; }
     rec = dict(ev);
     rec["t"] = time.time();
-    # The terminal's own words for each stage, so the console and `sigil compile`
+    # The terminal's own words for each stage, so the console and `sigil-agent compile`
     # describe a compile the same way.
     st = str(rec.get("stage") or "");
     if st and (st not in ["job", "clarify", "spec_detail"]) {

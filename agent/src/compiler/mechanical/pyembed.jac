@@ -4,7 +4,7 @@ A lowered agent is one file of Jac with Python in it: the tool bodies, run verba
 (the faithful "run the skill's own snippet" choice), and the runtime helpers. Until
 jac 0.40 that Python sat in `::py::` blocks. jac 0.40 removed inline Python from the
 language, and its stated replacement, a separate `.py` module, would break the
-promise that `sigil compile -e` hands you ONE runnable file.
+promise that `sigil-agent compile -e` hands you ONE runnable file.
 
 So the emitters keep writing `::py::` blocks, and this pass, run last, rewrites each
 block into three things:

@@ -16,7 +16,7 @@ hosts on the web tools.
 
 Nothing is killed on a timer. `ws_exec` starts a background job and returns the
 output so far after a soft wait; the model then decides whether to keep watching
-(`ws_watch`), leave it running, or stop it (`ws_kill`). And `sigil compile` is not
+(`ws_watch`), leave it running, or stop it (`ws_kill`). And `sigil-agent compile` is not
 a shell command at all — it is `sigil_compile`, run in this process against this
 agent's graph.
 
@@ -511,7 +511,7 @@ decide — ws_watch to keep watching, or ws_kill to stop it.""";
 sem ws_exec.command = "The shell command to run.";
 sem ws_exec.wait_seconds = "How long to wait before reporting back (default 30). Use a larger value for work you expect to be slow.";
 def ws_exec(command: str, wait_seconds: int = 30) -> str {
-    # `sigil compile` is this agent's own compiler, not a shell command — a nested
+    # `sigil-agent compile` is this agent's own compiler, not a shell command — a nested
     # CLI would fight this process for the session file and outlive any wait.
     routed = _route_sigil(command);
     if routed is not None { return str(routed); }
@@ -618,7 +618,7 @@ def ws_jobs() -> str {
 # ---------------------------------------------------------------------------
 # Sigil's own compiler — a tool, not a shell command
 #
-# `sigil compile SKILL.md` is a many-minute gated lift. Run through the shell it is
+# `sigil-agent compile SKILL.md` is a many-minute gated lift. Run through the shell it is
 # a SECOND sigil process contending with this one for the same session file, and its
 # progress stays invisible until it ends. In-process it shares this agent's graph,
 # reports each stage on the live trace, and has no time limit at all.
@@ -667,7 +667,7 @@ def _stream_view_off() -> None {
 }
 
 def _compile_stage(ev: dict[str, any]) -> None {
-    # The same staged build view `sigil compile` prints on the CLI, streamed onto
+    # The same staged build view `sigil-agent compile` prints on the CLI, streamed onto
     # the chat trace: a line when a stage opens, and the stage again with its counts
     # and timing when it lands. The CLI rewrites one line in place; a trace is
     # scrollback, so both show — which is what makes a ten-minute compile legible
@@ -689,11 +689,11 @@ def _compile_stage(ev: dict[str, any]) -> None {
 }
 
 sem sigil_compile = """Compile an EXISTING SKILL.md document into a runnable skill on this
-agent's graph — Sigil's own compiler, the same thing `sigil compile` runs. Use this
+agent's graph — Sigil's own compiler, the same thing `sigil-agent compile` runs. Use this
 whenever the user points at a skill that has already been written down (a SKILL.md in the
 workspace, or one you fetched from a repo and saved): it lifts THAT document, faithfully.
 If the document lives on the web, fetch it and ws_write it first, then compile the local
-path. ALWAYS use this instead of running `sigil compile` through the shell — it runs in
+path. ALWAYS use this instead of running `sigil-agent compile` through the shell — it runs in
 this process, on this graph, with no time limit, and reports each stage as it goes (it
 takes several minutes). Do NOT use learn_skill for this; learn_skill would invent a new
 procedure from a description instead of compiling the document.""";
@@ -723,7 +723,7 @@ def sigil_compile(path: str, eject_path: str = "", eject: bool = False) -> str {
         # (sigil_channel_compile). Ejecting is a terminal or console job.
         _trace("compile", _rel(full) + " (background)");
         out = str(_COMPILE_OFFLOAD(full));
-        if bool(eject) or bool(eject_path) { out += " Ejecting is not done from a chat; run `sigil compile " + _rel(full) + " -e` on the machine for that."; }
+        if bool(eject) or bool(eject_path) { out += " Ejecting is not done from a chat; run `sigil-agent compile " + _rel(full) + " -e` on the machine for that."; }
         return out;
     }
     _trace("compile", _rel(full));
@@ -751,18 +751,20 @@ def sigil_compile(path: str, eject_path: str = "", eject: bool = False) -> str {
 }
 
 def _route_sigil(command: str) -> any {
-    # Recognise `sigil compile <SKILL.md> [-e [out.jac]]`, however `sigil` is spelled
-    # on the path, and answer it in-process. Everything else is a real shell command.
+    # Recognise `sigil-agent compile <SKILL.md> [-e [out.jac]]`, however the launcher is
+    # spelled on the path, and answer it in-process. Everything else is a real shell
+    # command. `sigil` is the compiler's name now, which has neither verb; a model
+    # that learned the old name still means this agent, so it is caught as well.
     toks = [str(t) for t in command.strip().split()];
     if len(toks) < 2 { return None; }
     head = toks[0];
-    if not ((head == "sigil") or head.endswith("/sigil")) { return None; }
+    if not any([(head == n) or head.endswith("/" + n) for n in ["sigil-agent", "sigil"]]) { return None; }
     if toks[1] == "solve" {
-        # `sigil solve` in a shell boots a SECOND copy of this agent against the
+        # `sigil-agent solve` in a shell boots a SECOND copy of this agent against the
         # same database (caught live: a 13-minute detour that re-read compiled
         # source, ran unstreamed, and tripped schema-drift warnings). The runner
         # lives in this process — redirect instead of executing.
-        return ("`sigil solve` IS this agent — a shell run would boot a second copy of it "
+        return ("`sigil-agent solve` IS this agent — a shell run would boot a second copy of it "
                 + "against the same database. Run a compiled skill with the use_skill tool "
                 + "(list_skills shows what exists); for new one-off work just do it with the "
                 + "other tools, or learn_skill for a durable procedure.");
@@ -781,7 +783,7 @@ def _route_sigil(command: str) -> any {
         } elif (not t.startswith("-")) and (not path) { path = t; }
         i += 1;
     }
-    if not path { return "usage: sigil_compile(\"<SKILL.md>\") — the in-process compiler; don't shell out to `sigil compile`"; }
+    if not path { return "usage: sigil_compile(\"<SKILL.md>\") — the in-process compiler; don't shell out to `sigil-agent compile`"; }
     return sigil_compile(path, eject_path, eject);
 }
 
@@ -824,7 +826,7 @@ def web_fetch(url: str) -> str {
 
 # Web search goes through a real provider API (keyless engines now serve bot
 # challenges, not results — same reason OpenClaw uses Brave/Firecrawl/LLM-native
-# search, never scraping). A browser sign-in (Tavily, `sigil connect tavily`)
+# search, never scraping). A browser sign-in (Tavily, `sigil-agent connect tavily`)
 # is tried first, then keys from the environment: Brave, Serper, Firecrawl.
 def _fmt_results(items: list[any]) -> str {
     out: list = [];
@@ -986,7 +988,7 @@ def web_search(query: str) -> str {
             kitems: list[any] = list(search_keyless(query, 6));
             _trace("web_search", query + " (exa, no account, " + str(len(kitems)) + ")");
             if kitems and ("raw" not in dict(kitems[0])) {
-                return _fmt_results(kitems) + "\n(searched through Exa with no account, which is rate-limited — `sigil connect exa` or tavily raises the limits)";
+                return _fmt_results(kitems) + "\n(searched through Exa with no account, which is rate-limited — `sigil-agent connect exa` or tavily raises the limits)";
             }
             if kitems { return str(dict(kitems[0])["raw"])[:6000]; }
         } except Exception as e { _trace("web_search", "exa (no account): " + str(e)[:120], False); }
@@ -994,11 +996,11 @@ def web_search(query: str) -> str {
     _trace("web_search", query + " (no provider)", False);
     return ("web_search needs a search provider — keyless engines now block automated queries.\n"
             "Either:\n"
-            "  • Sign in to a search provider  sigil connect tavily | exa | parallel | perplexity   (a browser sign-in, no key)\n"
-            "  • Use ChatGPT for a tier       its plan's web search is used then (sigil connect chatgpt)\n"
-            "  • Run in claude mode  sigil --claude …      (uses your Claude Code CLI's own web search — no key)\n"
+            "  • Sign in to a search provider  sigil-agent connect tavily | exa | parallel | perplexity   (a browser sign-in, no key)\n"
+            "  • Use ChatGPT for a tier       its plan's web search is used then (sigil-agent connect chatgpt)\n"
+            "  • Run in claude mode  sigil-agent --claude …      (uses your Claude Code CLI's own web search — no key)\n"
             "  • Brave               export BRAVE_API_KEY=…       (free tier: https://brave.com/search/api/)\n"
-            "  • Serper              sigil connect serper         (Google results; https://serper.dev)\n"
+            "  • Serper              sigil-agent connect serper         (Google results; https://serper.dev)\n"
             "  • Firecrawl           export FIRECRAWL_API_KEY=…   (https://firecrawl.dev)\n"
             "Without any of those I can still fetch a specific URL with web_fetch — including keyless JSON APIs, "
             "e.g. GitHub: web_fetch('https://api.github.com/repos/<org>/<repo>/pulls').");

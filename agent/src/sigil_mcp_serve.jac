@@ -4,7 +4,7 @@ The mirror of `sigil_mcp.jac`. That module *consumes* MCP servers so the compile
 can bind their tools into the skills it builds; this one *serves*, so the skills
 it built become tools in someone else's harness:
 
-    claude mcp add sigil -- sigil mcp-serve
+    claude mcp add sigil -- sigil-agent mcp-serve
 
 Claude Code then sees one tool per compiled skill, named by its signature and
 described by its intent. The description is the trigger — the same mechanism a

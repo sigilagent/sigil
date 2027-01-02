@@ -1,4 +1,4 @@
-"""Sigil's full-screen chat — `sigil chat` on the terminal's alternate screen.
+"""Sigil's full-screen chat — `sigil-agent chat` on the terminal's alternate screen.
 
 The same conversation, agent and graph as the inline REPL in sigil_chat.jac; only
 the drawing differs. The app takes the screen over the way vim, htop, Claude Code
@@ -25,7 +25,7 @@ fd 1 and fd 2 point at a pipe whose lines land in the transcript, and fd 0 point
 at /dev/null so a shell job can never read the keystrokes meant for the input box.
 The app draws through private duplicates of the real terminal.
 
-`sigil chat --classic` (or SIGIL_TUI=0) keeps the inline REPL, and so does any run
+`sigil-agent chat --classic` (or SIGIL_TUI=0) keeps the inline REPL, and so does any run
 whose stdin or stdout is not a terminal.
 """
 
@@ -1005,7 +1005,7 @@ def tui_chat(turn: any = None) -> None {
         console.print("[red]  ✖ the full-screen chat stopped:[/red]");
         console.print(Text(st.ui_error.strip().split(chr(10))[-1], style="dim"));
         if st.turns == 0 {
-            console.print("[dim]  falling back to the inline chat (sigil chat --classic skips straight to it)[/dim]");
+            console.print("[dim]  falling back to the inline chat (sigil-agent chat --classic skips straight to it)[/dim]");
             chat_repl();
             return;
         }

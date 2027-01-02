@@ -1,16 +1,16 @@
 # Chat mode and the tool-belt
 
-`sigil chat` is a conversational, tool-using agent — one running conversation you
+`sigil-agent chat` is a conversational, tool-using agent — one running conversation you
 can do everything from. It renders replies as markdown, streams a live trace of
 every tool call, and prompts inline to approve any gated shell command.
 
-Bare `sigil` on a terminal opens it too, and so does `sigil --claude` alone. When
+Bare `sigil-agent` on a terminal opens it too, and so does `sigil-agent --claude` alone. When
 nothing is listening for a conversation (a pipe, a script, CI) or `SIGIL_URL`
-points at a gateway, bare `sigil` prints the help instead; `sigil help` always does.
+points at a gateway, bare `sigil-agent` prints the help instead; `sigil-agent help` always does.
 
 ## The screen
 
-On a real terminal `sigil chat` takes over the whole screen, the way vim or
+On a real terminal `sigil-agent chat` takes over the whole screen, the way vim or
 Claude Code do, and gives your shell back exactly as it was when you leave. The
 screen holds a scrollable transcript (your turns, the streamed reply, every tool
 call and approval, slash-command output, anything a tool prints), a status row
@@ -30,7 +30,7 @@ Messages typed while the agent is working are queued and sent in order when the
 turn ends. The mouse is captured for scrolling, so select text with shift-drag
 (option-drag in iTerm2), or use `/copy` to put the last reply on the clipboard.
 
-`sigil chat --classic` (or `SIGIL_TUI=0`) keeps the inline REPL instead, and a
+`sigil-agent chat --classic` (or `SIGIL_TUI=0`) keeps the inline REPL instead, and a
 piped or scripted run (stdin or stdout not a terminal) always gets it.
 
 The agent decides first whether a message needs a tool at all. Greetings,
@@ -68,7 +68,7 @@ When analyzing a codebase the agent surveys with `ws_tree`, locates with
 ### Web
 
 - `web_search(query)` — open-web search. Tries these in order:
-  1. a search sign-in (`sigil connect tavily` · `exa` · `parallel` · `perplexity`, no key)
+  1. a search sign-in (`sigil-agent connect tavily` · `exa` · `parallel` · `perplexity`, no key)
   2. `BRAVE_API_KEY` / `SERPER_API_KEY` / `FIRECRAWL_API_KEY`
   3. ChatGPT's own search, when a tier runs on your plan
   4. Claude Code's WebSearch, in claude mode
@@ -88,7 +88,7 @@ When analyzing a codebase the agent surveys with `ws_tree`, locates with
 
 `remember_fact`, `recall_memory`, `learn_skill`, `list_skills`, plus
 `sigil_compile(path)`, which compiles a SKILL.md in-process — never shell out to
-`sigil compile`, see [workspace-and-tools](workspace-and-tools.md). More in
+`sigil-agent compile`, see [workspace-and-tools](workspace-and-tools.md). More in
 [memory-and-skills](memory-and-skills.md).
 
 ### Compiled skills — one tool each
@@ -96,7 +96,7 @@ When analyzing a codebase the agent surveys with `ws_tree`, locates with
 Every compiled skill is also a tool of the agent's own, named `skill_<signature>`
 and described by the skill's `intent`. The agent reaches for one the way it
 reaches for `ws_read`: because the tool list says it exists and what it is for —
-no "run the csv-clean skill" required. This is the same surface `sigil mcp-serve`
+no "run the csv-clean skill" required. This is the same surface `sigil-agent mcp-serve`
 publishes to Claude Code ([claude-code](claude-code.md)), pointed inward.
 
 The list is rebuilt every turn, so a skill compiled two messages ago is callable
@@ -105,7 +105,7 @@ on the next one, with no restart. Sub-agents get the same tools.
 `use_skill(signature, task)` still runs one by name, for when the signature is
 already in hand. Both doors go through the same gates below.
 
-`sigil tools skills` lists what is on the belt and the gate in front of each;
+`sigil-agent tools skills` lists what is on the belt and the gate in front of each;
 `/skills` in the REPL shows the same as a `tool` and `gate` column.
 
 ### Sub-agents
@@ -146,7 +146,7 @@ over allow.
 
 Compiled skills answer to the policy under their tool name, so
 `configure tool_deny skill_clean_csv` takes that skill off the belt — in chat, in
-sub-agents, and over `sigil mcp-serve`. A denied skill is not filtered at call
+sub-agents, and over `sigil-agent mcp-serve`. A denied skill is not filtered at call
 time; it is never listed, so the model is never shown a door it cannot open.
 
 ## The skill gate
@@ -162,16 +162,16 @@ keyed `skill:<signature>`:
 
 Answering yes allowlists that skill, so you are asked once, not once per run.
 Headless (a daemon tick, a channel message) there is nobody to ask: the run is
-refused and the question lands in `sigil approvals pending`, where
+refused and the question lands in `sigil-agent approvals pending`, where
 
 ```bash
-sigil approvals approve "skill:clean_csv" allow-always
-sigil approvals allow "skill:*"           # or: let the agent run any of them
+sigil-agent approvals approve "skill:clean_csv" allow-always
+sigil-agent approvals allow "skill:*"           # or: let the agent run any of them
 ```
 
-settles it. The gate stands at the tool boundary, not in the runner — `sigil
-solve` and `sigil run` are you asking directly, and are not re-asked.
+settles it. The gate stands at the tool boundary, not in the runner — `sigil-agent
+solve` and `sigil-agent run` are you asking directly, and are not re-asked.
 
-Over `sigil mcp-serve` the policy filter applies but the approval prompt does
+Over `sigil-agent mcp-serve` the policy filter applies but the approval prompt does
 not: there is no operator at the far end of a stdio pipe to answer it, so an
 approval there would be a hang rather than a question.

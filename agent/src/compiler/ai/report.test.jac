@@ -52,7 +52,7 @@ test "explain: a failure names what was tried and the next step" {
     e = explain(lr);
     assert "FAILED" in e;
     assert "2 attempt(s)" in e;
-    assert "sigil gate" in e;
+    assert "sigil-agent gate" in e;
     assert "SIGIL_CLAUDE_REPAIR" in e;
 }
 

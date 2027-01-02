@@ -110,7 +110,7 @@ test "an un-approved skill is BLOCKED, and nothing runs" {
     set_approver(None);
     out = run_skill("clean_csv", "clean messy.csv");   # returns AT the gate; nothing executes
     assert out.startswith("BLOCKED"), out;
-    assert "sigil approvals approve" in out, out;
+    assert "sigil-agent approvals approve" in out, out;
     pend = [a.cmd for a in [_policy() -->[?:Approval]] if a.status == "pending"];
     assert "skill:clean_csv" in pend, str(pend);
     approvals_clear();

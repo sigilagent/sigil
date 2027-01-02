@@ -683,7 +683,7 @@ def:pub SettingsPage(route: list[str], go: Callable[[str], None], ask: Callable[
                         Claude Code web search
                         {(<span className="px-1.5 py-px rounded-[5px] text-[11px] font-medium text-acc bg-acc/15">in use</span>) if (active == "Claude Code") else None}
                     </span>
-                    <span className="font-mono text-xs text-muted">no key · only with sigil --claude</span>
+                    <span className="font-mono text-xs text-muted">no key · only with sigil-agent --claude</span>
                 </span>
                 <span className="flex-[1_1_200px] min-w-0 text-xs text-muted">uses your Claude Code sign-in for each search</span>
                 <span className="flex-[0_0_180px]">
@@ -934,7 +934,7 @@ def:pub SettingsPage(route: list[str], go: Callable[[str], None], ask: Callable[
             {(<div className={ROW + " px-4.5 py-3.5 border-b border-line"}>
                 <span className="flex-[1_1_300px] flex flex-col gap-0.5">
                     <span className="text-[13.5px] font-medium">Run every tier through Claude Code</span>
-                    <span className="text-[12.5px] text-muted">Off. Start Sigil with <span className="font-mono">sigil --claude</span> to use your Claude Code sign-in instead of API keys.</span>
+                    <span className="text-[12.5px] text-muted">Off. Start Sigil with <span className="font-mono">sigil-agent --claude</span> to use your Claude Code sign-in instead of API keys.</span>
                 </span>
                 <span className={chip("")}>off</span>
             </div>) if (not mdata.claude_mode) else None}
@@ -943,14 +943,14 @@ def:pub SettingsPage(route: list[str], go: Callable[[str], None], ask: Callable[
                     <span className="text-[12.5px] text-muted">Aliases</span>
                     <div className="flex flex-wrap gap-1.5 font-mono text-xs">
                         {[<span key={str(a[0])} className="px-2 py-0.5 rounded-md bg-ink-3">{str(a[0]) + " → " + str(a[1])}</span> for a in aliases.items()]}
-                        {(<span className="font-sans text-muted">None. <span className="font-mono">sigil models alias fast gpt-4o-mini</span> adds one.</span>) if (not aliases) else None}
+                        {(<span className="font-sans text-muted">None. <span className="font-mono">sigil-agent models alias fast gpt-4o-mini</span> adds one.</span>) if (not aliases) else None}
                     </div>
                 </div>
                 <div className="flex-[1_1_240px] flex flex-col gap-1.5">
                     <span className="text-[12.5px] text-muted">Fallbacks</span>
                     <div className="flex flex-wrap gap-1.5 font-mono text-xs">
                         {[<span key={str(f[0])} className="px-2 py-0.5 rounded-md bg-ink-3">{str(f[0]) + " → " + str(f[1])}</span> for f in fallbacks.items()]}
-                        {(<span className="font-sans text-muted">None. <span className="font-mono">sigil models fallback chat gpt-4o-mini</span> adds a chain.</span>) if (not fallbacks) else None}
+                        {(<span className="font-sans text-muted">None. <span className="font-mono">sigil-agent models fallback chat gpt-4o-mini</span> adds a chain.</span>) if (not fallbacks) else None}
                     </div>
                 </div>
             </div>
@@ -1042,7 +1042,7 @@ def:pub SettingsPage(route: list[str], go: Callable[[str], None], ask: Callable[
                 <ul className="m-0 pl-5 list-disc flex flex-col gap-1 text-[13px] leading-relaxed text-fg">
                     {[<li key={"e" + str(i)}>{str(x)}</li> for (i, x) in enumerate(ethos)]}
                 </ul>
-                <span className="text-xs text-muted">Operating principles that wrap every compile in full prompt mode. Add one from a terminal with <span className="font-mono">{"sigil configure add_ethos \"…\""}</span>.</span>
+                <span className="text-xs text-muted">Operating principles that wrap every compile in full prompt mode. Add one from a terminal with <span className="font-mono">{"sigil-agent configure add_ethos \"…\""}</span>.</span>
             </div>
         </section>;
     }
@@ -1125,7 +1125,7 @@ def:pub SettingsPage(route: list[str], go: Callable[[str], None], ask: Callable[
                 <span className={dotCls("ok" if (svc == "installed") else "")}></span>
                 <span className="flex-[1_1_300px] flex flex-col gap-0.5">
                     <span className="text-[13.5px] font-medium">Start Sigil when you log in</span>
-                    <span className="text-[12.5px] text-muted">{"Installed: the operating system starts the daemon at login and keeps it alive." if (svc == "installed") else "Not installed. sigil daemon install adds a login service so the daemon survives restarts."}</span>
+                    <span className="text-[12.5px] text-muted">{"Installed: the operating system starts the daemon at login and keeps it alive." if (svc == "installed") else "Not installed. sigil-agent daemon install adds a login service so the daemon survives restarts."}</span>
                 </span>
             </div>
             <div className={ROW + " gap-x-4 px-4.5 py-3.5 border-b border-line"}>
@@ -1138,10 +1138,10 @@ def:pub SettingsPage(route: list[str], go: Callable[[str], None], ask: Callable[
             <div className="px-4.5 py-3.5 border-b border-line flex flex-col gap-1.5">
                 <span className="text-[12.5px] text-muted">The daemon runs from a terminal:</span>
                 <div className="flex flex-wrap gap-1.5 font-mono text-xs">
-                    <span className="px-2 py-0.5 rounded-md bg-ink-3">sigil daemon start</span>
-                    <span className="px-2 py-0.5 rounded-md bg-ink-3">sigil daemon stop</span>
-                    <span className="px-2 py-0.5 rounded-md bg-ink-3">sigil daemon status</span>
-                    <span className="px-2 py-0.5 rounded-md bg-ink-3">sigil daemon logs</span>
+                    <span className="px-2 py-0.5 rounded-md bg-ink-3">sigil-agent daemon start</span>
+                    <span className="px-2 py-0.5 rounded-md bg-ink-3">sigil-agent daemon stop</span>
+                    <span className="px-2 py-0.5 rounded-md bg-ink-3">sigil-agent daemon status</span>
+                    <span className="px-2 py-0.5 rounded-md bg-ink-3">sigil-agent daemon logs</span>
                 </div>
             </div>
             <dl className="m-0 px-4.5 py-3.5 grid grid-cols-[minmax(120px,auto)_1fr] gap-x-4 gap-y-1.5 text-[12.5px]">

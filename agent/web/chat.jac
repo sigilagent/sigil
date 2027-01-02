@@ -1,6 +1,6 @@
 """Chat: hand Sigil a task and watch what it does.
 
-The agent here is the one the `sigil` REPL runs: the workspace tools, the web,
+The agent here is the one the `sigil-agent` REPL runs: the workspace tools, the web,
 memory, schedules and one tool per compiled skill on its shelf. A console request
 is a fresh process, so the browser holds the conversation: each turn sends the
 history back (`chat_turn`), and the reply carries the updated history, what the
@@ -914,7 +914,7 @@ def:pub ChatPane(draft: str, clearDraft: Callable[[], None], refresh: Callable[[
         <div id="chat-log" role="log" aria-label="Messages" className="flex-1 min-h-0 overflow-y-auto">
             <div className="px-4 pt-5 pb-3 flex flex-col gap-5">
                 {(<p className="m-0 text-[13px] leading-relaxed text-muted">{"You are editing " + canvasName + ". Ask for changes here (\"add a step that checks the CSV has headers\", \"wire verify back to draft when it fails\") and they land on the canvas, one undo each. "
-                    + ("Sigil makes them with its own tools." if engine == "sigil" else (_agentLabel(agents, engine) + " makes them in a scratch copy, checking each with sigil gate."))}</p>) if (booted and canvas and (len(msgs) == 0) and (not running)) else None}
+                    + ("Sigil makes them with its own tools." if engine == "sigil" else (_agentLabel(agents, engine) + " makes them in a scratch copy, checking each with sigil-agent gate."))}</p>) if (booted and canvas and (len(msgs) == 0) and (not running)) else None}
                 {(<p className="m-0 text-[13px] leading-relaxed text-muted">Ask Sigil anything, or hand it a task. Describe an agent you want and it will scope it with you; once it is sure, you get a Build button. The paperclip compiles a skill folder you already have.</p>) if (booted and (not canvas) and (len(msgs) == 0) and (not running)) else None}
 
                 {for (i, x) in enumerate(msgs) {

@@ -7,7 +7,7 @@ under the ``claude-cc`` prefix and any Sigil tier named ``claude-cc/<alias>``
 is answered by a headless ``claude -p`` run — the user's own Claude Code
 subscription, no ANTHROPIC_API_KEY, no proxy, no second auth.
 
-    SIGIL_FRONTIER=claude-cc/opus  SIGIL_SMALL=claude-cc/haiku  sigil chat
+    SIGIL_FRONTIER=claude-cc/opus  SIGIL_SMALL=claude-cc/haiku  sigil-agent chat
 
 Text in, text out is enough for *every* byLLM shape, including typed returns
 and tool use, because byLLM already carries both over plain prose when a model

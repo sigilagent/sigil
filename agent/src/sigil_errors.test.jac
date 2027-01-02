@@ -10,7 +10,7 @@ test "a provider 404 names the rejected model and the tier fix" {
     msg = friendly_llm_error(e, "", "chat");
     assert "opus-4-8" in msg;                       # pulled from the provider text
     assert "isn't available" in msg;
-    assert "sigil configure chat_model" in msg;
+    assert "sigil-agent configure chat_model" in msg;
     assert "error.log" in msg;                      # points at the full story
     assert "Traceback" not in msg;
 }
@@ -43,7 +43,7 @@ test "a stubbed-out byLLM is reported as a missing install, not a bad model" {
     assert "LLM backend isn't installed" in msg;
     assert "jac install" in msg;
     assert "[byllm]" in msg;
-    assert "sigil configure" not in msg;          # not a config problem
+    assert "sigil-agent configure" not in msg;          # not a config problem
     m2 = friendly_llm_error("ModuleNotFoundError: No module named 'litellm'");
     assert "LLM backend isn't installed" in m2;
 }
@@ -54,9 +54,9 @@ test "an unrecognized failure falls back to its first line, truncated" {
     assert "second line" not in msg;
 }
 
-test "without a tier the fix points at `sigil models set`" {
+test "without a tier the fix points at `sigil-agent models set`" {
     msg = friendly_llm_error("404 model does not exist");
-    assert "sigil models set" in msg;
+    assert "sigil-agent models set" in msg;
 }
 
 test "log_error appends context + traceback to the sigil error log" {
@@ -85,7 +85,7 @@ test "log_error appends context + traceback to the sigil error log" {
 test "a missing Claude CLI is an install/PATH problem, not an unavailable model" {
     # `claude` absent raises FileNotFoundError, and lowercased
     # "filenotfounderror" CONTAINS "notfounderror" — so the generic 404 branch
-    # used to match first and blame the model, advising `sigil models set`,
+    # used to match first and blame the model, advising `sigil-agent models set`,
     # which cannot fix a PATH.
     e = ("FileNotFoundError: [Errno 2] No such file or directory: 'claude'\n"
          + "src.sigil_claude_cc.ClaudeCCError: `claude` not found on PATH — "

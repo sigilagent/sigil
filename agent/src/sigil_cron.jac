@@ -37,7 +37,7 @@ def now_ms() -> int {
 }
 
 def fmt_when(ms: int, tz: str = "") -> str {
-    # An epoch-ms as something a person can check against a wall clock. `sigil
+    # An epoch-ms as something a person can check against a wall clock. `sigil-agent
     # cron list` printing `next=1786025736575` is how "it never ran" goes
     # unnoticed for a week.
     if ms <= 0 { return "never"; }

@@ -1,322 +1,787 @@
 name: Release
 
-# Publish a GitHub Release for a version tag, attaching the curl|bash installer
-# so https://github.com/<repo>/releases/latest/download/install.sh always serves
-# the newest install.sh. Cut a release two ways:
-#   • push a tag:      git tag v0.2.0 && git push origin v0.2.0
-#   • run it by hand:  Actions → Release → Run workflow → tag = v0.2.0
+# Sigil is two programs, and each has a release line of its own:
+#
+#   vX.Y.Z        the compiler, `sigil` (compiler/): an archive for each platform it
+#                 ships for (the Windows build signed once signing is set up), its
+#                 installers, SHA256SUMS, build provenance, @sigilagent/sigil on npm
+#                 and the image ghcr.io/<repo>. The newest is the repository's latest
+#                 release, so releases/latest/download/install.sh is always the
+#                 compiler's installer; `--agent` installs the agent as well.
+#   agent-vX.Y.Z  the agent, `sigil-agent` (agent/): its installers,
+#                 @sigilagent/sigil-agent on npm and the image ghcr.io/<repo>-agent,
+#                 which carries the compiler. Never the latest release. It pins
+#                 the compiler it runs: its installers and its image install that one.
+#
+# One workflow for both: npm's trusted publishing names this file.
+#
+# The two count on one number. Actions → Release → Run workflow, on main, with the
+# version: X.Y.Z, or patch / minor / major to raise the higher of the two jac.toml
+# versions. Every run releases the agent, since a new compiler changes what the
+# agent does; it releases the compiler too only when compiler/ (or the compiler
+# workflow) changed since the compiler's newest release. So the agent counts up one
+# release at a time and the compiler skips numbers: agent-v0.8.2 runs v0.8.0, the
+# newest compiler at or below its own number. The run writes the version into the
+# jac.toml of each program it releases, commits that to main, then releases that
+# commit; the release makes the tag. main's ruleset admits a pull request only, so
+# the commit needs the secret RELEASE_TOKEN, a token of someone on the ruleset's
+# bypass list (RELEASING.md); without it, bump jac.toml in a pull request and run
+# again.
+#
+# It runs by hand only, never on a pushed tag: the Windows signing's Azure identity
+# trusts this repository's main branch, and a tag's run would be refused. Run it
+# again with a version that has a release, and its assets are rebuilt from the
+# commit it was cut from.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Version tag to create & release (e.g. v0.2.0)"
+      version:
+        description: "X.Y.Z, or patch / minor / major to raise the current version"
         required: true
+        default: patch
 
-# Creating releases and tags needs write access to repo contents. id-token is
-# npm trusted publishing: the registry trusts this workflow's OIDC token, so no
-# NPM_TOKEN secret exists to leak or expire.
+# contents: the release and its tag. id-token: npm trusted publishing (the
+# registry trusts this workflow's OIDC token, so no NPM_TOKEN exists to leak), the
+# Windows signing's Azure login, and the Sigstore certificates behind the
+# provenance. attestations: that provenance. packages: the images on GHCR.
 permissions:
   contents: write
   id-token: write
+  attestations: write
   packages: write
 
-# Never release the same tag twice concurrently.
+# One release at a time: each one may commit a version bump to main.
 concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  group: release
   cancel-in-progress: false
 
-
-# The agent is one project of a two-project repo: its files are in agent/, and
-# docs/ and examples/ sit at the repo root. Every step runs inside agent/.
-defaults:
-  run:
-    working-directory: agent
-
 jobs:
-  release:
-    name: publish release
+  resolve:
+    name: resolve the release
     runs-on: ubuntu-latest
-    # The image jobs below build exactly the commit this one releases.
     outputs:
-      tag: ${{ steps.v.outputs.tag }}
-      target: ${{ steps.sync.outputs.target }}
+      compiler_tag: ${{ steps.r.outputs.compiler_tag }}
+      compiler_version: ${{ steps.r.outputs.compiler_version }}
+      compiler_target: ${{ steps.r.outputs.compiler_target }}
+      compiler_newest: ${{ steps.r.outputs.compiler_newest }}
+      agent_tag: ${{ steps.r.outputs.agent_tag }}
+      agent_version: ${{ steps.r.outputs.agent_version }}
+      agent_target: ${{ steps.r.outputs.agent_target }}
+      agent_newest: ${{ steps.r.outputs.agent_newest }}
+      agent_compiler: ${{ steps.r.outputs.agent_compiler }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Resolve tag
-        id: v
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            tag="${{ github.event.inputs.tag }}"
-          else
-            tag="${GITHUB_REF_NAME}"
-          fi
-          case "$tag" in
-            v*) : ;;
-            *)  echo "::error::tag '$tag' must start with 'v' (e.g. v0.2.0)"; exit 1 ;;
-          esac
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-
-      # The CLI banner reads its version from jac.toml, so the RELEASED tree has to
-      # carry its own version. If the tag is NEWER than jac.toml on the default
-      # branch, push a version-bump commit there (Contents API) and then release
-      # THAT commit — re-pointing an already-pushed tag at it, since the tag was
-      # created before the bump existed. Equal is a no-op; an OLDER tag (asset
-      # refresh, backport) leaves the manifest and the tag alone.
+      # The version, and for each program the tag, the commit to release, and
+      # whether it is the newest of its line; for the agent, the compiler it pins.
+      # Both programs report the version in their jac.toml (`sigil version`, the
+      # agent's banner), and the agent's npm launcher reinstalls whenever its own
+      # version and the installed tree's differ, so a release is always of a commit
+      # whose jac.toml says its version.
       #
-      # Ordering matters: releasing the pre-bump commit is what made every tag ship
-      # the PREVIOUS version (v0.2.10 installed a banner reading v0.2.9). It went
-      # unnoticed while installs tracked main — self-pinning (#86) made the tagged
-      # tree the thing users actually get, which exposed it.
-      - name: Sync jac.toml version to the tag
-        id: sync
+      # A version that has a release already is rebuilt from the commit it was cut
+      # from, and a tag that exists without one is released where it is; neither
+      # makes a new compiler release. Otherwise the release is of main's head, after
+      # one commit there that writes the version into the jac.toml of each program
+      # that is released and says another (through the Git data API, with
+      # RELEASE_TOKEN when it is set).
+      - name: What to release, and the version bump
+        id: r
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.v.outputs.tag }}
+          BUMP_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
+          WANT: ${{ github.event.inputs.version }}
           BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
-          t="${TAG#v}"
-          # Default: release exactly what we checked out.
-          target="$GITHUB_SHA"
-          emit() { echo "target=$target" >> "$GITHUB_OUTPUT"; }
-          file="$(gh api "repos/$GITHUB_REPOSITORY/contents/agent/jac.toml?ref=$BRANCH")"
-          sha="$(jq -r .sha <<<"$file")"
-          cur="$(jq -r .content <<<"$file" | base64 -d | sed -n 's/^version *= *"\(.*\)".*/\1/p' | head -1)"
-          if [ "$cur" = "$t" ]; then
-            echo "jac.toml on $BRANCH already says $t — nothing to sync."
-            emit; exit 0
+          R="$GITHUB_REPOSITORY"
+          want="$(printf '%s' "$WANT" | tr -d '[:space:]')"
+          want="${want#agent-}"; want="${want#v}"
+          case "$want" in
+            patch|minor|major) ;;
+            *) [[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] \
+                 || { echo "::error::'$WANT' is neither a version (X.Y.Z) nor patch, minor or major"; exit 1; } ;;
+          esac
+          ge() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" = "$2" ]; }
+          gt() { [ "$1" != "$2" ] && ge "$1" "$2"; }
+          version_at() {
+            gh api "repos/$R/contents/$1?ref=$2" --jq .content | base64 -d \
+              | sed -n 's/^version *= *"\(.*\)".*/\1/p' | head -1
+          }
+          has_release() { gh release view "$1" -R "$R" >/dev/null 2>&1; }
+          has_tag() { gh api "repos/$R/git/ref/tags/$1" >/dev/null 2>&1; }
+          commit_of() { gh api "repos/$R/commits/$1" --jq .sha; }
+          releases="$(gh release list -R "$R" --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')"
+          newest_of() {
+            local seen hi
+            seen="$(printf '%s\n' "$releases" | grep -E "^$1[0-9]" | sed "s/^$1//" || true)"
+            hi="$(printf '%s\n%s\n' "$seen" "$2" | sed '/^$/d' | sort -V | tail -1)"
+            if [ "$hi" = "$2" ]; then echo true; else echo false; fi
+          }
+          # The compiler's releases, oldest first: the v* releases from 0.8.0 on. The
+          # v0.7.x releases (and @sigilagent/sigil below 0.8.0) are the agent's, from
+          # before the split, so the versions start at 0.8.0.
+          compilers="$(printf '%s\n' "$releases" | sed -n 's/^v\([0-9][0-9.]*\)$/\1/p' | sort -V \
+                       | while read -r c; do if ge "$c" 0.8.0; then echo "$c"; fi; done)"
+          last="$(printf '%s\n' "$compilers" | sed '/^$/d' | tail -1)"
+
+          # On main, the commit to release is main's head (the bump moves it); from
+          # another branch, this run's commit, and nothing is committed.
+          if [ "$GITHUB_REF" = "refs/heads/$BRANCH" ]; then
+            on_main=true; head="$(commit_of "$BRANCH")"
+          else
+            on_main=false; head="$GITHUB_SHA"
           fi
-          hi="$(printf '%s\n%s\n' "$cur" "$t" | sort -V | tail -1)"
-          if [ "$hi" != "$t" ]; then
-            echo "::warning::tag $TAG is older than jac.toml ($cur) on $BRANCH — leaving the manifest alone."
-            emit; exit 0
+          ac="$(version_at agent/jac.toml "$head")"
+          cc="$(version_at compiler/jac.toml "$head")"
+          case "$want" in
+            patch|minor|major)
+              base="$(printf '%s\n%s\n' "$ac" "$cc" | sort -V | tail -1)"
+              IFS=. read -r ma mi pa <<<"${base%%[-+]*}"
+              case "$want" in
+                patch) pa=$((pa + 1)) ;;
+                minor) mi=$((mi + 1)); pa=0 ;;
+                major) ma=$((ma + 1)); mi=0; pa=0 ;;
+              esac
+              v="$ma.$mi.$pa" ;;
+            *) v="$want" ;;
+          esac
+          if ! ge "$v" 0.8.0; then
+            echo "::error::the versions start at 0.8.0 (v0.7.x is the agent's, from before the split), and $v is below it: run with version 0.8.0, or minor"
+            exit 1
           fi
-          jq -r .content <<<"$file" | base64 -d \
-            | awk -v v="$t" '!done && /^version *= */ {print "version = \"" v "\""; done=1; next} {print}' > /tmp/jac.toml
-          # If the branch is protected the PUT is refused — warn rather than sink the
-          # release (the assets don't depend on the manifest; only the banner drifts).
-          if resp="$(gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/agent/jac.toml" \
-            -f message="chore(release): sync jac.toml version to $TAG" \
-            -f branch="$BRANCH" -f sha="$sha" \
-            -f content="$(base64 -w0 </tmp/jac.toml)")"; then
-            bump="$(jq -r .commit.sha <<<"$resp")"
-            echo "pushed version bump $cur -> $t to $BRANCH ($bump)"
-            target="$bump"
-            # Tag-push path: the tag already exists at the pre-bump commit. Move it
-            # onto the bump so the tag, the release and the source tarball all agree.
-            # Safe here: no release or asset for this tag exists yet (that happens
-            # below), so nothing published is being rewritten. On workflow_dispatch
-            # the tag does not exist yet and `gh release create --target` makes it.
-            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
-              if gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" \
-                   -f sha="$bump" -F force=true >/dev/null; then
-                echo "moved tag $TAG onto the bump commit"
-              else
-                echo "::warning::could not move tag $TAG onto $bump — the release will ship a banner reading $cur."
-                target="$GITHUB_SHA"
-              fi
+          atag="agent-v$v"; ctag="v$v"
+          bump=()
+
+          # The agent: in every release.
+          atarget=""
+          if has_release "$atag"; then
+            atarget="$(commit_of "$atag")"
+            echo "release $atag exists: its assets are rebuilt from $atarget"
+          elif has_tag "$atag"; then
+            atarget="$(commit_of "$atag")"
+            echo "tag $atag exists (no release yet): releasing it where it is, $atarget"
+          elif [ "$ac" != "$v" ]; then
+            gt "$v" "$ac" || { echo "::error::agent/jac.toml says $ac, and $v is older. Release a newer version."; exit 1; }
+            bump+=(agent/jac.toml)
+          fi
+
+          # The compiler: when it changed since its newest release. The comparison
+          # lists 300 files at most, so one that lists 300 may be cut short and
+          # counts as a change; so does one that fails.
+          ctarget=""; compiler=false
+          if has_release "$ctag"; then
+            ctarget="$(commit_of "$ctag")"; compiler=true
+            if ! gh release view "$ctag" -R "$R" --json assets --jq '.assets[].name' | grep -qx 'sigil-linux-x86_64.tar.gz'; then
+              echo "::error::release $ctag exists and is not the compiler's. Release a newer version."
+              exit 1
             fi
+            echo "release $ctag exists: its assets are rebuilt from $ctarget"
+          elif has_tag "$ctag"; then
+            ctarget="$(commit_of "$ctag")"; compiler=true
+            echo "tag $ctag exists (no release yet): releasing it where it is, $ctarget"
+          elif [ -n "$atarget" ]; then
+            echo "the compiler: not released ($atag exists, and $ctag does not)"
+          elif [ -z "$last" ]; then
+            compiler=true; echo "the compiler: released (it has no release yet)"
           else
-            echo "::warning::could not push the version bump to $BRANCH (branch protection?). jac.toml still says $cur — bump it to $t manually, or allow the github-actions app to bypass protection."
+            if files="$(gh api "repos/$R/compare/$(commit_of "v$last")...$head" --jq '.files[]?.filename')"; then
+              hit="$(printf '%s\n' "$files" | grep -E '^(compiler/|\.github/workflows/compiler\.yml$)' | head -5 | tr '\n' ' ' || true)"
+              n="$(printf '%s\n' "$files" | sed '/^$/d' | wc -l)"
+              if [ -n "$hit" ]; then
+                compiler=true; echo "the compiler: released (changed since v$last: $hit)"
+              elif [ "$n" -ge 300 ]; then
+                compiler=true; echo "the compiler: released (the comparison with v$last lists $n files, and may be cut short)"
+              else
+                echo "the compiler: not released (unchanged since v$last)"
+              fi
+            else
+              compiler=true; echo "::warning::could not compare main with v$last: the compiler is released"
+            fi
           fi
-          emit
+          if [ "$compiler" = true ] && [ -z "$ctarget" ]; then
+            if [ -n "$last" ] && ! gt "$v" "$last"; then
+              echo "::error::the compiler's newest release is v$last, and $v is not newer. Release a newer version."
+              exit 1
+            fi
+            if [ "$cc" != "$v" ]; then
+              gt "$v" "$cc" || { echo "::error::compiler/jac.toml says $cc, and $v is older. Release a newer version."; exit 1; }
+              bump=(compiler/jac.toml "${bump[@]}")
+            fi
+          fi
 
-      # Self-pinning release asset: rewrite the installer's default ref from main
-      # to THIS tag, so `releases/latest/download/install.sh` installs exactly the
-      # released commit — not whatever main happens to be when someone runs it.
-      # The repo copy keeps tracking main; SIGIL_REF still overrides either. The
-      # anchor is grepped before and after: if install.sh drifts, the release
-      # fails loudly instead of shipping an unpinned installer.
-      # Pins the checked-out copy, which predates the version bump above — that is
-      # fine and deliberate: the bump commit touches jac.toml only, so install.sh is
-      # byte-identical at both commits.
-      - name: Pin installer to the tag
-        env:
-          TAG: ${{ steps.v.outputs.tag }}
-        run: |
-          set -euo pipefail
-          grep -q '^DEFAULT_REF="main"$' install.sh \
-            || { echo "::error::install.sh lost its DEFAULT_REF=\"main\" anchor — cannot pin the release asset"; exit 1; }
-          sed -i "s|^DEFAULT_REF=\"main\"\$|DEFAULT_REF=\"$TAG\"|" install.sh
-          grep -q "^DEFAULT_REF=\"$TAG\"\$" install.sh \
-            || { echo "::error::pin substitution failed"; exit 1; }
-          echo "release asset pinned: DEFAULT_REF=$TAG"
-          # The Windows installer pins the same way (its image tag follows the ref).
-          grep -q "^\$DefaultRef = 'main'\$" install.ps1 \
-            || { echo "::error::install.ps1 lost its \$DefaultRef = 'main' anchor — cannot pin the release asset"; exit 1; }
-          sed -i "s|^\$DefaultRef = 'main'\$|\$DefaultRef = '$TAG'|" install.ps1
-          grep -q "^\$DefaultRef = '$TAG'\$" install.ps1 \
-            || { echo "::error::install.ps1 pin substitution failed"; exit 1; }
-          echo "release asset pinned: \$DefaultRef = '$TAG'"
+          # One commit for the bump.
+          if [ "${#bump[@]}" -gt 0 ]; then
+            names="$(printf '%s\n' "${bump[@]}" | paste -sd, - | sed 's/,/ and /')"
+            if [ "$on_main" != true ]; then
+              echo "::error::$names must say $v, and this run is not on $BRANCH, so nothing is committed. Run it on $BRANCH."
+              exit 1
+            fi
+            entries='[]'
+            for f in "${bump[@]}"; do
+              gh api "repos/$R/contents/$f?ref=$head" --jq .content | base64 -d \
+                | awk -v v="$v" '!done && /^version *= */ {print "version = \"" v "\""; done=1; next} {print}' > "$RUNNER_TEMP/new.toml"
+              entries="$(jq --arg p "$f" --rawfile c "$RUNNER_TEMP/new.toml" '. + [{path: $p, mode: "100644", type: "blob", content: $c}]' <<<"$entries")"
+            done
+            what="$(printf '%s\n' "${bump[@]}" | sed 's|/jac.toml$||' | paste -sd, - | sed 's/,/ and /')"
+            err="$RUNNER_TEMP/bump.err"
+            refused() {
+              cat "$err" >&2
+              if grep -qi 'fast.forward' "$err"; then
+                echo "::error::$BRANCH moved while this ran, so the bump was not committed. Run it again."
+              elif [ "$HAS_RELEASE_TOKEN" = true ]; then
+                echo "::error::RELEASE_TOKEN could not commit $names to $BRANCH (above). It must belong to someone on the bypass list of $BRANCH's ruleset, with Contents: read and write on $R, and not be expired. RELEASING.md has the steps."
+              else
+                echo "::error::the workflow's own token cannot commit to $BRANCH: its ruleset admits a pull request only, and that token cannot be on the bypass list. Add the repository secret RELEASE_TOKEN (RELEASING.md, 'The version bump'), or set version = \"$v\" in $names in a pull request, merge it, and run again."
+              fi
+              exit 1
+            }
+            tree="$(jq -n --arg b "$(gh api "repos/$R/git/commits/$head" --jq .tree.sha)" --argjson t "$entries" '{base_tree: $b, tree: $t}' \
+                    | GH_TOKEN="$BUMP_TOKEN" gh api -X POST "repos/$R/git/trees" --input - --jq .sha 2>"$err")" || refused
+            new="$(jq -n --arg m "chore(release): $what $v" --arg t "$tree" --arg p "$head" '{message: $m, tree: $t, parents: [$p]}' \
+                   | GH_TOKEN="$BUMP_TOKEN" gh api -X POST "repos/$R/git/commits" --input - --jq .sha 2>"$err")" || refused
+            GH_TOKEN="$BUMP_TOKEN" gh api -X PATCH "repos/$R/git/refs/heads/$BRANCH" -f sha="$new" -F force=false >/dev/null 2>"$err" || refused
+            echo "committed $names: $v ($new)"
+            head="$new"
+          fi
+          [ -n "$atarget" ] || atarget="$head"
+          if [ "$compiler" = true ] && [ -z "$ctarget" ]; then ctarget="$head"; fi
 
-      # Never ship a broken pipe-to-bash installer: fail the release if it won't
-      # parse. Runs AFTER the pin so the checksum covers the shipped bytes.
-      - name: Validate installer
-        run: |
-          test -f install.sh || { echo "::error::install.sh not found"; exit 1; }
-          bash -n install.sh
-          shasum -a 256 install.sh | awk '{print $1"  install.sh"}' > install.sh.sha256
-          echo "checksum: $(cat install.sh.sha256)"
-          # Same for the irm|iex one: the runner's pwsh parses it as Windows would.
-          pwsh -NoProfile -Command '$e = $null; [System.Management.Automation.Language.Parser]::ParseFile("$PWD/install.ps1", [ref]$null, [ref]$e) | Out-Null; if ($e) { $e | ForEach-Object { "::error::install.ps1: $_" }; exit 1 }'
-          shasum -a 256 install.ps1 | awk '{print $1"  install.ps1"}' > install.ps1.sha256
-          echo "checksum: $(cat install.ps1.sha256)"
-
-      - name: Create or update the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.v.outputs.tag }}
-          TARGET: ${{ steps.sync.outputs.target }}
-        run: |
-          set -euo pipefail
-          notes="$(mktemp)"
-          cat > "$notes" <<EOF
-          Release **Sigil $TAG**: the skill compiler. SKILL.md in, a typed runnable agent harness out.
-
-          ## Install
-
-          \`\`\`bash
-          curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.sh | bash
-          # or
-          npm install -g @sigilagent/sigil
-          \`\`\`
-
-          Windows (PowerShell; runs Sigil in Docker Desktop or WSL2):
-
-          \`\`\`powershell
-          irm https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.ps1 | iex
-          \`\`\`
-
-          The npm package (\`@sigilagent/sigil@${TAG#v}\`) is a launcher: the first time you
-          run \`sigil\`, it runs this release's installer for you.
-
-          The installer fetches Sigil into \`~/.sigil/app\`, installs the native \`jac\` version
-          this release is pinned to (replacing a different one in \`~/.local/bin\`), provisions
-          everything jac.toml declares, and drops a \`sigil\` launcher on your PATH. No root;
-          safe to re-run — \`sigil update\` does exactly that. Verify the download against
-          \`install.sh.sha256\`.
-
-          This release's installer is **pinned to $TAG** — it installs exactly this commit,
-          not main. Set \`SIGIL_REF\` (branch / tag / commit) to override.
-
-          Then:
-
-          \`\`\`bash
-          sigil setup                      # connect a model: ChatGPT sign-in, Claude Code, OpenRouter, Ollama, or a key
-          sigil serve                      # start the Observatory gateway
-          sigil login                      # once — caches a JWT
-          sigil solve "extract the tables from report.pdf as csv"
-          \`\`\`
-
-          Docs: https://sigilagent.com · https://github.com/$GITHUB_REPOSITORY#readme
-          EOF
-
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG exists — refreshing assets."
-            gh release upload "$TAG" install.sh install.sh.sha256 install.ps1 install.ps1.sha256 --clobber
+          check() {
+            local have
+            have="$(version_at "$1" "$2")"
+            if [ "$have" != "$v" ]; then echo "::error::$1 at ${2:0:12} says '$have', not $v."; exit 1; fi
+          }
+          check agent/jac.toml "$atarget"
+          # The compiler the agent runs: this release's, or the newest at or below
+          # its number.
+          if [ "$compiler" = true ]; then
+            check compiler/jac.toml "$ctarget"
+            pin="$ctag"
+            {
+              echo "compiler_tag=$ctag"; echo "compiler_version=$v"
+              echo "compiler_target=$ctarget"; echo "compiler_newest=$(newest_of v "$v")"
+            } >> "$GITHUB_OUTPUT"
           else
-            echo "Creating release $TAG at $TARGET."
-            gh release create "$TAG" install.sh install.sh.sha256 install.ps1 install.ps1.sha256 \
-              --target "$TARGET" \
-              --title "Sigil $TAG" \
-              --notes-file "$notes"
+            pin="$(printf '%s\n' "$compilers" | while read -r c; do if [ -n "$c" ] && ge "$v" "$c"; then echo "$c"; fi; done | tail -1)"
+            [ -n "$pin" ] || { echo "::error::no compiler release at or below $v for the agent to run."; exit 1; }
+            pin="v$pin"
           fi
+          {
+            echo "agent_tag=$atag"; echo "agent_version=$v"
+            echo "agent_target=$atarget"; echo "agent_newest=$(newest_of agent-v "$v")"
+            echo "agent_compiler=$pin"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Sigil $v"
+            echo
+            if [ "$compiler" = true ]; then echo "- the compiler: \`$ctag\`, from \`${ctarget:0:12}\`"; else echo "- the compiler: not released, unchanged"; fi
+            echo "- the agent: \`$atag\`, from \`${atarget:0:12}\`, running the compiler \`$pin\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "the agent: $atag, commit $atarget, running the compiler $pin"
 
-      # npm: `npm i -g @sigilagent/sigil` is the same release by another door. The
-      # package is npm/bin/sigil (a launcher) plus the installer pinned above, so
-      # it installs exactly this tag into ~/.sigil/app. Runs after the release
-      # exists because the launcher's first run fetches the tag. npm never takes a
-      # version twice, so a re-run that only refreshes assets skips the publish.
-      #
-      # Trusted publishing needs npm >= 11.5.1 (Node 24 ships it) and no
-      # registry-url: setup-node's .npmrc would offer a placeholder token first.
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "24"
+  # ---- the compiler ----------------------------------------------------------
 
-      - name: Publish to npm
-        env:
-          TAG: ${{ steps.v.outputs.tag }}
-        run: |
-          set -euo pipefail
-          v="${TAG#v}"
-          cd npm
-          name="$(node -p 'require("./package.json").name')"
-          if npm view "$name@$v" version >/dev/null 2>&1; then
-            echo "$name@$v is already on npm — nothing to publish."
-            exit 0
-          fi
-          cp ../install.sh .
-          npm version "$v" --no-git-tag-version --allow-same-version
-          npm publish --access public --provenance
+  # The compiler workflow, on every platform, at the commit to release: checked,
+  # tested, built, installed every way a user gets it, and its Windows build signed.
+  compiler-build:
+    name: compiler
+    needs: resolve
+    if: needs.resolve.outputs.compiler_tag != ''
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/compiler.yml
+    with:
+      sign: true
+      ref: ${{ needs.resolve.outputs.compiler_target }}
+    secrets: inherit
 
-  # The container image (docker/Dockerfile): what install.ps1's Docker pathway pulls,
-  # ghcr.io/<repo>:<version> and :latest. Each architecture builds natively on its
-  # own runner (jac's install under QEMU is slow enough to time out), pushes an
-  # arch-suffixed tag, and the manifest job joins them under the version tag.
-  image:
-    name: image (${{ matrix.arch }})
-    needs: release
-    strategy:
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-latest
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
+  compiler-release:
+    name: compiler release
+    needs: [resolve, compiler-build]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: compiler
     steps:
       - name: Checkout the released commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ needs.release.outputs.target }}
+          ref: ${{ needs.resolve.outputs.compiler_target }}
 
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
+      - name: The builds the compiler workflow made
+        uses: actions/download-artifact@v4
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
+          pattern: sigil-*
+          path: compiler/release
+          merge-multiple: true
 
-      - name: Build and push
+      # The installers, pinned: the copy attached to the release installs this
+      # release's build, not whatever is latest when someone runs it. The anchor is
+      # checked before and after, so an installer that drifted fails the release
+      # instead of shipping unpinned.
+      - name: Assets, pinned and checked
         env:
-          TAG: ${{ needs.release.outputs.tag }}
-          ARCH: ${{ matrix.arch }}
+          TAG: ${{ needs.resolve.outputs.compiler_tag }}
         run: |
           set -euo pipefail
-          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
-          ./docker/build.sh "$repo:${TAG#v}-$ARCH"
-          docker push "$repo:${TAG#v}-$ARCH"
+          cd release
+          for a in sigil-linux-x86_64.tar.gz sigil-linux-aarch64.tar.gz sigil-macos-aarch64.tar.gz sigil-windows-x86_64.zip; do
+            test -s "$a" || { echo "::error::the compiler workflow made no $a"; ls -la; exit 1; }
+          done
+          cp ../install.sh ../install.ps1 .
+          grep -q '^DEFAULT_TAG="latest"$' install.sh \
+            || { echo "::error::install.sh lost its DEFAULT_TAG=\"latest\" anchor"; exit 1; }
+          sed -i "s|^DEFAULT_TAG=\"latest\"\$|DEFAULT_TAG=\"$TAG\"|" install.sh
+          grep -q "^DEFAULT_TAG=\"$TAG\"\$" install.sh || { echo "::error::install.sh pin failed"; exit 1; }
+          grep -q '^\$DefaultTag = "latest"$' install.ps1 \
+            || { echo "::error::install.ps1 lost its \$DefaultTag = \"latest\" anchor"; exit 1; }
+          sed -i "s|^\$DefaultTag = \"latest\"\$|\$DefaultTag = \"$TAG\"|" install.ps1
+          grep -q "^\$DefaultTag = \"$TAG\"\$" install.ps1 || { echo "::error::install.ps1 pin failed"; exit 1; }
+          bash -n install.sh
+          pwsh -NoProfile -Command '$e = $null; [System.Management.Automation.Language.Parser]::ParseFile("$PWD/install.ps1", [ref]$null, [ref]$e) | Out-Null; if ($e) { $e | ForEach-Object { "::error::install.ps1: $_" }; exit 1 }'
+          # One checksum file beside each asset (the installers and the npm launcher
+          # read these), and SHA256SUMS for all of them.
+          for f in sigil-* install.sh install.ps1; do sha256sum "$f" > "$f.sha256"; done
+          sha256sum sigil-*.tar.gz sigil-*.zip install.sh install.ps1 > SHA256SUMS
+          cat SHA256SUMS
 
-  image-manifest:
-    name: image manifest
-    needs: [release, image]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
+      # Signed build provenance (Sigstore, through GitHub's OIDC): which workflow,
+      # at which commit, made each file. `gh attestation verify <file> -R <repo>`
+      # checks it; the bundle is attached as well, for checking offline.
+      - name: Provenance
+        id: attest
+        uses: actions/attest-build-provenance@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
+          subject-path: |
+            compiler/release/sigil-*.tar.gz
+            compiler/release/sigil-*.zip
+            compiler/release/install.sh
+            compiler/release/install.ps1
+            compiler/release/SHA256SUMS
 
-      # :latest only moves forward: an older tag (asset refresh, backport) gets its
-      # version tag and leaves :latest on the newest release.
-      - name: Join the architectures
+      - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release.outputs.tag }}
+          TAG: ${{ needs.resolve.outputs.compiler_tag }}
+          VERSION: ${{ needs.resolve.outputs.compiler_version }}
+          TARGET: ${{ needs.resolve.outputs.compiler_target }}
+          NEWEST: ${{ needs.resolve.outputs.compiler_newest }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          SIGNED: ${{ vars.AZURE_SIGNING_ACCOUNT != '' }}
+        run: |
+          set -euo pipefail
+          cd release
+          cp "$BUNDLE" sigil-provenance.sigstore.json
+          img="ghcr.io/${GITHUB_REPOSITORY,,}"
+          if [ "$SIGNED" = true ]; then
+            signed="The Windows build is Authenticode-signed: every program and library in it."
+          else
+            signed="The Windows build is not code-signed yet."
+          fi
+          notes="$RUNNER_TEMP/notes.md"
+          cat > "$notes" <<EOF
+          **Sigil $TAG**, the agent compiler: \`sigil\` checks an AG-IR and lowers it to Jac,
+          Google ADK, the OpenAI Agents SDK or Microsoft Agent Framework. One program; it
+          makes no model call and opens no connection.
+
+          ## Install
+
+          \`\`\`bash
+          curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/install.sh | bash
+          # or
+          npm install -g @sigilagent/sigil
+          # or, with no build for your machine
+          docker run --rm -v "\$PWD:/work" $img:$VERSION check agent.agir
+          \`\`\`
+
+          Windows (PowerShell):
+
+          \`\`\`powershell
+          irm https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/install.ps1 | iex
+          \`\`\`
+
+          \`releases/latest/download/install.sh\` is always the newest compiler. Give it
+          \`--agent\` (on Windows, set \`\$env:SIGIL_AGENT = '1'\` first) and it installs the
+          Sigil agent, \`sigil-agent\`, as well.
+
+          ## Verify
+
+          Each archive has its SHA-256 beside it and in \`SHA256SUMS\`; the installers and
+          the npm launcher check it. Every asset carries signed build provenance:
+
+          \`\`\`bash
+          gh attestation verify sigil-linux-x86_64.tar.gz -R $GITHUB_REPOSITORY
+          \`\`\`
+
+          $signed
+
+          ## Then
+
+          \`\`\`bash
+          sigil skill -o SKILL.md                     # hand this to your coding agent
+          sigil check agent.agir
+          sigil lower agent.agir --target adk -o out/
+          \`\`\`
+
+          Docs: https://github.com/$GITHUB_REPOSITORY/blob/$TAG/compiler/docs/guide.md
+          EOF
+          assets=(sigil-*.tar.gz sigil-*.zip sigil-*.sha256 install.sh install.sh.sha256 install.ps1 install.ps1.sha256 SHA256SUMS sigil-provenance.sigstore.json)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG exists: refreshing its assets"
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$TAG" "${assets[@]}" --target "$TARGET" \
+              --title "Sigil $TAG (compiler)" --notes-file "$notes" --latest="$NEWEST"
+          fi
+
+  # `npm i -g @sigilagent/sigil`: a launcher that downloads this release's build for
+  # the machine and checks its SHA-256. After the release, whose assets it fetches.
+  # npm never takes a version twice: a run that refreshes assets skips it.
+  # Trusted publishing needs npm >= 11.5.1 (Node 24 ships it) and no registry-url:
+  # setup-node's .npmrc would offer a placeholder token first.
+  compiler-npm:
+    name: compiler on npm
+    needs: [resolve, compiler-release]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: compiler/npm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.compiler_target }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Publish
+        env:
+          VERSION: ${{ needs.resolve.outputs.compiler_version }}
+        run: |
+          set -euo pipefail
+          name="$(node -p 'require("./package.json").name')"
+          if npm view "$name@$VERSION" version >/dev/null 2>&1; then
+            echo "$name@$VERSION is on npm already"; exit 0
+          fi
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          npm publish --access public --provenance
+
+  # ghcr.io/<repo>: the compiler as an image, from the build this release carries,
+  # for each architecture on a runner of its own (the image runs `sigil version`).
+  compiler-image:
+    name: compiler image (${{ matrix.arch }})
+    needs: [resolve, compiler-release]
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux-x86_64
+            runner: ubuntu-latest
+          - arch: arm64
+            platform: linux-aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.compiler_target }}
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.compiler_tag }}
+          VERSION: ${{ needs.resolve.outputs.compiler_version }}
+          ARCH: ${{ matrix.arch }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          a="sigil-$PLATFORM.tar.gz"
+          mkdir -p "$RUNNER_TEMP/rel" "$RUNNER_TEMP/ctx"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$a" -p "$a.sha256" -D "$RUNNER_TEMP/rel"
+          (cd "$RUNNER_TEMP/rel" && sha256sum -c "$a.sha256")
+          tar -xzf "$RUNNER_TEMP/rel/$a" -C "$RUNNER_TEMP/ctx"
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker build -f compiler/docker/Dockerfile -t "$repo:$VERSION-$ARCH" "$RUNNER_TEMP/ctx"
+          docker run --rm --network none "$repo:$VERSION-$ARCH" version
+          docker push "$repo:$VERSION-$ARCH"
+
+  compiler-image-manifest:
+    name: compiler image manifest
+    needs: [resolve, compiler-image]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # :latest only moves forward: an older version (a backport, a refresh) gets its
+      # version tag and leaves :latest on the newest.
+      - name: Join the architectures
+        id: join
+        env:
+          VERSION: ${{ needs.resolve.outputs.compiler_version }}
+          NEWEST: ${{ needs.resolve.outputs.compiler_newest }}
         run: |
           set -euo pipefail
           repo="ghcr.io/${GITHUB_REPOSITORY,,}"
-          v="${TAG#v}"
-          tags=(-t "$repo:$v")
-          newest="$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName -q '.[0].tagName')"
-          [ "$newest" = "$TAG" ] && tags+=(-t "$repo:latest")
-          docker buildx imagetools create "${tags[@]}" "$repo:$v-amd64" "$repo:$v-arm64"
-          docker buildx imagetools inspect "$repo:$v"
+          tags=(-t "$repo:$VERSION")
+          [ "$NEWEST" = true ] && tags+=(-t "$repo:latest")
+          docker buildx imagetools create "${tags[@]}" "$repo:$VERSION-amd64" "$repo:$VERSION-arm64"
+          digest="$(docker buildx imagetools inspect "$repo:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
+          case "$digest" in sha256:*) ;; *) echo "::error::no digest for $repo:$VERSION"; exit 1 ;; esac
+          { echo "name=$repo"; echo "digest=$digest"; } >> "$GITHUB_OUTPUT"
+      - name: Provenance
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-name: ${{ steps.join.outputs.name }}
+          subject-digest: ${{ steps.join.outputs.digest }}
+          push-to-registry: true
+
+  # ---- the agent -------------------------------------------------------------
+
+  # After the compiler, when it is released too, and only once it is: the agent's
+  # installers and its image install the compiler it pins, which may be that one.
+  agent-release:
+    name: agent release
+    needs: [resolve, compiler-build, compiler-release]
+    if: >-
+      ${{ !cancelled() && needs.resolve.outputs.agent_tag != ''
+      && contains(fromJSON('["success", "skipped"]'), needs.compiler-build.result)
+      && contains(fromJSON('["success", "skipped"]'), needs.compiler-release.result) }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - name: Checkout the released commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.agent_target }}
+
+      # Self-pinning: the installers attached to the release install exactly this
+      # tag's tree, not whatever main is when someone runs them, and the compiler
+      # this release runs, not the newest; the repo copies track main and the newest
+      # compiler, and SIGIL_REF and SIGIL_COMPILER_VERSION override either. The
+      # anchors are checked before and after, so an installer that drifted fails the
+      # release.
+      - name: Installers, pinned and checked
+        env:
+          TAG: ${{ needs.resolve.outputs.agent_tag }}
+          COMPILER: ${{ needs.resolve.outputs.agent_compiler }}
+        run: |
+          set -euo pipefail
+          grep -q '^DEFAULT_REF="main"$' install.sh \
+            || { echo "::error::install.sh lost its DEFAULT_REF=\"main\" anchor"; exit 1; }
+          sed -i "s|^DEFAULT_REF=\"main\"\$|DEFAULT_REF=\"$TAG\"|" install.sh
+          grep -q "^DEFAULT_REF=\"$TAG\"\$" install.sh || { echo "::error::install.sh pin failed"; exit 1; }
+          grep -q '^DEFAULT_COMPILER=""$' install.sh \
+            || { echo "::error::install.sh lost its DEFAULT_COMPILER=\"\" anchor"; exit 1; }
+          sed -i "s|^DEFAULT_COMPILER=\"\"\$|DEFAULT_COMPILER=\"$COMPILER\"|" install.sh
+          grep -q "^DEFAULT_COMPILER=\"$COMPILER\"\$" install.sh || { echo "::error::install.sh compiler pin failed"; exit 1; }
+          grep -q "^\$DefaultRef = 'main'\$" install.ps1 \
+            || { echo "::error::install.ps1 lost its \$DefaultRef = 'main' anchor"; exit 1; }
+          sed -i "s|^\$DefaultRef = 'main'\$|\$DefaultRef = '$TAG'|" install.ps1
+          grep -q "^\$DefaultRef = '$TAG'\$" install.ps1 || { echo "::error::install.ps1 pin failed"; exit 1; }
+          grep -q "^\$DefaultCompiler = ''\$" install.ps1 \
+            || { echo "::error::install.ps1 lost its \$DefaultCompiler = '' anchor"; exit 1; }
+          sed -i "s|^\$DefaultCompiler = ''\$|\$DefaultCompiler = '$COMPILER'|" install.ps1
+          grep -q "^\$DefaultCompiler = '$COMPILER'\$" install.ps1 || { echo "::error::install.ps1 compiler pin failed"; exit 1; }
+          bash -n install.sh
+          pwsh -NoProfile -Command '$e = $null; [System.Management.Automation.Language.Parser]::ParseFile("$PWD/install.ps1", [ref]$null, [ref]$e) | Out-Null; if ($e) { $e | ForEach-Object { "::error::install.ps1: $_" }; exit 1 }'
+          for f in install.sh install.ps1; do sha256sum "$f" > "$f.sha256"; cat "$f.sha256"; done
+
+      - name: Provenance
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: |
+            agent/install.sh
+            agent/install.ps1
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.agent_tag }}
+          VERSION: ${{ needs.resolve.outputs.agent_version }}
+          TARGET: ${{ needs.resolve.outputs.agent_target }}
+          COMPILER: ${{ needs.resolve.outputs.agent_compiler }}
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/notes.md"
+          cat > "$notes" <<EOF
+          **Sigil agent $TAG**: \`sigil-agent\` turns a SKILL.md into a typed, runnable agent,
+          on one graph that holds your skills, config and memory. It lowers through the
+          compiler, \`sigil\`, and **runs the compiler [$COMPILER](https://github.com/$GITHUB_REPOSITORY/releases/tag/$COMPILER)**:
+          its installer and its image install that one.
+
+          ## Install
+
+          \`\`\`bash
+          curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/install.sh | bash
+          # or
+          npm install -g @sigilagent/sigil-agent
+          \`\`\`
+
+          Windows (PowerShell; the agent runs in Docker Desktop or WSL2):
+
+          \`\`\`powershell
+          irm https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/install.ps1 | iex
+          \`\`\`
+
+          The npm package (\`@sigilagent/sigil-agent@$VERSION\`) is a launcher: the first time
+          you run \`sigil-agent\`, it runs this release's installer for you.
+
+          The installer fetches the agent into \`~/.sigil/app\`, installs the native \`jac\`
+          this release is pinned to (replacing a different one in \`~/.local/bin\`),
+          provisions everything jac.toml declares, installs the compiler $COMPILER, and puts a
+          \`sigil-agent\` launcher on your PATH. No root; safe to re-run, and
+          \`sigil-agent update\` does that. This release's installer is **pinned to $TAG**:
+          it installs this commit, not main, and the compiler $COMPILER, not the newest
+          (\`SIGIL_REF\` and \`SIGIL_COMPILER_VERSION\` override them). Check it against
+          \`install.sh.sha256\`, or its provenance: \`gh attestation verify install.sh -R $GITHUB_REPOSITORY\`.
+
+          Then:
+
+          \`\`\`bash
+          sigil-agent setup                # connect a model: ChatGPT sign-in, Claude Code, OpenRouter, Ollama, or a key
+          sigil-agent serve                # start the Observatory gateway
+          sigil-agent login                # once: caches a JWT
+          sigil-agent solve "extract the tables from report.pdf as csv"
+          \`\`\`
+
+          Docs: https://sigilagent.com · https://github.com/$GITHUB_REPOSITORY#readme
+          EOF
+          assets=(install.sh install.sh.sha256 install.ps1 install.ps1.sha256)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG exists: refreshing its assets"
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            # Never the latest release: releases/latest/download/ is the compiler's.
+            gh release create "$TAG" "${assets[@]}" --target "$TARGET" \
+              --title "Sigil agent $TAG" --notes-file "$notes" --latest=false
+          fi
+
+  # `npm i -g @sigilagent/sigil-agent`: agent/npm/bin/sigil-agent (a launcher) and
+  # the installer attached to the release above, so it installs exactly this tag.
+  # npm never takes a version twice: a run that refreshes assets skips it.
+  agent-npm:
+    name: agent on npm
+    needs: [resolve, agent-release]
+    if: ${{ !cancelled() && needs.agent-release.result == 'success' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent/npm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.agent_target }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.agent_tag }}
+          VERSION: ${{ needs.resolve.outputs.agent_version }}
+        run: |
+          set -euo pipefail
+          name="$(node -p 'require("./package.json").name')"
+          if npm view "$name@$VERSION" version >/dev/null 2>&1; then
+            echo "$name@$VERSION is on npm already"; exit 0
+          fi
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p install.sh -p install.sh.sha256 -D .
+          sha256sum -c install.sh.sha256 && rm install.sh.sha256
+          grep -q "^DEFAULT_REF=\"$TAG\"\$" install.sh || { echo "::error::the release's install.sh is not pinned to $TAG"; exit 1; }
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          npm publish --access public --provenance
+
+  # ghcr.io/<repo>-agent: what install.ps1's Docker pathway pulls, with the compiler
+  # inside: the one this agent release pins, as its installers do.
+  # Each architecture builds natively on its own runner (jac's install under QEMU is
+  # slow enough to time out), pushes an arch-suffixed tag, and the manifest job
+  # joins them under the version tag.
+  agent-image:
+    name: agent image (${{ matrix.arch }})
+    needs: [resolve, agent-release]
+    if: ${{ !cancelled() && needs.agent-release.result == 'success' }}
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux-x86_64
+            runner: ubuntu-latest
+          - arch: arm64
+            platform: linux-aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.agent_target }}
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.resolve.outputs.agent_version }}
+          COMPILER: ${{ needs.resolve.outputs.agent_compiler }}
+          ARCH: ${{ matrix.arch }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}-agent"
+          a="sigil-$PLATFORM.tar.gz"
+          c="$RUNNER_TEMP/compiler"
+          mkdir -p "$c"
+          gh release download "$COMPILER" -R "$GITHUB_REPOSITORY" -p "$a" -p "$a.sha256" -D "$c"
+          (cd "$c" && sha256sum -c "$a.sha256")
+          tar -xzf "$c/$a" -C "$c"
+          export SIGIL_COMPILER_DIST="$c/sigil"
+          have="$("$c/sigil/sigil" version)"
+          [ "$have" = "sigil ${COMPILER#v}" ] || { echo "::error::$a of $COMPILER says '$have'"; exit 1; }
+          echo "the image carries the compiler $COMPILER"
+          SIGIL_REQUIRE_COMPILER=1 ./docker/build.sh "$repo:$VERSION-$ARCH"
+          docker push "$repo:$VERSION-$ARCH"
+
+  agent-image-manifest:
+    name: agent image manifest
+    needs: [resolve, agent-image]
+    if: ${{ !cancelled() && needs.agent-image.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Join the architectures
+        id: join
+        env:
+          VERSION: ${{ needs.resolve.outputs.agent_version }}
+          NEWEST: ${{ needs.resolve.outputs.agent_newest }}
+        run: |
+          set -euo pipefail
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}-agent"
+          tags=(-t "$repo:$VERSION")
+          [ "$NEWEST" = true ] && tags+=(-t "$repo:latest")
+          docker buildx imagetools create "${tags[@]}" "$repo:$VERSION-amd64" "$repo:$VERSION-arm64"
+          digest="$(docker buildx imagetools inspect "$repo:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
+          case "$digest" in sha256:*) ;; *) echo "::error::no digest for $repo:$VERSION"; exit 1 ;; esac
+          { echo "name=$repo"; echo "digest=$digest"; } >> "$GITHUB_OUTPUT"
+      - name: Provenance
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-name: ${{ steps.join.outputs.name }}
+          subject-digest: ${{ steps.join.outputs.digest }}
+          push-to-registry: true

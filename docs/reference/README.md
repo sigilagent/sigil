@@ -32,5 +32,5 @@ emits), [what it does on your machine](../../compiler/docs/security.md), and
 [the targets](../../compiler/docs/targets.md) (how each AG-IR instruction lowers to
 Google ADK, the OpenAI Agents SDK and Microsoft Agent Framework).
 
-From the CLI: `sigil docs` lists topics, `sigil docs <topic>` prints one. In the chat
+From the CLI: `sigil-agent docs` lists topics, `sigil-agent docs <topic>` prints one. In the chat
 REPL: `/docs` and `/docs <topic>`.

@@ -12,7 +12,7 @@ change the IR's form and must not change what it lowers to.
 
     jac run tools/replay-canonicalize.jac            # REPLAY_DIR=<dir of */agent.agir>
 
-Point REPLAY_DIR at any directory of compiled skills — `sigil compile -e out/x/agent.jac`
+Point REPLAY_DIR at any directory of compiled skills — `sigil-agent compile -e out/x/agent.jac`
 writes `out/x/agent.agir` beside each artifact.
 """
 import from src.compiler.ai.autofix { canonicalize_ir }

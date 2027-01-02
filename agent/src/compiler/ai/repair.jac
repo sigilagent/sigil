@@ -115,13 +115,14 @@ def _repair_brief(name: str, diagnostic: str) -> str {
 
 def _sigil_bin() -> str {
     import shutil;
-    found = shutil.which("sigil");
+    # `sigil-agent`, not `sigil`: that name is the compiler's, which has no `gate`.
+    found = shutil.which("sigil-agent");
     if found { return str(found); }
     # The checkout's launcher sits at the project root, beside src/ (repo_root()
     # is src/ itself, where there is no launcher). Without this, an agent on a
     # machine with no `sigil` on PATH was told to run a command that does not exist.
     local = os.path.join(project_root(), "sigil");
-    return local if os.path.exists(local) else "sigil";
+    return local if os.path.exists(local) else "sigil-agent";
 }
 
 def claude_repair(ir_text: str, name: str, diagnostic: str) -> dict[str, any] {

@@ -113,6 +113,10 @@ the GitHub CLI:
 gh attestation verify sigil-linux-x86_64.tar.gz --repo sigilagent/sigil
 ```
 
+The release carries the attestation itself too, `sigil-provenance.sigstore.json`,
+so the check needs nothing from GitHub but the file: add
+`--bundle sigil-provenance.sigstore.json`.
+
 The container image carries the same attestation (`gh attestation verify
 oci://ghcr.io/sigilagent/sigil:<version> --repo sigilagent/sigil`). The npm package
 is published from the release workflow with provenance (`npm audit signatures`).

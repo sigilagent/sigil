@@ -1,8 +1,10 @@
 """The conformance suite on the Jac/OSP backend.
 
-The cases, and what a case is, live in src/compiler/conformance/. The same cases run
-on Google ADK, the OpenAI Agents SDK and Microsoft Agent Framework in
-src/compiler/mechanical/conformance_test.py, against the same expectations. A program
+The cases, and what a case is, live with the compiler, in
+compiler/src/compiler/conformance/ (loaded through src/conformance_shared.py). The
+same cases run on Google ADK, the OpenAI Agents SDK and Microsoft Agent Framework in
+compiler/src/compiler/mechanical/conformance_test.py, and through `sigil check`,
+against the same expectations. A program
 that means one thing on those and another here is a bug in one of the backends, and
 this is where it shows.
 
@@ -22,7 +24,7 @@ import tempfile;
 
 import from .compiler.mechanical.compiler { transpile_ir }
 import from .compiler.mechanical.jacbin { jac_command }
-import from .compiler.conformance.conformance {
+import from .conformance_shared {
     load_cases, prepare, expected, compare, verdict, write_inputs,
     jac_env, jac_collect, JAC_DRIVER
 }

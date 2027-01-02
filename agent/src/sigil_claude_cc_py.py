@@ -342,7 +342,7 @@ def _billing_advice() -> str:
     return (
         " Which account that is depends on Claude Code's own API-key decision — "
         "check `jq '.customApiKeyResponses' ~/.claude.json`. Or move the tier "
-        "elsewhere with `sigil models set <tier> <model>`."
+        "elsewhere with `sigil-agent models set <tier> <model>`."
     )
 
 

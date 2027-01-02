@@ -5,7 +5,7 @@ A compiled skill can leave Sigil in two shapes. They are for different things.
 ## One file, one task
 
 ```bash
-sigil compile ./SKILL.md -e agent.jac
+sigil-agent compile ./SKILL.md -e agent.jac
 ./agent.jac "extract the tables from report.pdf"
 SIGIL_MODEL=ollama_chat/qwen3:8b ./agent.jac "…"    # any model can run it
 ```
@@ -42,7 +42,7 @@ command. `tools/call` runs the skill in-process — warm calls land in
 ~0.04–0.1s, against seconds for a fresh subprocess per call. The artifact's own
 prints go to stderr to keep the protocol channel clean.
 
-This is the same idea as `sigil mcp-serve` ([claude-code](claude-code.md)), minus
+This is the same idea as `sigil-agent mcp-serve` ([claude-code](claude-code.md)), minus
 Sigil: one file, one tool, no graph behind it.
 
 The reverse holds too. Inside Sigil, a running skill is handed the rest of the
@@ -53,8 +53,8 @@ on no library it left behind.
 ## A whole agent
 
 ```bash
-sigil eject-agent clean_csv ./csvbot          # one skill
-sigil eject-agent all ./myagent               # the whole library
+sigil-agent eject-agent clean_csv ./csvbot          # one skill
+sigil-agent eject-agent all ./myagent               # the whole library
 ```
 
 ```
@@ -110,7 +110,7 @@ learn something new, compile it in Sigil and eject again.
 To change what it ships with, add the signatures you want:
 
 ```bash
-sigil eject-agent all ./myagent            # everything in the library
+sigil-agent eject-agent all ./myagent            # everything in the library
 ```
 
 ## A single binary

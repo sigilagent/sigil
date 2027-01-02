@@ -205,8 +205,8 @@ must clear a length floor, keep every backtick token, carry a modal marker, and
 survive a punctuation check. Accepting everything is safe by construction.
 
 ```bash
-sigil lint ./SKILL.md            # findings only
-sigil lint ./SKILL.md --fix      # findings, and apply the accepted rewrites
+sigil-agent lint ./SKILL.md            # findings only
+sigil-agent lint ./SKILL.md --fix      # findings, and apply the accepted rewrites
 ```
 
 ## Underspecified obligations
@@ -289,17 +289,17 @@ open, no matter which tier resolved it.
 ## Using it
 
 ```bash
-sigil compile ./SKILL.md                 # compile → skill set on the graph
-sigil compile ./SKILL.md -e agent.jac    # …and eject ONE self-contained runnable
-sigil compile ./SKILL.md --clarify       # answer underspecified obligations yourself
-sigil compile ./SKILL.md --no-adjudicate # assume 'maybe' instead; no model-dependent call
-./agent.jac "extract the tables"         # runs on any model: SIGIL_MODEL=…
-sigil register-skill ./SKILL.md          # same gated compile as `compile`
-sigil register-skill ./x.agir agir       # hand-authored AG-IR, no model call
-sigil register-skill ./y.jac osp         # drop in a precompiled module
-sigil gate ./x.agir                      # run COMPILE, the compile oracle, on its own
-sigil relearn <signature>                # recompile a stored skill at a bumped version
-sigil relower [sig]                      # re-lower stored AG-IR with the current compiler, in place (no model call)
+sigil-agent compile ./SKILL.md                 # compile → skill set on the graph
+sigil-agent compile ./SKILL.md -e agent.jac    # …and eject ONE self-contained runnable
+sigil-agent compile ./SKILL.md --clarify       # answer underspecified obligations yourself
+sigil-agent compile ./SKILL.md --no-adjudicate # assume 'maybe' instead; no model-dependent call
+./agent.jac "extract the tables"               # runs on any model: SIGIL_MODEL=…
+sigil-agent register-skill ./SKILL.md          # same gated compile as `compile`
+sigil-agent register-skill ./x.agir agir       # hand-authored AG-IR, no model call
+sigil-agent register-skill ./y.jac osp         # drop in a precompiled module
+sigil-agent gate ./x.agir                      # run COMPILE, the compile oracle, on its own
+sigil-agent relearn <signature>                # recompile a stored skill at a bumped version
+sigil-agent relower [sig]                      # re-lower stored AG-IR with the current compiler, in place (no model call)
 ```
 
 There is one compile pathway: `compile`, `register-skill <SKILL.md>` and the
@@ -347,7 +347,7 @@ library that had to be imported at run time would be no library at all.
 
 ## Watching the compile
 
-`sigil compile` is verbose by default: each stage prints as it opens, and — in claude
+`sigil-agent compile` is verbose by default: each stage prints as it opens, and — in claude
 mode, where the provider can stream — the model's output appears under it as it is
 generated, dimmed and indented, thinking included.
 
@@ -366,13 +366,13 @@ A compile is dozens of model calls over many minutes. Before this it showed a st
 label, a spinner, and then a verdict — hiding the only thing worth watching, since the
 words being written *are* the artifact being built.
 
-`--quiet` (or `SIGIL_VERBOSE=0`, or `sigil configure verbose off`) falls back to the
+`--quiet` (or `SIGIL_VERBOSE=0`, or `sigil-agent configure verbose off`) falls back to the
 compact view, which rewrites one line in place per stage. Verbose mode deliberately does
 not do that: rewriting the current line only works when nothing else is writing to it.
 
 An opt-in alternate front-end swaps the staged LIFT authoring for a Claude Code
 session that writes the AG-IR against the compile oracle, keeping the grounded
-spec loop and the gate battery: `sigil --claude compile ./SKILL.md --agent`. See
+spec loop and the gate battery: `sigil-agent --claude compile ./SKILL.md --agent`. See
 [claude-code](claude-code.md) for what that trades away.
 
 ### Authoring agents
@@ -382,8 +382,8 @@ need not be Claude Code. Any agent that speaks the
 [Agent Client Protocol](https://agentclientprotocol.com) can do it:
 
 ```bash
-sigil compile ./SKILL.md --author gemini          # a preset
-sigil compile ./SKILL.md --author "acp:my-agent --acp"   # any ACP command line
+sigil-agent compile ./SKILL.md --author gemini          # a preset
+sigil-agent compile ./SKILL.md --author "acp:my-agent --acp"   # any ACP command line
 export SIGIL_AUTHOR_AGENT=codex                    # the default for --agent
 ```
 
@@ -403,7 +403,7 @@ Each agent uses its own login; Sigil never passes it an `ANTHROPIC_API_KEY` unle
 
 Sigil is the ACP client, and it answers the agent's permission requests itself:
 reads and edits inside the scratch workspace are allowed, the one command allowed
-is the compile oracle (`sigil gate`, with no shell operators), and everything else
+is the compile oracle (`sigil-agent gate`, with no shell operators), and everything else
 (paths outside the workspace, other commands, web fetches) is refused. The rules
 are stated in the agent's first prompt; when an agent ends its turn on a refusal,
 Sigil tells it what was refused and why, and lets it finish (up to three times).

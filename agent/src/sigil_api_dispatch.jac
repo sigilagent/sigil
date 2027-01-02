@@ -1,7 +1,7 @@
-"""What every API name does — one table, called by the server and by `sigil api`.
+"""What every API name does — one table, called by the server and by `sigil-agent api`.
 
 The Observatory's endpoints (src/sigil.jac, src/sigil_console.jac) used to answer
-by starting a fresh `sigil api <name>` process per request, because the server
+by starting a fresh `sigil-agent api <name>` process per request, because the server
 once read a different graph from the CLI. That process loaded all of Sigil to do
 a few milliseconds of work: about 12 seconds a request, four of them to open the
 Studio. Since the server points its `__guest__` root at the CLI's superroot and
@@ -10,7 +10,7 @@ server answers from the same graph itself, in its own request context, which
 jac commits when the request ends.
 
 So this table is the one place a name becomes a call. `api_dispatch` runs in the
-server's request thread (`report_for` in src/sigil_api.jac) and in the `sigil api`
+server's request thread (`report_for` in src/sigil_api.jac) and in the `sigil-agent api`
 command, and both hand back the same plain-JSON payload.
 """
 

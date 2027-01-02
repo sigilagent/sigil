@@ -276,7 +276,7 @@ def finish_signin(params: dict, ctx: dict) -> dict:
     subject = str(claims.get("sub") or "")
     if ctx.get("subject") and subject != ctx["subject"]:
         raise ChatGPTError("that sign-in was a different ChatGPT account than the one Sigil is registered with; "
-                           "to switch accounts run `sigil connect chatgpt --new`")
+                           "to switch accounts run `sigil-agent connect chatgpt --new`")
     rec = _save_tokens({
         "email": str(claims.get("email") or ""),
         "issuer": ISSUER,
@@ -289,7 +289,7 @@ def finish_signin(params: dict, ctx: dict) -> dict:
         _write(creds_path(), rec)
     if not rec["plan_enabled"]:
         raise ChatGPTError("you are signed in as %s, but using your ChatGPT plan was not allowed. "
-                           "Run `sigil connect chatgpt` again and allow it, or connect another provider"
+                           "Run `sigil-agent connect chatgpt` again and allow it, or connect another provider"
                            % (rec["email"] or "your account"))
     models = []
     try:
@@ -334,9 +334,9 @@ def _refresh_locked(rec: dict) -> dict:
                 "refresh_token_invalidated", "refresh_token_reused")
     if code in unusable:
         _signed_out(rec)
-        raise _terminal("the ChatGPT sign-in has expired — run `sigil connect chatgpt` to sign in again")
+        raise _terminal("the ChatGPT sign-in has expired — run `sigil-agent connect chatgpt` to sign in again")
     if code == "invalid_client":
-        raise _terminal("ChatGPT no longer recognises Sigil's registration — run `sigil connect chatgpt --new`")
+        raise _terminal("ChatGPT no longer recognises Sigil's registration — run `sigil-agent connect chatgpt --new`")
     raise ChatGPTError("chatgpt: could not refresh the sign-in (%s): %s"
                        % (tok.get("_status"), tok.get("error_description") or tok.get("detail") or code or "no reason given"))
 
@@ -345,9 +345,9 @@ def access_token(force_refresh: bool = False) -> str:
     """A live access token, refreshed first if it is about to expire."""
     rec = load_creds()
     if not rec.get("refresh_token") and not rec.get("access_token"):
-        raise _terminal("not signed in to ChatGPT — run `sigil connect chatgpt`")
+        raise _terminal("not signed in to ChatGPT — run `sigil-agent connect chatgpt`")
     if rec.get("plan_enabled") is False:
-        raise _terminal("using your ChatGPT plan is not allowed for Sigil — run `sigil connect chatgpt` and allow it")
+        raise _terminal("using your ChatGPT plan is not allowed for Sigil — run `sigil-agent connect chatgpt` and allow it")
     if not force_refresh and float(rec.get("expires_at") or 0) - time.time() > 120:
         return str(rec["access_token"])
     with _Lock():
@@ -358,7 +358,7 @@ def access_token(force_refresh: bool = False) -> str:
         if force_refresh and str(cur.get("access_token") or "") != str(rec.get("access_token") or ""):
             return str(cur["access_token"])
         if not cur.get("refresh_token"):
-            raise _terminal("the ChatGPT sign-in has expired — run `sigil connect chatgpt` to sign in again")
+            raise _terminal("the ChatGPT sign-in has expired — run `sigil-agent connect chatgpt` to sign in again")
         return str(_refresh_locked(cur)["access_token"])
 
 
@@ -570,13 +570,13 @@ _CODES = {
     "subscription_sharing_user_not_eligible":
         "this ChatGPT account or workspace cannot use its plan in other apps",
     "subscription_sharing_invalid_user":
-        "ChatGPT could not validate the signed-in account — run `sigil connect chatgpt` to sign in again",
+        "ChatGPT could not validate the signed-in account — run `sigil-agent connect chatgpt` to sign in again",
     "chatpass_v2_scope_not_authorized":
-        "the ChatGPT sign-in does not allow this request — run `sigil connect chatgpt` and allow plan use",
+        "the ChatGPT sign-in does not allow this request — run `sigil-agent connect chatgpt` and allow plan use",
     "chatpass_v2_invalid_authorization_context":
-        "the ChatGPT sign-in does not allow this request — run `sigil connect chatgpt` and allow plan use",
+        "the ChatGPT sign-in does not allow this request — run `sigil-agent connect chatgpt` and allow plan use",
     "model_not_found":
-        "that model is not offered to this ChatGPT account (404) — `sigil connections` lists the ones that are",
+        "that model is not offered to this ChatGPT account (404) — `sigil-agent connections` lists the ones that are",
 }
 
 
@@ -591,7 +591,7 @@ def _fail(status: int, body) -> Exception:
     if code == "subscription_sharing_unsupported_capability":
         return _terminal("plan usage does not support part of this request (%s)" % ((err or {}).get("param") or msg))
     if status == 401:
-        return _terminal("ChatGPT did not accept the sign-in (401) — run `sigil connect chatgpt`")
+        return _terminal("ChatGPT did not accept the sign-in (401) — run `sigil-agent connect chatgpt`")
     if status == 403:
         return _terminal("ChatGPT refused this request (403): %s" % (msg or "a policy or region restriction"))
     if status in _RESEND_STATUS or code in ("server_error", "rate_limit_exceeded"):
@@ -756,7 +756,7 @@ def _stream_once(body: dict, timeout) -> dict:
             # failing while the network comes back from sleep: all drops.
             raise ChatGPTDropped("chatgpt: the connection dropped (%s: %s)"
                                  % (type(e).__name__, str(e)[:200] or "no detail")) from e
-    raise _terminal("ChatGPT did not accept the sign-in (401) — run `sigil connect chatgpt`")
+    raise _terminal("ChatGPT did not accept the sign-in (401) — run `sigil-agent connect chatgpt`")
 
 
 def _stream(body: dict) -> dict:

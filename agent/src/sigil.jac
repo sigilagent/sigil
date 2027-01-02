@@ -302,7 +302,7 @@ def compile_skill(source: str, eject: bool = False, eject_path: str = "",
                   skill_dir: str = "", strict: bool = False,
                   ask: any = None, frontend: str = "", pre_spec: any = None,
                   adjudicate: bool = True) -> dict[str, any] {
-    # `sigil compile SKILL.md [-e [out.jac]]` — the fix-forward AI lift:
+    # `sigil-agent compile SKILL.md [-e [out.jac]]` — the fix-forward AI lift:
     # spec loop -> spine -> flows -> assemble -> autofix chain + gates +
     # bounded repair. Only `failed` (no runnable module) refuses to persist —
     # the CLI prints the explain note. Anything runnable is SET IN THE TREE

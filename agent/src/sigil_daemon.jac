@@ -3,8 +3,8 @@
 Sigil's scheduler, and later its channel bridges, need a process that outlives a
 command. This module is that process and the controls around it:
 
-    sigil daemon start | stop | restart | status | logs | run
-    sigil daemon install | uninstall        # launchd (macOS) / systemd (Linux)
+    sigil-agent daemon start | stop | restart | status | logs | run
+    sigil-agent daemon install | uninstall        # launchd (macOS) / systemd (Linux)
 
 `run` is the supervisor loop itself and blocks; `start` spawns it detached and
 returns. Everything else inspects or signals it through the pidfile under
@@ -243,22 +243,22 @@ def _claim_scheduler(poll_s: float = 2.0) -> any {
 }
 
 def daemon_run(interval_s: int = 30, max_ticks: int = 0) -> dict[str, any] {
-    # The supervisor. Blocks. `sigil daemon start` runs this detached.
+    # The supervisor. Blocks. `sigil-agent daemon start` runs this detached.
     #
     # Every unit of work runs in a fresh `jac run main.jac -- <cmd>` child, and
     # those commands are ordinary ones (`cron tick`, a fired job) — so without
     # this they would take the CLI's autostart and each tick would spawn ANOTHER
-    # Observatory. Measured before the flag: one `sigil daemon start` left two
+    # Observatory. Measured before the flag: one `sigil-agent daemon start` left two
     # supervisors racing for port 8199, and `serve stop` knows only one pidfile,
     # so the surplus could not be cleaned up. Set it in the environment, once,
     # here: every child the daemon ever spawns inherits it.
     #
-    # Started as the login service (`sigil daemon install`), the daemon is how
+    # Started as the login service (`sigil-agent daemon install`), the daemon is how
     # Sigil comes back after a reboot, and Sigil is the scheduler AND the
     # Observatory: the unit sets SIGIL_SERVICE_SERVE=1, so bring the Observatory
     # up here, before SIGIL_CHILD is set (ensure_server declines for a child).
     # It honours a deliberate `serve stop` and SIGIL_NO_SERVE like every other
-    # autostart. `sigil daemon start` by hand does not set the variable, so it
+    # autostart. `sigil-agent daemon start` by hand does not set the variable, so it
     # still starts the scheduler alone.
     if str(os.environ.get("SIGIL_SERVICE_SERVE") or "") == "1" {
         try {
@@ -277,7 +277,7 @@ def daemon_run(interval_s: int = 30, max_ticks: int = 0) -> dict[str, any] {
     }
     write_pidfile(DAEMON_PID);
     _write_state(interval_s);
-    _log("sigil daemon up — pid " + str(os.getpid()) + ", tick " + str(interval_s)
+    _log("sigil-agent daemon up — pid " + str(os.getpid()) + ", tick " + str(interval_s)
          + "s, graph " + graph_path());
     # `gateway_start` has been a declared hook event with no call site since
     # hooks shipped. The daemon coming up IS the gateway starting.
@@ -319,7 +319,7 @@ def daemon_run(interval_s: int = 30, max_ticks: int = 0) -> dict[str, any] {
         }
         clear_pidfile(DAEMON_PID);
         _clear_state();
-        _log("sigil daemon stopped");
+        _log("sigil-agent daemon stopped");
         if claim is not None {
             try { claim.close(); } except Exception as _clerr { }
         }
@@ -342,7 +342,7 @@ def scheduler_running() -> bool {
 
 # ---------------------------------------------------------------------------
 # Auto-start. A schedule someone set should run because they set it, not
-# because they also remembered `sigil daemon start` — so any ordinary CLI
+# because they also remembered `sigil-agent daemon start` — so any ordinary CLI
 # command brings the scheduler up if it is not up.
 #
 # Three things make that safe rather than annoying:
@@ -497,7 +497,7 @@ def daemon_start(interval_s: int = 30) -> dict[str, any] {
 }
 
 def daemon_stop(timeout_s: int = 30) -> dict[str, any] {
-    # Marked FIRST, and marked even when nothing was running: `sigil daemon stop`
+    # Marked FIRST, and marked even when nothing was running: `sigil-agent daemon stop`
     # means "stay stopped", and without the marker the very next CLI command
     # would start it straight back up.
     mark_stopped();
@@ -568,7 +568,7 @@ def daemon_logs(n: int = 40) -> str {
 # OS service integration — start at login, restart on crash
 # ---------------------------------------------------------------------------
 def _launcher() -> str {
-    # Prefer the `sigil` wrapper next to the project; it pins cwd and PATH the
+    # Prefer the `sigil` launcher next to the project (the file behind `sigil-agent`); it pins cwd and PATH the
     # same way an interactive run does. Fall back to the jac binary directly.
     cand = os.path.join(project_root(), "sigil");
     if os.path.exists(cand) { return cand; }

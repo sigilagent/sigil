@@ -153,7 +153,7 @@ def eject_agent(name: str, out_dir: str, signatures: list[str] = [],
         wanted = ", ".join(signatures) if signatures else "(any)";
         return {"ok": False, "path": "", "skills": [], "modules": 0,
                 "error": "no compiled skill to eject for " + wanted
-                         + " — `sigil library` lists what exists"};
+                         + " — `sigil-agent library` lists what exists"};
     }
     agent_name = str(name or str(rows[0]["signature"]));
     dest = Path(os.path.abspath(os.path.expanduser(out_dir)));

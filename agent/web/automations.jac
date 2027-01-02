@@ -330,7 +330,7 @@ def:pub AutomationsPage(route: list[str], go: Callable[[str], None], ask: Callab
     async def loadOv() {
         m: any = await call("overview", {});
         if m and (not m.error) {
-            # `scheduler` (if the overview grows it) also counts `sigil cron daemon`.
+            # `scheduler` (if the overview grows it) also counts `sigil-agent cron daemon`.
             ov = remember("automations.ov", {"daemon": bool(m.daemon or m.scheduler),
                                              "channels": list(m.channels) if m.channels else []});
         }
@@ -503,7 +503,7 @@ def:pub AutomationsPage(route: list[str], go: Callable[[str], None], ask: Callab
 
                 <section aria-labelledby="sched" className="flex flex-col gap-3">
                     <h2 id="sched" className="m-0 text-[15px] font-semibold">Schedules</h2>
-                    {(<Note text={"The daemon is not running, so " + ("the 1 armed schedule" if (len(armed) == 1) else ("the " + str(len(armed)) + " armed schedules")) + " will not fire. Start it in a terminal with: sigil daemon start"} tone="warn"/>) if daemonDown else None}
+                    {(<Note text={"The daemon is not running, so " + ("the 1 armed schedule" if (len(armed) == 1) else ("the " + str(len(armed)) + " armed schedules")) + " will not fire. Start it in a terminal with: sigil-agent daemon start"} tone="warn"/>) if daemonDown else None}
                     {(<Note text={err} tone="bad"/>) if err else None}
                     {(<Spinner label="Reading the schedules…"/>) if (not loaded) else None}
                     {(<Empty title="No schedules yet"

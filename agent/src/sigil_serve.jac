@@ -1,13 +1,13 @@
 """Observatory lifecycle — `serve start | stop | status | logs`.
 
 The scheduler has been a managed service since the daemon landed: start it, stop
-it, ask whether it is up. The Observatory never was. `sigil serve` occupied the
+it, ask whether it is up. The Observatory never was. `sigil-agent serve` occupied the
 terminal until Ctrl-C, so running the web UI meant either keeping a window open
 forever or reaching for `nohup … &` and `pkill -f observatory.jac` — which is
 exactly the "is anything actually running?" guesswork the daemon exists to end.
 
 This gives the server the same shape as the daemon, and reuses its mechanics:
-`start` spawns the ordinary foreground `sigil serve` DETACHED (start_new_session,
+`start` spawns the ordinary foreground `sigil-agent serve` DETACHED (start_new_session,
 output to a log file), so the supervisor that already knows how to align the
 guest root and reap the jac child is unchanged — it simply is not attached to a
 terminal. The prompt comes back immediately; nothing is streamed to it.
@@ -122,7 +122,7 @@ def serve_start(port: str = "", ready_timeout_s: int = 5) -> dict[str, any] {
     prt = str(port or DEFAULT_PORT);
     if serve_running() {
         return {"ok": False, "error": "already running (pid " + str(read_pid(SERVE_PID))
-                + ") on port " + serve_port() + " — `sigil serve stop` first"};
+                + ") on port " + serve_port() + " — `sigil-agent serve stop` first"};
     }
     owner = _port_owner(prt);
     if owner {
@@ -298,7 +298,7 @@ def serve_stop(timeout_s: int = 30) -> dict[str, any] {
         }
         if not _is_observatory(str(owner[1])) {
             return {"ok": False, "error": "port " + prt + " is held by pid " + str(owner[0])
-                    + ", which is not a sigil observatory — leaving it alone: "
+                    + ", which is not a sigil-agent observatory — leaving it alone: "
                     + str(owner[1])[:110]};
         }
         # An observatory we did not start (or lost the pidfile for): adopt and stop it.

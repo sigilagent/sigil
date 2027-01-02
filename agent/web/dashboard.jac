@@ -211,7 +211,7 @@ def:pub DashboardPage(ov: any, go: Callable[[str], None], ask: Callable[[str], N
                         <span className="w-[34px] h-[34px] rounded-[9px] bg-[#f87171]/15 text-[#f87171] flex items-center justify-center shrink-0"><Icon name="clock" size={17}/></span>
                         <div className="flex-[1_1_280px] min-w-0 flex flex-col gap-0.5">
                             <div className="font-medium">Schedules will not fire: the daemon is not running</div>
-                            <div className="text-[12.5px] text-muted">{str(len(armed)) + " schedules are armed. Start it with "}<span className="font-mono">sigil daemon start</span>.</div>
+                            <div className="text-[12.5px] text-muted">{str(len(armed)) + " schedules are armed. Start it with "}<span className="font-mono">sigil-agent daemon start</span>.</div>
                         </div>
                         <a href="#/settings/system" className={BTN2_SM + " no-underline"}>System</a>
                     </div>) if daemon_down else None}

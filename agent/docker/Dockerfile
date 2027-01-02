@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Sigil in a container — the one image behind the Windows pathway (install.ps1,
+# The Sigil agent in a container — the one image behind the Windows pathway (install.ps1,
 # docs/reference/windows.md) and the sandbox (tools/sandbox/run.sh).
 #
 #   ./docker/build.sh [tag]     # reads the jac pin and builds from the files git knows
@@ -27,6 +27,7 @@
 #                            project path — a volume. (.jac/data in the app holds
 #                            only Sigil's graph write lock; it stays in the image,
 #                            owned by jac, because a lock it cannot open fails open.)
+#   /opt/sigil-compiler      the compiler, `sigil` on PATH (when the build had one)
 #   /opt/sigil/app/src/crystallized
 #                            compiled skills: Sigil writes each one into the app
 #                            tree, where a replaced container would lose it while
@@ -36,14 +37,14 @@
 ARG JAC_VERSION=0.40.2
 FROM jaseci/jaclang:${JAC_VERSION}
 ARG JAC_VERSION
-# Links the published package (ghcr.io/sigilagent/sigil) to its repository.
+# Links the published package (ghcr.io/sigilagent/sigil-agent) to its repository.
 LABEL org.opencontainers.image.source="https://github.com/sigilagent/sigil" \
-      org.opencontainers.image.description="Sigil, the skill compiler, on jac ${JAC_VERSION}" \
+      org.opencontainers.image.description="The Sigil agent: SKILL.md in, compiled skills on one graph; on jac ${JAC_VERSION}" \
       org.opencontainers.image.licenses="MIT"
 
 USER root
 # ps and lsof: Sigil finds who holds a port with them (sigil_serve, main). python3:
-# compiled tools and model-written scripts call it by name. curl: `sigil login`
+# compiled tools and model-written scripts call it by name. curl: `sigil-agent login`
 # against a gateway. The base image runs as an unprivileged account and ships jac's
 # bundled bun without its exec bit in a root-owned tree, so `jac install` cannot
 # build the Observatory's web client until root fixes that here. It also leaves
@@ -57,11 +58,11 @@ RUN apt-get update \
     && chown -R jac:jac /opt/sigil /home/jac/.sigil "$JAC_CACHE_HOME/pg" "$JAC_CACHE_HOME/toolchains" /opt/jac/pg "$XDG_CACHE_HOME" \
     && printf '%s\n' \
         '#!/bin/sh' \
-        '# Sigil launcher shim (docker/Dockerfile), the image twin of install.sh step 4' \
+        '# Sigil agent launcher shim (docker/Dockerfile), the image twin of install.sh step 4' \
         'export SIGIL_PWD="${SIGIL_PWD:-$PWD}"' \
         'export SIGIL_JAC="${SIGIL_JAC:-/usr/local/bin/jac}"' \
         'cd /opt/sigil/app && exec ./sigil "$@"' \
-        > /usr/local/bin/sigil \
+        > /usr/local/bin/sigil-agent \
     && printf '%s\n' \
         '#!/bin/sh' \
         '# The container entrypoint (docker/Dockerfile). A container start is a boot:' \
@@ -73,9 +74,9 @@ RUN apt-get update \
         '# in the volume, and when its pid is taken here Postgres refuses to start.' \
         '# Nothing can be running on this volume yet: one container per volume.' \
         'rm -f "$JAC_CACHE_HOME"/pg/*/postmaster.pid' \
-        'exec sigil "$@"' \
+        'exec sigil-agent "$@"' \
         > /usr/local/bin/sigil-boot \
-    && chmod 0755 /usr/local/bin/sigil /usr/local/bin/sigil-boot
+    && chmod 0755 /usr/local/bin/sigil-agent /usr/local/bin/sigil-boot
 
 # The container is a machine of its own: the Observatory listens on every interface
 # so its published port reaches it, while its Host check still answers to localhost
@@ -93,6 +94,19 @@ USER jac
 WORKDIR /opt/sigil/app
 COPY --chown=jac:jac . /opt/sigil/app
 
+# The compiler, `sigil`, when docker/build.sh staged one: a program of its own,
+# read-only and on PATH, which the agent lowers through (src/sigil_compiler.jac).
+# A wrapper, not a link: its launcher finds its files beside $0.
+USER root
+RUN if [ -d compiler-dist ]; then \
+        mv compiler-dist /opt/sigil-compiler \
+        && chown -R root:root /opt/sigil-compiler \
+        && printf '#!/bin/sh\nexec /opt/sigil-compiler/sigil "$@"\n' > /usr/local/bin/sigil \
+        && chmod 0755 /usr/local/bin/sigil \
+        && sigil version; \
+    fi
+USER jac
+
 # The pin check, then everything jac.toml declares (Python deps land in the
 # project's .jac/venv, the Observatory's npm deps in .jac/client), then one CLI run
 # so its compile cache is in the image rather than in every container's first
@@ -108,7 +122,7 @@ RUN want="$(sed -n 's/^jac-version *= *"=*\([0-9][0-9.]*\)".*/\1/p' jac.toml | h
     && jac native build postgres \
     && cp -a "$(ls -d "$JAC_CACHE_HOME"/pg/dist/*/ | head -1)". /opt/jac/pg/ \
     && test -x /opt/jac/pg/bin/postgres \
-    && SIGIL_NO_DAEMON=1 SIGIL_NO_SERVE=1 sigil local help | grep -q "the skill compiler" \
+    && SIGIL_NO_DAEMON=1 SIGIL_NO_SERVE=1 sigil-agent local help | grep -q "^Sigil agent" \
     && rm -rf .jac/data/* "$JAC_CACHE_HOME"/pg/* /home/jac/.sigil/* /tmp/* \
     && mkdir -p .jac/data src/crystallized
 

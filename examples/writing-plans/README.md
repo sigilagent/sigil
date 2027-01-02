@@ -48,8 +48,8 @@ optional, but a node the walker must visit is not.
 ## Honest note on how this AG-IR was authored
 
 This AG-IR is **hand-authored** — it is the `agir` ingress path
-(`sigil register-skill ./writing-plans.agir agir`), not the output of
-`sigil compile ./SKILL.md`. It demonstrates the **AG-IR → runnable → local-8B** half
+(`sigil-agent register-skill ./writing-plans.agir agir`), not the output of
+`sigil-agent compile ./SKILL.md`. It demonstrates the **AG-IR → runnable → local-8B** half
 of the pipeline end to end, faithfully.
 
 The **automatic** `SKILL.md → AG-IR` compile of *this* skill — a judgment-heavy,
@@ -70,6 +70,6 @@ The `.jac` is the deterministic mechanical lowering of the `.agir` — regenerat
 any time:
 
 ```bash
-sigil register-skill ./writing-plans.agir agir      # onto Sigil's graph
+sigil-agent register-skill ./writing-plans.agir agir      # onto Sigil's graph
 # or lower it directly with the mechanical back-end (no model, no graph)
 ```

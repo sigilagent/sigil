@@ -19,14 +19,14 @@ model would skip is no longer skippable.
 
 ## How a request flows
 
-- **`sigil compile ./SKILL.md [-e out.jac]`** — the explicit path: compile a
+- **`sigil-agent compile ./SKILL.md [-e out.jac]`** — the explicit path: compile a
   skill onto the graph; `-e` also ejects one self-contained runnable program.
-- **`sigil solve "<task>"`** — the compiler applied at runtime: route the task
+- **`sigil-agent solve "<task>"`** — the compiler applied at runtime: route the task
   against the compiled-skill library (**HIT** — run it on the cheap model),
   compile a new skill for a new class of task (**MISS**), or recompile an
   existing one to cover a near-match (**PARTIAL**). See
   [memory-and-skills](memory-and-skills.md).
-- **Chat mode** (`sigil chat`) — a conversational agent over the same graph:
+- **Chat mode** (`sigil-agent chat`) — a conversational agent over the same graph:
   files, shell, web, cron, memory, skills, MCP, channels, parallel sub-agents.
   See [chat-and-tools](chat-and-tools.md).
 
@@ -50,11 +50,11 @@ so a `configure` change takes effect on the next turn with no restart.
 
 ## Interfaces
 
-- `sigil chat`, or just `sigil` — the conversational agent, full-screen (markdown,
-  live tool trace, inline approvals); `sigil chat --classic` for the inline REPL.
+- `sigil-agent chat`, or just `sigil-agent` — the conversational agent, full-screen (markdown,
+  live tool trace, inline approvals); `sigil-agent chat --classic` for the inline REPL.
 - `sigil <command>` — one-shot CLI (`solve`, `soul`, `configure`, `cron`, `channel`,
-  `docs`, `models`, `teach`, `recall`, …). Run `sigil` with no args for the full list.
-- `sigil serve` (= `jac start observatory.jac`) — the full-stack server: REST API + the Observatory web UI
+  `docs`, `models`, `teach`, `recall`, …). Run `sigil-agent` with no args for the full list.
+- `sigil-agent serve` (= `jac start observatory.jac`) — the full-stack server: REST API + the Observatory web UI
   (see below), plus the `api_inbound` webhook for channels.
 
 ## The Observatory
@@ -77,7 +77,7 @@ The web console has three places, in its top bar:
   connected, press `/` to search for any step or action, right-click anything, and
   hover a carry to light up which steps write and read it. The side panel edits the
   selected step, the carries and types, the tools' code and the raw YAML (both
-  ways). **Validate** runs the same gate as `sigil gate`, **Save** gates and then
+  ways). **Validate** runs the same gate as `sigil-agent gate`, **Save** gates and then
   registers the next version, and **Run** saves and runs it, lighting each step as
   the agent reaches it. Every edit is one undo step, and unsaved work is kept per
   agent in the browser.
@@ -89,7 +89,7 @@ The web console has three places, in its top bar:
   through its `agir_read` / `agir_edit` / `agir_write` tools, each write gated) or
   an authoring agent: the built-in Claude Code runner or any ACP agent Sigil knows
   (see [Authoring agents](skill-compilation.md)). An authoring agent works on a
-  scratch copy as `agent.ir`, may edit only there and run only `sigil gate`, and
+  scratch copy as `agent.ir`, may edit only there and run only `sigil-agent gate`, and
   shows its tool calls as it goes. Nothing reaches the library until you press
   **Save**.
 - **Dashboard** — what needs you (approvals, failing skills or schedules, unfaithful
@@ -105,4 +105,4 @@ The console answers from the running server itself, on the same graph as the CLI
 so pages load in milliseconds and what the CLI or the daemon writes shows up on the
 next request. A compile still runs as its own background job, so a long compile
 never holds the server. `SIGIL_API_SUBPROCESS=1` (set where the server starts) goes
-back to answering each request in a fresh `sigil api` process.
+back to answering each request in a fresh `sigil-agent api` process.

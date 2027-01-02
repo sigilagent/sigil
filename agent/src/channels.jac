@@ -105,7 +105,7 @@ def inbound(channel: str, peer: str, text: str, thread_id: str = "") -> dict[str
     # part of the routing key (per OpenClaw's dm_scope). The reply threads under
     # the inbound message so thread_id round-trips.
     #
-    # Each channel conversation is an ongoing chat with the agent `sigil chat`
+    # Each channel conversation is an ongoing chat with the agent `sigil-agent chat`
     # talks to, not a fresh task per message: a message is answered knowing what
     # was said before on this channel, and the agent reaches compiled skills as
     # its tools.

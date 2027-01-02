@@ -35,7 +35,7 @@ glob COMMANDS: list[any] = [
       ["jail", "file tools jailed to the workspace"],
       ["docker", "shell runs in a container"]]],
     ["/cron", "list scheduled jobs", []],
-    ["/connect [provider]", "connect a model provider (same as `sigil connect`)",
+    ["/connect [provider]", "connect a model provider (same as `sigil-agent connect`)",
      [["chatgpt", "sign in; your ChatGPT plan pays"],
       ["claude-code", "your Claude subscription, via the claude CLI"],
       ["openrouter", "sign in; one key, many models"],

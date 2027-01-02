@@ -63,7 +63,7 @@ test "the compiled-module driver installs the claude-cc provider when needed" {
 }
 
 # --- cross-process write serialization -------------------------------------
-# 8 concurrent `sigil teach` used to leave 3 processes dead in
+# 8 concurrent `sigil-agent teach` used to leave 3 processes dead in
 # "WriteConflict: anchor <soul> changed concurrently (expected v3, found v4)"
 # — each having already printed its success line. These cover the seam that
 # ended it; the race itself is only reproducible across real processes.

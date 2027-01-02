@@ -1,6 +1,6 @@
 # Tests for sigil_workspace — annex of sigil_workspace.jac (`jac test sigil_workspace.jac`).
 # Exercises path resolution, the exec-approval gate, never-killed shell jobs, the
-# in-process `sigil compile` route, and the SSRF guard. No model.
+# in-process `sigil-agent compile` route, and the SSRF guard. No model.
 
 import os;
 import tempfile;
@@ -106,24 +106,24 @@ test "exec: ws_kill stops a job, ws_jobs lists it" {
     assert "already finished" in ws_kill(jid);
 }
 
-test "exec: `sigil solve` is intercepted, never shelled out" {
+test "exec: `sigil-agent solve` is intercepted, never shelled out" {
     configure("workspace", tempfile.mkdtemp());
     configure("sandbox", "off");
     approvals_set("full", "off");
     # a shelled-out solve would boot a second agent against the same database;
     # the redirect names the tool that runs skills in THIS process.
-    out = ws_exec("sigil solve \"fetch the news\" hackernews_relevant_posts");
+    out = ws_exec("sigil-agent solve \"fetch the news\" hackernews_relevant_posts");
     assert "use_skill" in out, out;
     assert "[job " not in out, out;
 }
 
-test "exec: `sigil compile` is routed in-process, never shelled out" {
+test "exec: `sigil-agent compile` is routed in-process, never shelled out" {
     configure("workspace", tempfile.mkdtemp());
     configure("sandbox", "off");
     approvals_set("full", "off");
-    # the in-process compiler answers for a missing file; a shelled-out `sigil`
+    # the in-process compiler answers for a missing file; a shelled-out `sigil-agent`
     # would have produced a job report (or a not-found exit) instead.
-    out = ws_exec("sigil compile /nope/missing-skill.md");
+    out = ws_exec("sigil-agent compile /nope/missing-skill.md");
     assert "no such file" in out, out;
     assert "[job " not in out, out;
     # same answer through the tool the agent is supposed to call directly
@@ -188,7 +188,7 @@ test "web_search: claude is only reached in claude mode, and the message says so
     os.environ.pop("SIGIL_CHATGPT_SEARCH", None);
     assert "claude mode" in out, out;
     assert "BRAVE_API_KEY" in out and "FIRECRAWL_API_KEY" in out, out;
-    assert "sigil connect tavily" in out and "serper" in out, out;   # the no-key sign-ins are offered
+    assert "sigil-agent connect tavily" in out and "serper" in out, out;   # the no-key sign-ins are offered
     assert "perplexity" in out and "ChatGPT" in out, out;
     assert "web_fetch" in out, out;          # still says what DOES work without a key
 }

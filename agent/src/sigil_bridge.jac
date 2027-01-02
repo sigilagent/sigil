@@ -8,7 +8,7 @@ The awkward constraint shapes the whole design: **a bridge may not answer the
 message itself.** A long-lived jac process serves the graph it loaded at startup,
 so a bridge that called `inbound()` in-process would answer out of a snapshot —
 memory taught an hour ago missing, a skill compiled since invisible. Every
-message is handed to a fresh `sigil channel inbound` subprocess instead, which
+message is handed to a fresh `sigil-agent channel inbound` subprocess instead, which
 reads the current graph, and the bridge only moves bytes.
 
 That costs one process start per message. It buys an agent that knows what it
@@ -562,10 +562,10 @@ def bridge_webhook(channel: str, cfg: dict[str, any], port: int) -> dict[str, an
 }
 
 def bridge_run(name: str, port: int = 0, max_rounds: int = 0) -> dict[str, any] {
-    # One channel's transport, in the foreground. `sigil channel run <name>`.
+    # One channel's transport, in the foreground. `sigil-agent channel run <name>`.
     cfg = channel_config(name);
     if not cfg["found"] {
-        return {"ok": False, "error": "no such channel '" + name + "' — sigil channel connect <name> <kind>"};
+        return {"ok": False, "error": "no such channel '" + name + "' — sigil-agent channel connect <name> <kind>"};
     }
     if not cfg["enabled"] {
         return {"ok": False, "error": "channel '" + name + "' is disabled"};

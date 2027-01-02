@@ -6,7 +6,7 @@ The Observatory has never shown the agent. Measured three ways:
     running server reports `skills: 0, memories: []`
   · `POST /walker/api_teach` returns "remembered" — and the fact appears in no
     anchor in the store, so anything done in the web UI was discarded
-  · `sigil serve` never even ran the guest-root alignment `src/main.jac` provides,
+  · `sigil-agent serve` never even ran the guest-root alignment `src/main.jac` provides,
     because the launcher exec'd `jac start` directly
 
 Root alignment alone does not fix it: a server booted with `__guest__` already
@@ -22,7 +22,7 @@ On jac 0.37 the server shares the CLI's store, and the split was only ever the
 root: an anonymous request runs as `__guest__`, whose root is an empty graph of
 its own. So `report_for` now answers in the server's own request context
 (`api_local`), on the superroot every CLI command uses, through the same table
-the CLI's `sigil api` runs (src/sigil_api_dispatch.jac). jac commits the request's
+the CLI's `sigil-agent api` runs (src/sigil_api_dispatch.jac). jac commits the request's
 writes when it ends, and the next request reads what any other process wrote
 since. A request takes milliseconds. `api_call` stays for SIGIL_API_SUBPROCESS=1,
 the escape hatch if a store ever disagrees again.
@@ -129,7 +129,7 @@ def in_process() -> bool {
 def api_local(name: str, args: dict[str, any]) -> dict[str, any] {
     # api_call's answer without the process: the same table, run here, and put
     # through the same JSON encoding, so a client sees exactly what the CLI's
-    # `sigil api` would have printed.
+    # `sigil-agent api` would have printed.
     #
     # It runs on the superroot, the root every CLI command uses. A request from
     # the browser arrives as jac's anonymous `__guest__` user, whose root is a
@@ -159,7 +159,7 @@ def api_local(name: str, args: dict[str, any]) -> dict[str, any] {
 # Only this machine's own pages may drive the agent.
 #
 # The endpoints run tools, register commands and rewrite the graph, and they are
-# `walker:pub` (no login) so the Observatory and the `sigil` gateway can call
+# `walker:pub` (no login) so the Observatory and the `sigil-agent` gateway can call
 # them. What stops another website from calling them through your browser is
 # this check, made before a request does anything:
 #   - Sec-Fetch-Site `cross-site` / `same-site`: the request came from another
@@ -171,7 +171,7 @@ def api_local(name: str, args: dict[str, any]) -> dict[str, any] {
 #     becomes "same-origin" with this server.
 # CORS cannot do this job: it hides a response from the page that asked, but a
 # POST that needs no preflight (no Content-Type, or a form) still runs.
-# Clients that are not browsers (the `sigil` gateway, curl) send none of these
+# Clients that are not browsers (the `sigil-agent` gateway, curl) send none of these
 # headers and pass on a loopback Host. The page at local.sigilagent.com embeds
 # the Observatory rather than calling it, so the requests it causes are the
 # Observatory's own, same-origin, and pass too.

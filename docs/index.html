@@ -516,7 +516,7 @@
           <span class="hero-install-label">Compile a skill</span>
           <div class="code" data-code>
             <div class="code-head"><div class="dots"><i></i><i></i><i></i></div><span class="lbl">your terminal</span><button class="copy-btn">Copy</button></div>
-<pre><code><span class="k">sigil</span> compile ./SKILL.md <span class="p">-e</span> agent.jac
+<pre><code><span class="k">sigil-agent</span> compile ./SKILL.md <span class="p">-e</span> agent.jac
 ./agent.jac <span class="s">"extract the tables from report.pdf"</span></code></pre>
           </div>
           <p class="hero-tag" style="margin:10px 0 0">No API key? <a href="#claude" style="color:var(--cyan)">Compile on the Claude Code CLI you already have</a> — and serve the skills back to it as tools.</p>
@@ -532,17 +532,17 @@
           </div>
           <div class="oneliner" data-code data-inst-panel="curl">
             <span class="pr">$</span>
-            <div class="ol-scroll"><pre><code>curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | bash</code></pre></div>
+            <div class="ol-scroll"><pre><code>curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | bash -s -- --agent</code></pre></div>
             <button class="copy-btn">Copy</button>
           </div>
           <div class="oneliner" data-code data-inst-panel="npm" hidden>
             <span class="pr">$</span>
-            <div class="ol-scroll"><pre><code>npm install -g @sigilagent/sigil</code></pre></div>
+            <div class="ol-scroll"><pre><code>npm install -g @sigilagent/sigil-agent</code></pre></div>
             <button class="copy-btn">Copy</button>
           </div>
           <div class="oneliner" data-code data-inst-panel="windows" hidden>
             <span class="pr">PS&gt;</span>
-            <div class="ol-scroll"><pre><code>irm https://github.com/sigilagent/sigil/releases/latest/download/install.ps1 | iex</code></pre></div>
+            <div class="ol-scroll"><pre><code>$env:SIGIL_AGENT = '1'; irm https://github.com/sigilagent/sigil/releases/latest/download/install.ps1 | iex</code></pre></div>
             <button class="copy-btn">Copy</button>
           </div>
         </div>
@@ -570,7 +570,7 @@
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:22px;max-width:1040px;margin:0 auto">
       <figure style="margin:0">
-        <img src="assets/term-compile.svg" alt="sigil compile — the live build view" style="width:100%;border-radius:14px;display:block"/>
+        <img src="assets/term-compile.svg" alt="sigil-agent compile — the live build view" style="width:100%;border-radius:14px;display:block"/>
         <figcaption style="text-align:center;color:var(--muted);font-size:14px;margin-top:12px"><b style="color:var(--text)">Compiling</b> is a live build view — every stage, with counts and timing.</figcaption>
       </figure>
       <figure style="margin:0">
@@ -631,18 +631,18 @@
         <div class="code-head"><div class="dots"><i></i><i></i><i></i></div><span class="lbl">1 · compile on your subscription</span><button class="copy-btn">Copy</button></div>
 <pre><code><span class="c"># every model tier runs on the claude CLI — no ANTHROPIC_API_KEY,</span>
 <span class="c"># no proxy, no second auth</span>
-<span class="k">sigil</span> <span class="p">--claude</span> compile ./SKILL.md
+<span class="k">sigil-agent</span> <span class="p">--claude</span> compile ./SKILL.md
 
 <span class="c"># opt-in: let an agent author the typed IR itself, against the</span>
 <span class="c"># compile oracle — grounded spec loop and gate battery still run</span>
-<span class="k">sigil</span> <span class="p">--claude</span> compile ./SKILL.md <span class="p">--agent</span></code></pre>
+<span class="k">sigil-agent</span> <span class="p">--claude</span> compile ./SKILL.md <span class="p">--agent</span></code></pre>
       </div>
 
       <div class="code" data-code>
         <div class="code-head"><div class="dots"><i></i><i></i><i></i></div><span class="lbl">2 · serve the skills back to it</span><button class="copy-btn">Copy</button></div>
 <pre><code><span class="c"># one MCP tool per compiled skill, triggered by the skill's own</span>
 <span class="c"># `description:` frontmatter — the "use when…" line you wrote</span>
-claude mcp add sigil <span class="p">--</span> <span class="k">sigil</span> mcp-serve
+claude mcp add sigil <span class="p">--</span> <span class="k">sigil-agent</span> mcp-serve
 
 <span class="c"># Claude then calls skill_clean_csv, skill_writing_plans, …</span>
 <span class="c"># and the harness — not the model — guarantees the steps</span></code></pre>
@@ -853,10 +853,10 @@ claude mcp add sigil <span class="p">--</span> <span class="k">sigil</span> mcp-
       <div class="code" data-code>
         <div class="code-head"><div class="dots"><i></i><i></i><i></i></div><span class="lbl">compile a skill</span><button class="copy-btn">Copy</button></div>
 <pre><code><span class="c"># the gated pipeline: spec loop → views → gates → compiled skill</span>
-<span class="k">sigil</span> compile ./SKILL.md
+<span class="k">sigil-agent</span> compile ./SKILL.md
 
 <span class="c"># …and eject ONE self-contained runnable program</span>
-<span class="k">sigil</span> compile ./SKILL.md <span class="p">-e</span> agent.jac
+<span class="k">sigil-agent</span> compile ./SKILL.md <span class="p">-e</span> agent.jac
 ./agent.jac <span class="s">"extract the tables from report.pdf"</span>
 
 <span class="c"># the harness is the discipline: pick any execution model</span>
@@ -866,14 +866,14 @@ claude mcp add sigil <span class="p">--</span> <span class="k">sigil</span> mcp-
       <div class="code" data-code>
         <div class="code-head"><div class="dots"><i></i><i></i><i></i></div><span class="lbl">skills &amp; tools, three ingress forms</span><button class="copy-btn">Copy</button></div>
 <pre><code><span class="c"># plain Markdown: the compiler runs</span>
-<span class="k">sigil</span> register-skill ./my-skill/SKILL.md
+<span class="k">sigil-agent</span> register-skill ./my-skill/SKILL.md
 
 <span class="c"># a hand-authored AG-IR (no model call) · a precompiled module</span>
-<span class="k">sigil</span> register-skill ./procedure.agir <span class="p">agir</span>
-<span class="k">sigil</span> register-skill ./skills/report_v1.jac <span class="p">osp</span>
+<span class="k">sigil-agent</span> register-skill ./procedure.agir <span class="p">agir</span>
+<span class="k">sigil-agent</span> register-skill ./skills/report_v1.jac <span class="p">osp</span>
 
 <span class="c"># MCP servers: the compiler binds their tools into new skills</span>
-<span class="k">sigil</span> add-mcp github stdio gh-mcp</code></pre>
+<span class="k">sigil-agent</span> add-mcp github stdio gh-mcp</code></pre>
       </div>
     </div>
 
@@ -881,20 +881,20 @@ claude mcp add sigil <span class="p">--</span> <span class="k">sigil</span> mcp-
       <div class="code" data-code>
         <div class="code-head"><div class="dots"><i></i><i></i><i></i></div><span class="lbl">no API key: compile on Claude Code</span><button class="copy-btn">Copy</button></div>
 <pre><code><span class="c"># every model tier runs on the claude CLI you already have</span>
-<span class="k">sigil</span> <span class="p">--claude</span> compile ./SKILL.md
+<span class="k">sigil-agent</span> <span class="p">--claude</span> compile ./SKILL.md
 
 <span class="c"># opt-in: an agent authors the AG-IR against the compile oracle,</span>
 <span class="c"># keeping the grounded spec loop and the whole gate battery</span>
-<span class="k">sigil</span> <span class="p">--claude</span> compile ./SKILL.md <span class="p">--agent</span>
+<span class="k">sigil-agent</span> <span class="p">--claude</span> compile ./SKILL.md <span class="p">--agent</span>
 
 <span class="c"># the oracle is a command — for a hand-written IR, or CI</span>
-<span class="k">sigil</span> gate agent.ir</code></pre>
+<span class="k">sigil-agent</span> gate agent.ir</code></pre>
       </div>
 
       <div class="code" data-code>
         <div class="code-head"><div class="dots"><i></i><i></i><i></i></div><span class="lbl">…then serve the skills back to it</span><button class="copy-btn">Copy</button></div>
 <pre><code><span class="c"># one MCP tool per compiled skill, triggered by its own description</span>
-claude mcp add sigil <span class="p">--</span> <span class="k">sigil</span> mcp-serve
+claude mcp add sigil <span class="p">--</span> <span class="k">sigil-agent</span> mcp-serve
 
 <span class="c"># Claude Code decides WHEN. The compiled harness decides HOW —</span>
 <span class="c"># inside the tool call there is no prompt left to drift from.</span></code></pre>
@@ -911,7 +911,7 @@ claude mcp add sigil <span class="p">--</span> <span class="k">sigil</span> mcp-
     <div class="section-head">
       <div class="kicker">Download &amp; install</div>
       <h2 class="section-title">One command. The compiler and the whole agent.</h2>
-      <p>The installer pulls the self-contained <code>jac</code> runtime, fetches Sigil, provisions its one compiler dependency, and drops a <code>sigil</code> launcher on your PATH. No root, no <code>pip install</code>, safe to re-run. Prefer npm? <code>@sigilagent/sigil</code> runs this same installer the first time you launch it, pinned to its own release.</p>
+      <p>The installer puts the compiler, <code>sigil</code>, on your PATH, then hands over to the agent&#39;s installer: it pulls the self-contained <code>jac</code> runtime, fetches the agent, provisions what it needs, and drops a <code>sigil-agent</code> launcher beside it. No root, no <code>pip install</code>, safe to re-run. Prefer npm? <code>@sigilagent/sigil-agent</code> runs the agent&#39;s installer the first time you launch it, pinned to its own release. Without <code>--agent</code> you get the compiler alone.</p>
     </div>
 
     <div data-installer>
@@ -926,7 +926,7 @@ claude mcp add sigil <span class="p">--</span> <span class="k">sigil</span> mcp-
       <div data-inst-panel="curl">
         <div class="oneliner" data-code>
           <span class="pr">$</span>
-          <div class="ol-scroll"><pre><code>curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | bash</code></pre></div>
+          <div class="ol-scroll"><pre><code>curl -fsSL https://github.com/sigilagent/sigil/releases/latest/download/install.sh | bash -s -- --agent</code></pre></div>
           <button class="copy-btn">Copy</button>
         </div>
         <p class="oneliner-note">installs to <code style="color:var(--muted)">~/.sigil/app</code> · override with <code style="color:var(--muted)">SIGIL_HOME</code>, <code style="color:var(--muted)">SIGIL_BIN_DIR</code>, <code style="color:var(--muted)">SIGIL_REF</code></p>
@@ -934,18 +934,18 @@ claude mcp add sigil <span class="p">--</span> <span class="k">sigil</span> mcp-
       <div data-inst-panel="npm" hidden>
         <div class="oneliner" data-code>
           <span class="pr">$</span>
-          <div class="ol-scroll"><pre><code>npm install -g @sigilagent/sigil</code></pre></div>
+          <div class="ol-scroll"><pre><code>npm install -g @sigilagent/sigil-agent</code></pre></div>
           <button class="copy-btn">Copy</button>
         </div>
-        <p class="oneliner-note">first <code style="color:var(--muted)">sigil</code> run installs the matching release to <code style="color:var(--muted)">~/.sigil/app</code> · upgrade with <code style="color:var(--muted)">npm update -g @sigilagent/sigil</code></p>
+        <p class="oneliner-note">first <code style="color:var(--muted)">sigil-agent</code> run installs the matching release to <code style="color:var(--muted)">~/.sigil/app</code> · upgrade with <code style="color:var(--muted)">npm update -g @sigilagent/sigil-agent</code></p>
       </div>
       <div data-inst-panel="windows" hidden>
         <div class="oneliner" data-code>
           <span class="pr">PS&gt;</span>
-          <div class="ol-scroll"><pre><code>irm https://github.com/sigilagent/sigil/releases/latest/download/install.ps1 | iex</code></pre></div>
+          <div class="ol-scroll"><pre><code>$env:SIGIL_AGENT = '1'; irm https://github.com/sigilagent/sigil/releases/latest/download/install.ps1 | iex</code></pre></div>
           <button class="copy-btn">Copy</button>
         </div>
-        <p class="oneliner-note">runs Sigil in Docker Desktop or WSL2 and adds a <code style="color:var(--muted)">sigil</code> command · <a href="reference/windows.html" style="color:var(--muted)">details</a></p>
+        <p class="oneliner-note">installs <code style="color:var(--muted)">sigil.exe</code>, runs the agent in Docker Desktop or WSL2 and adds a <code style="color:var(--muted)">sigil-agent</code> command · <a href="reference/windows.html" style="color:var(--muted)">details</a></p>
       </div>
     </div>
 
@@ -953,7 +953,7 @@ claude mcp add sigil <span class="p">--</span> <span class="k">sigil</span> mcp-
       <div class="what"><div class="k">01</div><h4>Native runtime</h4><p>Installs one small self-contained program; no Python, no dependencies to manage.</p></div>
       <div class="what"><div class="k">02</div><h4>Fetches Sigil</h4><p>Clones the source into <code>~/.sigil/app</code> (or a tarball if you have no git).</p></div>
       <div class="what"><div class="k">03</div><h4>Provisions dependencies</h4><p>One <code>jac install</code>: the model backend (litellm), the compiler's PyYAML, and the chat REPL.</p></div>
-      <div class="what"><div class="k">04</div><h4>Puts <code>sigil</code> on PATH</h4><p>A launcher so <code>sigil serve</code> / <code>sigil solve</code> work from anywhere.</p></div>
+      <div class="what"><div class="k">04</div><h4>Puts <code>sigil</code> and <code>sigil-agent</code> on PATH</h4><p>The compiler, and a launcher so <code>sigil-agent serve</code> / <code>sigil-agent solve</code> work from anywhere.</p></div>
     </div>
 
     <details class="manual">
@@ -996,23 +996,23 @@ jac run --no-serve src/main.jac -- setup</code></pre>
       <div class="code" data-code>
         <div class="code-head"><div class="dots"><i></i><i></i><i></i></div><span class="lbl">your terminal</span><button class="copy-btn">Copy</button></div>
 <pre><code><span class="c"># first time: the frontier compiles a skill for this class of task</span>
-<span class="k">sigil</span> solve <span class="s">"turn report.pdf into a clean CSV"</span>
+<span class="k">sigil-agent</span> solve <span class="s">"turn report.pdf into a clean CSV"</span>
 
 <span class="c"># a similar ask is a HIT: it runs the compiled skill on the small model</span>
-<span class="k">sigil</span> solve <span class="s">"pull the tables out of invoice.pdf"</span>
+<span class="k">sigil-agent</span> solve <span class="s">"pull the tables out of invoice.pdf"</span>
 
 <span class="c"># the compiled skills with run stats, and everything else it knows</span>
-<span class="k">sigil</span> library
-<span class="k">sigil</span> soul
-<span class="k">sigil</span> teach <span class="s">"always give me CSV with a header row"</span></code></pre>
+<span class="k">sigil-agent</span> library
+<span class="k">sigil-agent</span> soul
+<span class="k">sigil-agent</span> teach <span class="s">"always give me CSV with a header row"</span></code></pre>
       </div>
 
       <div class="two-col">
         <div>
           <h3 style="font-size:18px;margin-bottom:14px">Three ways to run it</h3>
           <div class="status-panel" style="padding:22px 20px">
-            <p><strong style="color:var(--text)">In your terminal.</strong> <code>sigil compile</code> a skill, or <code>sigil solve "…"</code> and let it compile on demand.</p>
-            <p style="margin-top:12px"><strong style="color:var(--text)">As a dashboard.</strong> Run <code>sigil serve</code> for a live web view; watch it compile and run every skill, in your browser.</p>
+            <p><strong style="color:var(--text)">In your terminal.</strong> <code>sigil-agent compile</code> a skill, or <code>sigil-agent solve "…"</code> and let it compile on demand.</p>
+            <p style="margin-top:12px"><strong style="color:var(--text)">As a dashboard.</strong> Run <code>sigil-agent serve</code> for a live web view; watch it compile and run every skill, in your browser.</p>
             <p style="margin-top:12px"><strong style="color:var(--text)">Standalone.</strong> Eject a skill to one file and run it anywhere, no sigil installed at all.</p>
           </div>
         </div>
