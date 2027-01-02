@@ -44,11 +44,11 @@ runs:
   - id: person_says_abort
     human: [abort]
     expect:
-      fault: true
+      fault: "unrecovered failure: 'submit' failed"
   - id: no_reply
     human: [null]
     expect:
-      fault: true
+      fault: "unrecovered failure: 'submit' failed"
   - id: nobody_to_ask
     expect:
-      fault: true
+      fault: "unrecovered failure: 'submit' failed"

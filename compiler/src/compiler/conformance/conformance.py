@@ -9,7 +9,8 @@ scripted answers, and is compared against the same expectations:
     snapshot   the final value of the carries named in `observe`
     files      the exact content of files the run must leave behind
     prompts    text that must appear in what a model slot was sent
-    fault      the run must abort (ais-spec §10.1) instead of reaching RETURN
+    fault      the run must abort (ais-spec §10.1) instead of reaching RETURN, with a
+               fault whose message contains this text ("route dead-end")
 
 A run may also script a person (`human:`, for ESCALATE): the replies in order, null
 for no reply. A run without it has no person to ask. Both reach every backend the
@@ -33,10 +34,17 @@ of RETURN: a COMPUTE whose tool receives the observed carries and writes them to
 snapshot.json. It is an ordinary tool call, so it also holds every backend to the
 tool boundary (ais-spec §7.7): what the tool receives must serialize to the same JSON.
 
+A fault is the program aborting, and only that. A backend or harness that breaks
+(a lowering that does not compile, a TypeError in the runtime, a scripted model with
+no replies left, a run that never finishes) has CRASHED: the runner reports that as
+`crash`, and a crash fails every run, whatever the run expects. A run that expects a
+fault names it, and a fault with another message fails too.
+
 A backend that is known not to conform to a case is listed under the case's
-`known_divergence`, with the reason. The runners then REQUIRE it to fail: when the
-backend is fixed the case starts failing until the entry is removed, so the list
-cannot go stale.
+`known_divergence`, with the reason, and optionally the text its differences must
+show (`{reason: ..., shows: [...]}`). The runners then REQUIRE it to fail, the way
+recorded: when the backend is fixed the case starts failing until the entry is
+removed, so the list cannot go stale. A crash is never a known divergence.
 
 Standard library and PyYAML only.
 """
@@ -63,6 +71,7 @@ SNAPSHOT_NODE = "zz_snapshot"
 SNAPSHOT_FILE = "snapshot.json"
 MODEL_OPCODES = ("SELECT", "EXTRACT", "MUTATE", "GENERATE", "DELEGATE")
 BACKENDS = ("adk", "openai-agents", "maf", "jac")
+CRASHED = "the backend crashed, which no run expects"
 
 
 def load_cases() -> list[dict]:
@@ -70,20 +79,37 @@ def load_cases() -> list[dict]:
     out = []
     for path in sorted(glob.glob(os.path.join(CASES_DIR, "*.yaml"))):
         with open(path, encoding="utf-8") as f:
-            c = yaml.safe_load(f)
-        c["path"] = path
-        c.setdefault("name", os.path.splitext(os.path.basename(path))[0])
-        c.setdefault("observe", [])
-        c.setdefault("known_divergence", {})
-        for r in c["runs"]:
-            r.setdefault("task", "go")
-            r.setdefault("params", {})
-            r.setdefault("files", {})
-            r.setdefault("calls", [])
-            r.setdefault("expect", {})
-            r.setdefault("human", None)
-        out.append(c)
+            out.append(read_case(yaml.safe_load(f), path))
     return out
+
+
+def read_case(c: dict, path: str) -> dict:
+    """One case as load_cases() gives it: defaults filled in, and refused when it says
+    something the runners cannot hold a backend to."""
+    c["path"] = path
+    c.setdefault("name", os.path.splitext(os.path.basename(path))[0])
+    c.setdefault("observe", [])
+    c["known_divergence"] = c.get("known_divergence") or {}
+    for r in c["runs"]:
+        r.setdefault("task", "go")
+        r.setdefault("params", {})
+        r.setdefault("files", {})
+        r.setdefault("calls", [])
+        r.setdefault("expect", {})
+        r.setdefault("human", None)
+        fault = r["expect"].get("fault")
+        if "fault" in r["expect"] and (not isinstance(fault, str) or not fault.strip()):
+            raise ValueError(
+                f"{os.path.basename(path)}: run {r.get('id')}: `fault:` names the fault "
+                f"the run must end in, as text its message contains (`fault: route "
+                f"dead-end`), not {fault!r}: any failure at all would pass")
+    for b, d in c["known_divergence"].items():
+        if not (isinstance(d, str) and d.strip()) and not (
+                isinstance(d, dict) and str(d.get("reason") or "").strip()
+                and isinstance(d.get("shows", []), list)):
+            raise ValueError(f"{os.path.basename(path)}: known_divergence[{b}] is a "
+                             f"reason, or {{reason: ..., shows: [text, ...]}}")
+    return c
 
 
 def run_ids() -> list[tuple[str, str]]:
@@ -222,7 +248,7 @@ def expected(case: dict, run: dict) -> dict:
     snapshot instruction is visited whenever RETURN is."""
     exp = copy.deepcopy(run.get("expect") or {})
     if exp.get("fault"):
-        return {"fault": True}
+        return {"fault": str(exp["fault"])}
     visits = {nid: 0 for nid in node_ids(case)}
     visits.update({str(k): int(v) for k, v in (exp.get("visits") or {}).items()})
     ir = _ir(case)
@@ -251,12 +277,19 @@ def read_snapshot(cwd: str):
 
 def compare(exp: dict, got: dict) -> list[str]:
     """Differences between what a run must do and what a backend did, as sentences.
-    `got` is {fault, visits, snapshot, files, prompts}: prompts maps a slot to the text
-    of everything it was sent, files maps a name to its content (or None if absent)."""
+    `got` is {crash, fault, visits, snapshot, files, prompts}: crash is set when the
+    backend or the harness broke (never a fault, whatever the run expects), fault is the
+    message of the fault the program aborted with, prompts maps a slot to the text of
+    everything it was sent, files maps a name to its content (or None if absent)."""
     out: list[str] = []
+    if got.get("crash"):
+        return [f"{CRASHED}: {str(got.get('crash'))[:2000]}"]
     if exp.get("fault"):
+        want, fault = str(exp["fault"]), str(got.get("fault") or "")
         if not got.get("fault"):
-            out.append("expected the run to fault (ais-spec §10.1); it completed")
+            out.append(f"expected the run to fault with {want!r} (ais-spec §10.1); it completed")
+        elif want not in fault:
+            out.append(f"expected the run to fault with {want!r}; it faulted with: {fault[:600]}")
         return out
     if got.get("fault"):
         return [f"the run faulted: {str(got.get('fault'))[:400]}"]
@@ -290,13 +323,21 @@ def compare(exp: dict, got: dict) -> list[str]:
 
 def verdict(case: dict, backend: str, diffs: list[str]) -> tuple[bool, str]:
     """(passed, message) for one backend on one run, honouring known_divergence: a
-    listed backend passes only by FAILING the comparison."""
-    reason = (case.get("known_divergence") or {}).get(backend)
-    if reason:
-        if diffs:
-            return True, f"known divergence ({reason}): " + "; ".join(diffs)
-        return False, (f"{backend} now conforms to {case['name']}; remove it from "
-                       f"known_divergence in {os.path.basename(case['path'])}")
+    listed backend passes only by FAILING the comparison, the way the entry records
+    (every text in its `shows`), and never by crashing."""
+    entry = (case.get("known_divergence") or {}).get(backend)
+    if entry and not any(d.startswith(CRASHED) for d in diffs):
+        reason = entry.get("reason") if isinstance(entry, dict) else entry
+        shows = [str(t) for t in (entry.get("shows") or [])] if isinstance(entry, dict) else []
+        said = "; ".join(diffs)
+        if not diffs:
+            return False, (f"{backend} now conforms to {case['name']}; remove it from "
+                           f"known_divergence in {os.path.basename(case['path'])}")
+        missing = [t for t in shows if t not in said]
+        if missing:
+            return False, (f"{backend} diverges from {case['name']}, but not as "
+                           f"known_divergence records (no {missing!r}): {said}")
+        return True, f"known divergence ({reason}): " + said
     return (not diffs), "; ".join(diffs)
 
 
@@ -304,6 +345,12 @@ def verdict(case: dict, backend: str, diffs: list[str]) -> tuple[bool, str]:
 # The Jac backend's programs are run as a separate `jac run` process (they are whole
 # modules with their own entry point), so its half of a run is: a driver appended to
 # the lowered module, a command line, and a reader for what the process left behind.
+# The driver records what `run()` raised in raised.json, so the reader can tell the
+# program's fault (the RuntimeError the lowering raises for a dead-end or an
+# unrecovered failure) from a crash (any other exception, or no record at all: the
+# module did not compile, or the process was killed or timed out).
+
+JAC_FAULT_TYPES = ("RuntimeError",)
 
 JAC_DRIVER = '''
 
@@ -317,6 +364,9 @@ with entry:__main__ {
     _cf_rep: any = "";
     try {
         _cf_rep = run(str(os.environ.get("CONF_TASK", "")), _cf_model, "", params=_cf_params);
+    } except Exception as _cf_e {
+        with open("raised.json", "w") as _cf_x { _cf_x.write(json.dumps({"type": type(_cf_e).__name__, "message": str(_cf_e)})); }
+        raise _cf_e;
     } finally {
         with open("prompts.json", "w") as _cf_f { _cf_f.write(json.dumps([str(p) for p in _cf_model.seen_prompts])); }
     }
@@ -336,21 +386,35 @@ def jac_env(case: dict, run: dict, cwd: str) -> dict[str, str]:
     }
 
 
+def jac_log(cwd: str) -> str:
+    """What the `jac run` printed, or "" when it left no log."""
+    path = os.path.join(cwd, "run.log")
+    if not os.path.isfile(path):
+        return ""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
 def jac_collect(case: dict, run: dict, cwd: str) -> dict:
     """What a finished `jac run` of the driver left in `cwd`, as compare() takes it."""
     exp = expected(case, run)
-    log = ""
-    if os.path.isfile(os.path.join(cwd, "run.log")):
-        with open(os.path.join(cwd, "run.log"), encoding="utf-8", errors="replace") as f:
-            log = f.read()
     report = None
     if os.path.isfile(os.path.join(cwd, "report.json")):
         with open(os.path.join(cwd, "report.json"), encoding="utf-8") as f:
             report = json.loads(f.read())
     if report is None:
+        raised = None
+        if os.path.isfile(os.path.join(cwd, "raised.json")):
+            with open(os.path.join(cwd, "raised.json"), encoding="utf-8") as f:
+                raised = json.loads(f.read())
+        if raised and raised.get("type") in JAC_FAULT_TYPES:
+            return {"fault": f"{raised['type']}: {raised.get('message')}"}
+        if raised:
+            return {"crash": f"run() raised {raised.get('type')}: {raised.get('message')}"}
         # the error line itself, not just the tail: a traceback's last lines are code
+        log = jac_log(cwd)
         errs = [ln.strip() for ln in log.splitlines() if "Error" in ln and not ln.lstrip().startswith(("at ", "|"))]
-        return {"fault": "the program did not finish: " + (" / ".join(errs[:3])[:500] or log[-400:])}
+        return {"crash": "the program did not finish: " + (" / ".join(errs[:3])[:500] or log[-400:])}
     if str(report).startswith("INCOMPLETE"):
         return {"fault": str(report)}
     counts: dict[str, int] = {}

@@ -32,7 +32,8 @@ runs:
       files: {}                # exact content of files the run must leave
       prompts: {}              # slot -> text that must appear in what it was sent
       # or, instead of all of the above:
-      # fault: true            # the run must abort (ais-spec §10.1)
+      # fault: "route dead-end"  # the run must abort (ais-spec §10.1), with a
+      #                          # fault whose message contains this text
 ```
 
 A scripted answer is written once, in a neutral form: an enum member's name, a
@@ -46,6 +47,21 @@ Before lowering, `conformance.prepare()` adds one instruction to the program in 
 of `RETURN`: a `COMPUTE` whose tool receives the observed carries and writes them to
 `snapshot.json`. Because that is an ordinary tool call, every case also holds every
 backend to the tool boundary (ais-spec §7.7).
+
+A fault is the program aborting: the `SigilFault` a framework lowering raises, the
+`RuntimeError` the Jac lowering raises, or a Jac run that ends without reaching
+`RETURN`. Anything else is a crash of the backend or of the harness: a TypeError in a
+runtime, a scripted model with no replies left, a lowered module that does not
+compile, a `jac run` that does not finish within `SIGIL_CONFORMANCE_TIMEOUT` seconds
+(300). A crash fails the run whatever it expects, and a run that expects a fault
+says which one, because Google ADK and Agent Framework report any error that stopped
+a run as a `SigilFault`: a fault with another message fails too. The backends word
+their faults alike up to quoting (`route dead-end at 'route'` / `route dead-end at
+route`), so name the fault by the part they share.
+
+A Jac run that fails keeps its directory (`agent/build/conformance/run_*/<run>`, with
+`run.log` and `progress.jsonl`), and the failure message names it and ends with the
+log's tail.
 
 ## Running it
 
@@ -78,9 +94,17 @@ known_divergence:
   jac: "why it differs"
 ```
 
-The runners then require that backend to fail the case. When it is fixed, the case
-fails until the entry is removed, so the list cannot go stale. There are none at the
-moment.
+or, to also pin how it differs:
+
+```yaml
+known_divergence:
+  jac: {reason: "why it differs", shows: ["visits[hold]: expected 1, got 0"]}
+```
+
+The runners then require that backend to fail the case, with every `shows` text in
+its differences. When it is fixed, or diverges some other way, the case fails until
+the entry is changed, so the list cannot go stale. A crash is never a known
+divergence: it fails the run. There are none at the moment.
 
 ## What it has found
 
