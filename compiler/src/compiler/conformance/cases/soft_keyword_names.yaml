@@ -1,0 +1,62 @@
+name: soft_keyword_names
+covers: [EXTRACT, BRANCH, COMPUTE]
+doc: A carry and an object field may be named `type`, a soft keyword in Python and a builtin's name. It is an ordinary name - a slot fills it by that name, a guard tests it, and a tool receives it - nothing is renamed.
+observe: [type, ticket, note]
+agir: |
+  types:
+    Ticket:
+      kind: object
+      fields:
+        type: {type: str, doc: "the matched rule"}
+        number: {type: int, doc: "the case number"}
+  walker:
+    name: SoftKeywordNames
+    carries:
+      task: {type: str, role: input}
+      type: {type: str, produced_by: classify, doc: "bug or question"}
+      ticket: {type: Ticket, produced_by: fill}
+      note: {type: str, produced_by: bug_note}
+  nodes:
+    - {id: classify, type: EXTRACT, reads: [task], writes: [type], doc: "Say whether the report is a bug or a question."}
+    - {id: fill, type: EXTRACT, output: Ticket, reads: [task], writes: [ticket], doc: "Fill the ticket."}
+    - {id: route, type: BRANCH, reads: [type]}
+    - {id: bug_note, type: COMPUTE, tool: describe, reads: [ticket], writes: [note]}
+    - {id: other_note, type: COMPUTE, tool: plain, reads: [type], writes: [note]}
+    - {id: done, type: RETURN, reads: [note]}
+  edges:
+    - {from: classify, to: fill}
+    - {from: fill, to: route}
+    - {from: route, to: bug_note, guard: "type == 'bug'"}
+    - {from: route, to: other_note, guard: otherwise}
+    - {from: bug_note, to: done}
+    - {from: other_note, to: done}
+  tools:
+    describe:
+      sig: "(ticket) -> str"
+      surface: OBSERVE
+      serves: [bug_note]
+      body: |
+        def describe(ticket):
+            return "case " + str(ticket["number"]) + " matched " + ticket["type"]
+    plain:
+      sig: "(type) -> str"
+      surface: OBSERVE
+      serves: [other_note]
+      body: |
+        def plain(type):
+            return "not a bug: " + type
+runs:
+  - id: a_bug
+    calls:
+      - [classify, {type: bug}]
+      - [fill, {type: crash-rule, number: 42}]
+    expect:
+      visits: {classify: 1, fill: 1, route: 1, bug_note: 1, done: 1}
+      snapshot: {type: bug, ticket: {type: crash-rule, number: 42}, note: "case 42 matched crash-rule"}
+  - id: a_question
+    calls:
+      - [classify, {type: question}]
+      - [fill, {type: none, number: 7}]
+    expect:
+      visits: {classify: 1, fill: 1, route: 1, other_note: 1, done: 1}
+      snapshot: {type: question, ticket: {type: none, number: 7}, note: "not a bug: question"}

@@ -816,3 +816,240 @@ def test_recover_expansion_leaves_the_document_alone_and_is_idempotent():
 def test_recover_cycles_are_not_reported_as_uncapped(h, tmp_path):
     _mod, res = lower(h, RECOVER_IR, tmp_path)
     assert not [d for d in res["deviations"] if "carry no LOOP cap" in d], res["deviations"]
+
+
+# ============================================== names and typed values ====
+ALIAS_IR = """
+types:
+  Row:
+    kind: object
+    fields:
+      class: {type: str, doc: "the class"}
+      due-date: {type: str, doc: "when"}
+      match: {type: str, doc: "the rule"}
+      case: {type: int, doc: "the case"}
+walker:
+  carries:
+    task: {type: str, role: input}
+    row: {type: Row, produced_by: fill}
+    class: {type: str, produced_by: fill2}
+    seen: {type: str, produced_by: look}
+nodes:
+  - {id: fill, type: EXTRACT, output: Row, reads: [task], writes: [row], doc: "Fill the row."}
+  - {id: fill2, type: EXTRACT, reads: [task], writes: [class], doc: "Name the class."}
+  - {id: look, type: COMPUTE, tool: look, reads: [row], writes: [seen]}
+  - {id: done, type: RETURN, reads: [seen]}
+edges:
+  - {from: fill, to: fill2}
+  - {from: fill2, to: look}
+  - {from: look, to: done}
+tools:
+  look:
+    sig: "(row) -> str"
+    surface: OBSERVE
+    body: |
+      def look(row):
+          return row["class"] + "/" + row["due-date"] + "/" + row["match"] + "/" + str(row["case"])
+"""
+
+
+def test_names_that_are_not_identifiers_keep_their_name_in_schemas_and_values(h, tmp_path):
+    # a field or carry renamed for Python (`class_`, `due_date`, and the soft keywords
+    # `match_`, `case_`) was what the model was asked to fill, and the result was then
+    # looked up under the original name
+    mod, res = lower(h, ALIAS_IR, tmp_path)
+    assert not [d for d in res["deviations"] if "not a Python identifier" in d]
+    h.script(mod, {"fill": [{"class": "B", "due-date": "May", "match": "m", "case": 4}], "fill2": [{"class": "A"}]})
+    report, st = h.run(mod, "go")
+    assert st["row"] == {"class": "B", "due-date": "May", "match": "m", "case": 4} and st["class"] == "A"
+    assert st["seen"] == "B/May/m/4"
+
+
+def test_lowering_helpers_handle_quotes_brackets_and_colliding_ids():
+    assert agir_lower._pystr("a\nb'") == repr("a\nb'")
+    for s in ("a\nb'", "a\nb", "x\r\ny", "q'''\nz"):
+        assert eval(agir_lower._pystr(s)) == s
+    assert agir_lower._parse_sig("(a: dict[str, int], b) -> str")[:2] == (["a", "b"], ["dict[str, int]", ""])
+    assert agir_lower._ident("type") == "type" and agir_lower._ident("class") == "class_"
+    ir = agir_lower.parse_agir_file("""
+nodes:
+  - {id: a-b, type: COMPUTE, writes: [x], body: "x = 1"}
+  - {id: a_b, type: COMPUTE, writes: [y], body: "y = 2"}
+  - {id: done, type: RETURN}
+edges:
+  - {from: a-b, to: a_b}
+  - {from: a_b, to: done}
+""")
+    for t in agir_lower.TARGETS:
+        src = agir_lower.lower_to(t, ir, "ids")["source"]
+        assert src.count("def n_a_b(") == 1 and src.count("def n_a_b_2(") == 1, t
+
+
+def test_knowledge_ending_in_a_quote_lowers(h, tmp_path):
+    ir = """
+knowledge:
+  note: {body: "line one\\nit's 'quoted'", resident_on: [w]}
+walker:
+  carries:
+    task: {type: str, role: input}
+    out: {type: str, produced_by: w}
+nodes:
+  - {id: w, type: COMPUTE, reads: [note], writes: [out], body: "out = note"}
+  - {id: done, type: RETURN, reads: [out]}
+edges:
+  - {from: w, to: done}
+"""
+    mod, _ = lower(h, ir, tmp_path)
+    assert mod.SIGIL_KNOWLEDGE["note"] == "line one\nit's 'quoted'"
+
+
+LIST_FIELDS_IR = """
+types:
+  Rec:
+    kind: object
+    fields:
+      - {count: {type: int}}
+      - {name: label, type: str}
+walker:
+  carries:
+    task: {type: str, role: input}
+    rec: {type: Rec, produced_by: make}
+    seen: {type: str, produced_by: look}
+nodes:
+  - {id: look, type: COMPUTE, tool: look, reads: [rec], writes: [seen]}
+  - {id: make, type: COMPUTE, tool: make, reads: [task], writes: [rec]}
+  - {id: done, type: RETURN, reads: [rec]}
+edges:
+  - {from: look, to: make}
+  - {from: make, to: done}
+tools:
+  look:
+    sig: "(rec) -> str"
+    surface: OBSERVE
+    body: |
+      def look(rec):
+          import json
+          return json.dumps(rec, sort_keys=True)
+  make:
+    sig: "(task) -> Rec"
+    surface: OBSERVE
+    body: |
+      def make(task):
+          return {"count": "4", "label": 7, "extra": 1}
+"""
+
+
+def test_object_fields_given_as_a_list(h, tmp_path):
+    # the list form of `fields` gave an unwritten carry the default {} and typed every
+    # `{name: {type: ..}}` field as `any`
+    mod, _ = lower(h, LIST_FIELDS_IR, tmp_path)
+    report, st = h.run(mod, "go")
+    assert st["seen"] == '{"count": 0, "label": ""}'
+    assert st["rec"] == {"count": 4, "label": "7"}
+
+
+# ============================================ guards, loops and joins ====
+GUARD_BUILTIN_IR = """
+walker:
+  carries:
+    task: {type: str, role: input}
+    items: {type: "list[str]", produced_by: split}
+    n: {type: int, produced_by: count}
+    note: {type: str, produced_by: [many, few]}
+nodes:
+  - {id: split, type: COMPUTE, reads: [task], writes: [items], body: "items = task.split()"}
+  - {id: count, type: COMPUTE, reads: [items], writes: [n], body: "n = len(items)"}
+  - {id: pick, type: BRANCH, reads: [items]}
+  - {id: many, type: COMPUTE, reads: [n], writes: [note], body: "note = 'many ' + str(n)"}
+  - {id: few, type: COMPUTE, reads: [n], writes: [note], body: "note = 'few ' + str(n)"}
+  - {id: done, type: RETURN, reads: [note]}
+edges:
+  - {from: split, to: count}
+  - {from: count, to: pick}
+  - {from: pick, to: many, guard: "len(items) > 2"}
+  - {from: pick, to: few, guard: otherwise}
+  - {from: many, to: done}
+  - {from: few, to: done}
+"""
+
+
+def test_builtins_resolve_in_guards_and_compute_bodies(h, tmp_path):
+    # the guard and body namespaces answered every unknown name with its own spelling,
+    # so `len` was the string 'len': the guard was silently false and `n` stayed 0
+    mod, _ = lower(h, GUARD_BUILTIN_IR, tmp_path)
+    report, st = h.run(mod, "a b c")
+    assert st["n"] == 3 and st["note"] == "many 3", st
+    assert "_errors" not in report, report
+    report, st = h.run(mod, "a b")
+    assert st["note"] == "few 2"
+
+
+def test_a_guard_that_cannot_be_evaluated_is_recorded(h, tmp_path):
+    ir = GUARD_BUILTIN_IR.replace('"len(items) > 2"', '"items.nope > 2"')
+    mod, _ = lower(h, ir, tmp_path)
+    report, st = h.run(mod, "a b c")
+    assert st["note"] == "few 3"          # it does not hold: the default is taken ...
+    assert "items.nope" in report["_errors"]["pick"], report   # ... and it is not silent
+
+
+UNGUARDED_LOOP_IR = """
+walker:
+  carries:
+    task: {type: str, role: input}
+    count: {type: int, produced_by: body}
+    seen: {type: int, produced_by: chk}
+nodes:
+  - {id: body, type: COMPUTE, reads: [count], writes: [count], body: "count = count + 1"}
+  - {id: chk, type: LOOP, cap: 3, reads: [count], writes: [seen], body: "seen = count"}
+  - {id: done, type: RETURN, reads: [count]}
+edges:
+  - {from: body, to: chk}
+  - {from: chk, to: body}
+  - {from: chk, to: done}
+"""
+
+
+def test_a_capped_loop_without_guards_repeats_until_its_cap(h, tmp_path):
+    # both unguarded edges used to fire on every pass: body and done ran together and
+    # RETURN ran three times
+    mod, res = lower(h, UNGUARDED_LOOP_IR, tmp_path)
+    assert any("LOOP 'chk' has no guarded edge" in d for d in res["deviations"]), res["deviations"]
+    report, st = h.run(mod, "go")
+    assert (visits(st, "body"), visits(st, "chk"), visits(st, "done")) == (3, 3, 1)
+    assert st["count"] == 3 and report["count"] == 3
+
+
+ROUTED_FANOUT_IR = """
+walker:
+  carries:
+    task: {type: str, role: input}
+    skip: {type: bool, produced_by: start}
+    x: {type: int, produced_by: d1}
+    y: {type: int, produced_by: d2}
+    total: {type: int, produced_by: merge}
+nodes:
+  - {id: start, type: BRANCH, reads: [task], writes: [skip], body: "skip = task == 'skip'"}
+  - {id: d1, type: COMPUTE, reads: [task], writes: [x], body: "x = 1"}
+  - {id: d2, type: COMPUTE, reads: [task], writes: [y], body: "y = 2"}
+  - {id: merge, type: COMPUTE, reads: [x, y], writes: [total], body: "total = x + y"}
+  - {id: done, type: RETURN, reads: [total]}
+edges:
+  - {from: start, to: merge, guard: "skip"}
+  - {from: start, to: d1}
+  - {from: start, to: d2}
+  - {from: d1, to: merge}
+  - {from: d2, to: merge}
+  - {from: merge, to: done}
+"""
+
+
+def test_a_routing_fanout_joins_its_defaults_and_its_guarded_route_bypasses(h, tmp_path):
+    # no guard holding, both default routes run: their merge is an AND-join (it ran
+    # once per branch); the guarded route reaches the same instruction around the join
+    mod, _ = lower(h, ROUTED_FANOUT_IR, tmp_path / "go")
+    report, st = h.run(mod, "go")
+    assert (visits(st, "d1"), visits(st, "d2"), visits(st, "merge"), visits(st, "done")) == (1, 1, 1, 1)
+    assert st["total"] == 3
+    mod, _ = lower(h, ROUTED_FANOUT_IR, tmp_path / "skip")
+    report, st = h.run(mod, "skip")
+    assert (visits(st, "d1"), visits(st, "merge"), visits(st, "done")) == (0, 1, 1)

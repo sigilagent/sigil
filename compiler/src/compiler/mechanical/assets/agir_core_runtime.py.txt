@@ -13,7 +13,7 @@ from typing import Any, Literal, Optional
 if os.environ.get("GEMINI_API_KEY") and not os.environ.get("GOOGLE_API_KEY"):
     os.environ["GOOGLE_API_KEY"] = os.environ["GEMINI_API_KEY"]
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 # bookkeeping keys on the carry file; no leading underscore (MAF reserves those)
 STEPS_KEY = "sigil__steps"
@@ -80,12 +80,40 @@ def _default_for(t):
             members = [str(m) for m in (td.get("members") or [])]
             return members[0] if members else ""
         if td.get("kind") == "object":
-            fields = td.get("fields") or {}
-            if isinstance(fields, dict):
-                return {str(k): _default_for(f.get("type") if isinstance(f, dict) else f)
-                        for k, f in fields.items()}
+            return {k: _default_for(f.get("type") if isinstance(f, dict) else f)
+                    for k, f in _fields_of(td).items()}
         return {}
     return None
+
+
+def _fields_of(td):
+    """An object type's fields as {name: definition}: `fields` is a mapping, or a list
+    of `{name: x, type: t}` or `{x: {type: t}}` / `{x: t}` entries."""
+    fields = td.get("fields") or {}
+    if isinstance(fields, dict):
+        return {str(k): f for k, f in fields.items()}
+    out = {}
+    for f in fields if isinstance(fields, list) else []:
+        if isinstance(f, dict) and "name" in f:
+            out[str(f["name"])] = f
+        elif isinstance(f, dict) and len(f) == 1:
+            k = next(iter(f))
+            out[str(k)] = f[k]
+        elif isinstance(f, str):
+            out[f] = "any"
+    return out
+
+
+def _json_value(v):
+    """A string that is JSON text for a list or a mapping, parsed; else `v`."""
+    if isinstance(v, str) and v.strip()[:1] in ("[", "{"):
+        try:
+            p = json.loads(v)
+        except Exception:
+            return v
+        if isinstance(p, (list, dict)):
+            return p
+    return v
 
 
 def _coerce(v, t):
@@ -96,7 +124,7 @@ def _coerce(v, t):
         if v is None:
             return _default_for(t)
         if isinstance(v, BaseModel):
-            v = v.model_dump()
+            v = v.model_dump(by_alias=True)
         if base in ("str", "path"):
             return v if isinstance(v, str) else (json.dumps(v, default=str) if isinstance(v, (dict, list)) else str(v))
         if base == "int":
@@ -149,6 +177,10 @@ def _fit_declared(v, t):
     untouched when `t` is not a declared enum or object."""
     t = str(t or "").strip()
     inner = re.match(r"list\[\s*([A-Za-z_]\w*)\s*\]$", t)
+    if (inner and inner.group(1) in SIGIL_TYPES) or isinstance(SIGIL_TYPES.get(t), dict):
+        # the same value as JSON text (a tool that returns json.dumps(...), a slot
+        # field carried as text) is fitted like the value itself
+        v = _json_value(v)
     if inner and inner.group(1) in SIGIL_TYPES and isinstance(v, (list, tuple)):
         # a list of a declared type: each element is fitted; one that does not fit
         # becomes that type's default, so the list keeps its length
@@ -157,11 +189,13 @@ def _fit_declared(v, t):
             f = _fit_declared(x, inner.group(1))
             out.append(_default_for(inner.group(1)) if f is _NO_FIT else f)
         return out
+    if inner and inner.group(1) in SIGIL_TYPES and v is not None:
+        return _NO_FIT   # not a sequence: not a list of anything
     td = SIGIL_TYPES.get(t)
     if not isinstance(td, dict):
         return v
     if isinstance(v, BaseModel):
-        v = v.model_dump()
+        v = v.model_dump(by_alias=True)
     if td.get("kind") == "enum":
         name = str(getattr(v, "name", v)).strip()
         return name if name in [str(m) for m in (td.get("members") or [])] else _NO_FIT
@@ -169,10 +203,7 @@ def _fit_declared(v, t):
         if not isinstance(v, dict):
             return _NO_FIT
         out = {}
-        fields = td.get("fields") or {}
-        if isinstance(fields, list):
-            fields = {str((f.get("name") if isinstance(f, dict) and "name" in f else next(iter(f)))): f for f in fields if f}
-        for fname, fdef in fields.items():
+        for fname, fdef in _fields_of(td).items():
             ft = fdef.get("type") if isinstance(fdef, dict) else fdef
             if fname in v and v[fname] is not None:
                 fitted = _fit_declared(v[fname], ft)
@@ -203,7 +234,7 @@ def _write(st, nid, writes, result):
     if not writes:
         return
     if isinstance(result, BaseModel):
-        result = result.model_dump()
+        result = result.model_dump(by_alias=True)
     if len(writes) == 1:
         if isinstance(result, dict) and writes[0] in result and len(result) == 1:
             result = result[writes[0]]
@@ -253,7 +284,8 @@ def sigil_compute(st, nid, expr, writes, outcome=None):
         target, e = m.group(1), m.group(2)
     e = re.sub(r"\bself\.", "", e)
     try:
-        val = eval(compile(e, f"<{nid}>", "eval"), {"__builtins__": __builtins__}, _GuardNames(st))
+        val = eval(compile(e, f"<{nid}>", "eval"), {"__builtins__": __builtins__},
+                   _GuardNames(st, _BUILTIN_NAMES))
     except Exception as ex:
         _outcome(st, nid, outcome, f"{type(ex).__name__}: {str(ex)[:300]}")
         return
@@ -570,11 +602,18 @@ class _Fields(dict):
 
 
 class _GuardNames(dict):
-    def __init__(self, state):
+    """The names an expression sees: carries (and their defaults), true/false/null, and
+    otherwise the bare word itself (an enum member: `op == merge`). A name in
+    `builtins` that is not a carry is left to the builtins — answering it with its own
+    spelling would make `len(items)` call a string."""
+    def __init__(self, state, builtins=()):
         super().__init__()
         self._state = state
+        self._builtins = builtins
 
     def __missing__(self, key):
+        if key in self._builtins and key not in self._state and key not in SIGIL_CARRIES:
+            raise KeyError(key)
         if key in ("true", "True"):
             return True
         if key in ("false", "False"):
@@ -589,7 +628,25 @@ class _GuardNames(dict):
         return key   # a bare enum member: `op == merge`
 
 
-def _guard_holds(st, guard):
+import builtins as _builtins_mod
+_BUILTIN_NAMES = frozenset(dir(_builtins_mod))
+_GUARD_BUILTINS = {"len": len, "str": str, "int": int, "float": float, "bool": bool, "any": any, "all": all}
+
+
+def _called_names(expr):
+    """The bare names an expression calls (`len` in `len(items) > 2`)."""
+    try:
+        tree = ast.parse(expr, mode="eval")
+    except SyntaxError:
+        return frozenset()
+    return frozenset(n.func.id for n in ast.walk(tree)
+                     if isinstance(n, ast.Call) and isinstance(n.func, ast.Name))
+
+
+def _guard_holds(st, guard, nid=None):
+    """Whether a guard holds. One that cannot be evaluated does not hold, and that is
+    never silent: the error is recorded against the instruction (§10.1), so the report
+    carries it and the CLI exits non-zero."""
     g = str(guard or "").strip()
     if g.lower() in _SENTINELS:
         return True
@@ -604,11 +661,14 @@ def _guard_holds(st, guard):
         return m.group(0)
     expr = re.sub(r"\b([A-Z]\w*)\.(\w+)\b", _enum_ref, expr)
     try:
-        return bool(eval(compile(expr, "<guard>", "eval"), {"__builtins__": {
-            "len": len, "str": str, "int": int, "float": float, "bool": bool, "any": any, "all": all}},
-            _GuardNames(st)))
+        calls = _called_names(expr) & frozenset(_GUARD_BUILTINS)
+        return bool(eval(compile(expr, "<guard>", "eval"), {"__builtins__": _GUARD_BUILTINS},
+                         _GuardNames(st, calls)))
     except Exception as e:
-        _trace(f"    guard {g!r} did not evaluate ({type(e).__name__}: {e}); treated as false")
+        err = f"guard {g!r} did not evaluate ({type(e).__name__}: {str(e)[:200]}); treated as false"
+        _trace(f"    !! {err}")
+        if nid:
+            st[ERR_KEY + nid] = err
         return False
 
 
@@ -620,15 +680,29 @@ def sigil_decide(st, nid, routes, loop_cap=0, advance=None, visits=0, recovering
     is a route dead-end FAULT. A LOOP whose cap is reached advances. Every target
     calls this: the decision is always code, whatever carries it to the framework
     (ADK ctx.route, an MAF edge condition, a plain Python `node = ...`)."""
-    if loop_cap and visits >= loop_cap and advance:
-        _trace(f"    LOOP cap {loop_cap} reached -> {advance}")
-        return advance
+    forward = ([advance] if isinstance(advance, str) else list(advance or [])) if loop_cap else []
+    if forward and visits >= loop_cap:
+        # the cap is reached: go forward, by the forward edge whose guard holds, else
+        # the forward default, else the first forward edge
+        fwd_routes = [(lab, g) for lab, g in routes if lab in forward]
+        for lab, g in fwd_routes:
+            if g is not None and str(g).strip().lower() not in _SENTINELS and _guard_holds(st, g, nid):
+                _trace(f"    LOOP cap {loop_cap} reached -> {lab} ({g})")
+                return lab
+        lab = next((lab for lab, g in fwd_routes if g is None or str(g).strip().lower() in _SENTINELS),
+                   forward[0])
+        _trace(f"    LOOP cap {loop_cap} reached -> {lab}")
+        return lab
     guarded = [(lab, g) for lab, g in routes if g is not None and str(g).strip().lower() not in _SENTINELS]
     defaults = [lab for lab, g in routes if g is None or str(g).strip().lower() in _SENTINELS]
     for lab, g in guarded:
-        if _guard_holds(st, g):
+        if _guard_holds(st, g, nid):
             _trace(f"    route: {g}")
             return lab
+    if defaults and forward:
+        # a LOOP takes one route, never several: below its cap a default back edge
+        # repeats the work (§4.4.2)
+        return next((lab for lab in defaults if lab not in forward), defaults[0])
     if defaults:
         return defaults if len(defaults) > 1 else defaults[0]
     if len(guarded) == 1:
@@ -712,7 +786,7 @@ async def sigil_slot_with(st, nid, invoke, reads, writes, opcode, plain_text):
         try:
             out = await invoke(msg)
             if isinstance(out, BaseModel):
-                out = out.model_dump()
+                out = out.model_dump(by_alias=True)
             if plain_text:
                 # a plain-text GENERATE: the text IS the value of its one write
                 text = out if isinstance(out, str) else _task_text(out)
@@ -752,7 +826,7 @@ async def sigil_parallel_with(st, nid, invoke_one, items, writes):
     async def one(i, it):
         r = await invoke_one(i, it)
         if isinstance(r, BaseModel):
-            r = r.model_dump()
+            r = r.model_dump(by_alias=True)
         if isinstance(r, dict) and "result" in r:
             r = r["result"]
         return r

@@ -1,0 +1,60 @@
+name: list_of_records_carry
+covers: [COMPUTE]
+doc: A carry whose type is itself a list of a declared object (`list[Item]`). Whatever a tool returns for it - a list of mappings or the same list as JSON text - is stored with each element fitted to Item - extra keys dropped, missing fields at their default (ais-spec §7.7) - and the next tool receives it that way.
+observe: [items, from_text, owners]
+agir: |
+  types:
+    Item:
+      kind: object
+      fields:
+        owner: {type: str, doc: "who does it"}
+        what: {type: str, doc: "the action"}
+        due: {type: str, doc: "when"}
+  walker:
+    name: ListOfRecordsCarry
+    carries:
+      task: {type: str, role: input}
+      items: {type: "list[Item]", produced_by: pull}
+      from_text: {type: "list[Item]", produced_by: pull_text}
+      owners: {type: "list[str]", produced_by: names}
+  nodes:
+    - {id: pull, type: COMPUTE, tool: pull, reads: [task], writes: [items]}
+    - {id: pull_text, type: COMPUTE, tool: pull_text, reads: [task], writes: [from_text]}
+    - {id: names, type: COMPUTE, tool: names, reads: [from_text], writes: [owners]}
+    - {id: done, type: RETURN, reads: [items]}
+  edges:
+    - {from: pull, to: pull_text}
+    - {from: pull_text, to: names}
+    - {from: names, to: done}
+  tools:
+    pull:
+      sig: "(task) -> list[Item]"
+      surface: OBSERVE
+      serves: [pull]
+      body: |
+        def pull(task):
+            return [{"owner": "a", "what": "x", "extra": 1}, {"what": "y"}]
+    pull_text:
+      sig: "(task) -> list[Item]"
+      surface: OBSERVE
+      serves: [pull_text]
+      body: |
+        def pull_text(task):
+            import json
+            return json.dumps([{"owner": "a", "what": "x", "extra": 1}, {"what": "y"}])
+    names:
+      sig: "(from_text) -> list[str]"
+      surface: OBSERVE
+      serves: [names]
+      body: |
+        def names(from_text):
+            assert all(set(i) == {"owner", "what", "due"} for i in from_text), from_text
+            return [i["owner"] or "-" for i in from_text]
+runs:
+  - id: list_and_json_text
+    expect:
+      visits: {pull: 1, pull_text: 1, names: 1, done: 1}
+      snapshot:
+        items: [{owner: a, what: x, due: ""}, {owner: "", what: y, due: ""}]
+        from_text: [{owner: a, what: x, due: ""}, {owner: "", what: y, due: ""}]
+        owners: [a, "-"]

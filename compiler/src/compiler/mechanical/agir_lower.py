@@ -83,9 +83,28 @@ def _ident(s: Any) -> str:
     out = re.sub(r"\W", "_", str(s or "_"))
     if not out or out[0].isdigit():
         out = "_" + out
-    if keyword.iskeyword(out) or keyword.issoftkeyword(out):
+    # only the hard keywords: `type`, `match`, `case` and `_` are soft keywords and
+    # valid names; renaming them made a schema field differ from the carry it fills
+    if keyword.iskeyword(out):
         out += "_"
     return out
+
+
+def _field(name: Any) -> tuple[str, str]:
+    """A pydantic field for an IR name: (attribute, alias). The alias is the IR name
+    whenever the attribute has to differ from it (a keyword, a '-', a leading '_' that
+    pydantic would make private), so the schema a model fills and the mapping a result
+    dumps to (by_alias) both use the name as written."""
+    nm = str(name or "")
+    attr = _ident(nm)
+    if attr.startswith("_"):
+        attr = "f" + attr
+    return attr, ("" if attr == nm else nm)
+
+
+def _field_line(name: Any, ann: str, desc: str) -> str:
+    attr, alias = _field(name)
+    return f"    {attr}: {ann} = Field(" + (f"alias={alias!r}, " if alias else "") + f"description={desc!r})"
 
 
 def _camel(s: Any) -> str:
@@ -95,9 +114,24 @@ def _camel(s: Any) -> str:
 def _pystr(s: Any) -> str:
     """A Python string literal, triple-quoted when that stays readable."""
     s = str(s or "")
-    if "\n" in s and "'''" not in s and not s.endswith("\\") and "\\" not in s:
+    # a trailing quote would run into the closing delimiter, and a \r would be
+    # normalized away inside the literal
+    if "\n" in s and "'''" not in s and "\\" not in s and "\r" not in s and not s.endswith("'"):
         return "'''" + s + "'''"
     return repr(s)
+
+
+def _split_top(s: str) -> list[str]:
+    """Split on the commas outside brackets: '(a: dict[str, int], b)' has two params."""
+    out, depth, cur = [], 0, ""
+    for ch in s:
+        depth += (ch in "([{") - (ch in ")]}")
+        if ch == "," and depth == 0:
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    return out + [cur]
 
 
 def _parse_sig(sig: Any) -> tuple[list[str], list[str], str]:
@@ -111,13 +145,31 @@ def _parse_sig(sig: Any) -> tuple[list[str], list[str], str]:
     ptypes: list[str] = []
     raw = m.group(1).strip()
     if raw:
-        for p in raw.split(","):
+        for p in _split_top(raw):
             nm = p.split("=")[0].split(":")[0].strip()
             ty = p.split("=")[0].split(":")[1].strip() if ":" in p.split("=")[0] else ""
             if nm and nm not in params:
                 params.append(nm)
                 ptypes.append(ty)
     return params, ptypes, (m.group(3) or "any").strip()
+
+
+def _fields_of(td: Any) -> dict:
+    """An object type's fields as {name: definition}. `fields` may be a mapping, or a
+    list of `{name: x, type: t}` or `{x: {type: t}}` / `{x: t}` entries."""
+    fields = _dict(td).get("fields")
+    if isinstance(fields, dict):
+        return {str(k): v for k, v in fields.items()}
+    out: dict = {}
+    for f in _list(fields):
+        if isinstance(f, dict) and "name" in f:
+            out[str(f["name"])] = f
+        elif isinstance(f, dict) and len(f) == 1:
+            k = next(iter(f))
+            out[str(k)] = f[k]
+        elif isinstance(f, str):
+            out[f] = "any"
+    return out
 
 
 def _is_sentinel(g: Any) -> bool:
@@ -144,6 +196,16 @@ class AgirLowering:
         self.knowledge: dict = _dict(self.ir.get("knowledge"))
         self.nodes: list[dict] = [n for n in _list(self.ir.get("nodes")) if isinstance(n, dict) and n.get("id")]
         self.nidx: dict = {str(n["id"]): n for n in self.nodes}
+        # §3.1: one sanitized name per instruction, the same everywhere it is used. Two
+        # ids that sanitize alike (`a-b`, `a_b`) would define one function twice, the
+        # second silently replacing the first: the later one takes a numbered suffix.
+        self.pyid: dict[str, str] = {}
+        for nid in self.nidx:
+            base = k = _ident(nid)
+            i = 2
+            while k in self.pyid.values():
+                k, i = f"{base}_{i}", i + 1
+            self.pyid[nid] = k
         self.edges: list[dict] = []
         seen = set()
         for e in _list(self.ir.get("edges")):
@@ -207,6 +269,18 @@ class AgirLowering:
         dfs(str(self.nodes[0]["id"]))
         return back
 
+    def _reaches(self, src: str, dst: str) -> bool:
+        seen, stack = {src}, [src]
+        while stack:
+            u = stack.pop()
+            if u == dst:
+                return True
+            for e in self._out(u):
+                if e["to"] not in seen:
+                    seen.add(e["to"])
+                    stack.append(e["to"])
+        return False
+
     def _reachable(self) -> set:
         if not self.nodes:
             return set()
@@ -238,46 +312,127 @@ class AgirLowering:
                 pass
         return 0
 
-    def _joins(self, back: set) -> dict[str, list[str]]:
-        """A node is an AND-join when >= 2 FORWARD in-edges come from siblings of one
-        unconditional fan-out: some node reaches every one of those predecessors via
-        unguarded forward edges and itself has >= 2 unguarded forward out-edges. A
-        merge after a guarded BRANCH is an OR-merge (one arrival) and stays a plain
-        node. Returns {join target: [the predecessors that feed the JoinNode]}."""
-        fwd_unguarded: dict[str, list[str]] = {}
+    def _fanout_arms(self, nid: str, fwd: dict) -> list[str]:
+        """The successors `nid` starts at once: every forward successor of a plain node,
+        the default (unguarded) routes of a routing node — sigil_decide takes them all
+        when no guard holds. A capped LOOP takes exactly one route (§4.4.2)."""
+        n = self.nidx[nid]
+        if self._ntype(n) == "LOOP" and self._loop_cap(n):
+            return []
+        if self._routing(nid):
+            arms = [e["to"] for e in self._out(nid)
+                    if e["to"] in fwd.get(nid, []) and _is_sentinel(e.get("guard"))]
+        else:
+            arms = list(fwd.get(nid, []))
+        arms = list(dict.fromkeys(arms))
+        return arms if len(arms) >= 2 else []
+
+    def _analyze_joins(self) -> None:
+        """Where the branches of each fan-out meet again, and how that AND-join waits.
+
+        A fan-out's join is the nearest instruction (breadth-first) that every one of its
+        branches reaches along forward edges. The join waits for one arrival per branch:
+        a branch is a CHANNEL, the predecessors of the join it can arrive through. A
+        branch that can arrive through several (a BRANCH inside it, whose routes reach the
+        join by different ways) gets a synthetic OR-merge, so it still arrives once; so
+        does a lone predecessor that routes (only its route to the join may count). A
+        fan-out nested in a branch that meets at the same join adds one channel per
+        predecessor (a flat join). A predecessor outside every branch (a guarded route
+        around the fan-out) reaches the join directly, as a plain edge.
+
+        Sets:
+          joins     {join: [channel sources]}   a source is a predecessor or a merge id
+          merges    {merge id: {"join": j, "preds": [...]}}
+          merge_of  {(pred, join): merge id}
+          join_of   {fan-out: join}             (the OpenAI target drives branches to it)
+        """
+        self.joins, self.merges, self.merge_of, self.join_of = {}, {}, {}, {}
+        fwd: dict[str, list[str]] = {}
         for e in self.edges:
-            if (e["from"], e["to"]) in back or not _is_sentinel(e.get("guard")):
+            f, t = e["from"], e["to"]
+            if (f, t) in self.back or f not in self.reach or t not in self.reach:
                 continue
-            if self._routing(e["from"]):
-                continue
-            fwd_unguarded.setdefault(e["from"], []).append(e["to"])
-        rev: dict[str, list[str]] = {}
-        for u, vs in fwd_unguarded.items():
-            for v in vs:
-                rev.setdefault(v, []).append(u)
+            if t not in fwd.setdefault(f, []):
+                fwd[f].append(t)
+        memo: dict[str, set] = {}
 
-        def ancestors(x: str) -> set:
-            seen = {x}
-            stack = [x]
-            while stack:
-                y = stack.pop()
-                for p in rev.get(y, []):
-                    if p not in seen:
-                        seen.add(p)
-                        stack.append(p)
-            return seen
+        def desc(x: str) -> set:
+            if x not in memo:
+                seen, stack = {x}, [x]
+                while stack:
+                    for y in fwd.get(stack.pop(), []):
+                        if y not in seen:
+                            seen.add(y)
+                            stack.append(y)
+                memo[x] = seen
+            return memo[x]
 
-        joins: dict[str, list[str]] = {}
-        for nid in self.nidx:
-            preds = [e["from"] for e in self._in(nid)
-                     if (e["from"], nid) not in back and _is_sentinel(e.get("guard")) and not self._routing(e["from"])]
-            preds = list(dict.fromkeys(preds))
-            if len(preds) < 2:
+        fanouts = {nid: a for nid in self.nidx if nid in self.reach for a in [self._fanout_arms(nid, fwd)] if a}
+        meet: dict[str, str] = {}
+        for f, arms in fanouts.items():
+            seen, queue = set(), list(arms)
+            while queue:
+                x = queue.pop(0)
+                if x in seen:
+                    continue
+                seen.add(x)
+                if all(x in desc(a) for a in arms):
+                    meet[f] = x
+                    break
+                queue += fwd.get(x, [])
+        by_join: dict[str, list[str]] = {}
+        for f, j in meet.items():
+            by_join.setdefault(j, []).append(f)
+        for j, fs in by_join.items():
+            outer = [f for f in fs if all(g == f or g in desc(f) for g in fs)]
+            if not outer:
+                self.deviations.append(
+                    f"'{j}' is where the branches of {fs} meet, from fan-outs on separate paths; "
+                    "it runs once per arriving branch (no AND-join)")
                 continue
-            common = set.intersection(*[ancestors(p) for p in preds])
-            if any(len(fwd_unguarded.get(c, [])) >= 2 for c in common):
-                joins[nid] = preds
-        return joins
+            f = outer[0]
+            preds = list(dict.fromkeys(e["from"] for e in self._in(j) if e["from"] in fwd and j in fwd[e["from"]]))
+            channels: list[list[str]] = []
+            placed: list[str] = []
+            why = ""
+            for a in fanouts[f]:
+                if a == j:
+                    ps, region = [f], set()
+                else:
+                    region, stack = {a}, [a]
+                    while stack:
+                        for y in fwd.get(stack.pop(), []):
+                            if y != j and y not in region:
+                                region.add(y)
+                                stack.append(y)
+                    if any(j not in desc(x) for x in region):
+                        why = f"its branch at '{a}' can end without reaching it"
+                        break
+                    ps = [p for p in preds if p in region]
+                if any(p in placed for p in ps):
+                    why = f"its branch at '{a}' shares a predecessor with another branch"
+                    break
+                placed += ps
+                flat = any(g in region and meet.get(g) == j for g in fanouts)
+                channels += [[p] for p in ps] if flat else [ps]
+            if why:
+                self.deviations.append(
+                    f"'{j}' is where the branches of '{f}' meet, but {why}; it runs once per arriving "
+                    "branch (no AND-join)")
+                continue
+            srcs: list[str] = []
+            for ch in channels:
+                if len(ch) == 1 and not self._routing(ch[0]):
+                    srcs.append(ch[0])
+                    continue
+                mid = f"sigil_merge__{self.pyid[j]}__{len(self.merges) + 1}"
+                self.merges[mid] = {"join": j, "preds": ch}
+                for p in ch:
+                    self.merge_of[(p, j)] = mid
+                srcs.append(mid)
+            self.joins[j] = srcs
+            for g in fs:
+                self.join_of[g] = j
 
     # ---- tool resolution ---------------------------------------------------
     def _node_tool(self, n: dict) -> str:
@@ -324,13 +479,15 @@ class AgirLowering:
             out.append(f"T_{_ident(k)} = Literal[{mem}]")
         for k, v in objs:
             out.append(f"class T_{_ident(k)}(BaseModel):")
-            fields = _dict(_dict(v).get("fields"))
+            fields = _fields_of(v)
+            if any(_field(fk)[1] for fk in fields):
+                out.append("    model_config = ConfigDict(populate_by_name=True)")
             if not fields:
                 out.append("    value: str = Field(description='the value')")
             for fk, fv in fields.items():
                 fv = fv if isinstance(fv, dict) else {"type": fv}
                 desc = str(fv.get("doc") or fk)
-                out.append(f"    {_ident(fk)}: {self._pytype(fv.get('type'), quote_objs=True)} = Field(description={desc!r})")
+                out.append(_field_line(fk, self._pytype(fv.get("type"), quote_objs=True), desc))
             out.append("")
         for k, _ in objs:
             out.append(f"T_{_ident(k)}.model_rebuild()")
@@ -455,7 +612,7 @@ class AgirLowering:
 
     def _slot_schema(self, n: dict, writes: list[str]) -> tuple[list[str], str]:
         nid = str(n["id"])
-        cls = "Slot_" + _ident(nid)
+        cls = "Slot_" + self.pyid[nid]
         out_t = str(n.get("output") or "").strip()
         if out_t in self.types and _dict(self.types[out_t]).get("kind") != "enum":
             return [], "T_" + _ident(out_t)
@@ -473,9 +630,9 @@ class AgirLowering:
                 step = str(n.get("doc") or "").strip().split("\n")[0][:300]
                 desc = (f"{w}: the result of this step — {step}" if (step and len(writes) == 1)
                         else w.replace("_", " "))
-            lines.append(f"    {_ident(w)}: {self._pytype(t)} = Field(description={desc!r})")
-            if _ident(w) != w:
-                self.deviations.append(f"carry '{w}' is not a Python identifier; its schema field is '{_ident(w)}'")
+            lines.append(_field_line(w, self._pytype(t), desc))
+        if any(_field(w)[1] for w in writes):
+            lines.insert(1, "    model_config = ConfigDict(populate_by_name=True)")
         return lines, cls
 
     def _delegate_tool(self, tname: str) -> str:
@@ -533,7 +690,7 @@ class AgirLowering:
         reads = [str(r) for r in _list(n.get("reads"))]
         writes = [str(w) for w in _list(n.get("writes"))]
         tool = self._node_tool(n)
-        p: dict = {"id": nid, "op": op, "fn": "n_" + _ident(nid), "reads": reads, "writes": writes,
+        p: dict = {"id": nid, "op": op, "fn": "n_" + self.pyid[nid], "reads": reads, "writes": writes,
                    "unit": "model" if op in SEM_OPS else "code", "code": [], "routes": None,
                    "cap": 0, "advance": None, "doc": str(n.get("doc") or "").strip().splitlines()[:1],
                    "generated": str(n.get("_generated") or "")}
@@ -563,7 +720,7 @@ class AgirLowering:
                 if not tools:
                     self.deviations.append(f"DELEGATE '{nid}' has no usable tools; it runs as a plain slot")
             p.update(kind="slot", opcode=op_eff, plain=plain, schema=schema, cls=cls, instr=instr,
-                     tools=tools, agent="agent_" + _ident(nid))
+                     tools=tools, agent="agent_" + self.pyid[nid])
         elif op == "RETURN":
             p.update(kind="return")
         elif op == "PARALLEL" and (
@@ -573,8 +730,8 @@ class AgirLowering:
             spawn = _dict(n.get("concurrency")).get("spawn")
             items = f"_get(st, {list_src!r})" if list_src else repr([str(s) for s in spawn])
             p.update(kind="workers", unit="code (fan-out of model workers)", items=items,
-                     agent="worker_" + _ident(nid), cls="Worker_" + _ident(nid),
-                     schema=[f"class Worker_{_ident(nid)}(BaseModel):",
+                     agent="worker_" + self.pyid[nid], cls="Worker_" + self.pyid[nid],
+                     schema=[f"class Worker_{self.pyid[nid]}(BaseModel):",
                              "    result: str = Field(description='the result for this one sub-task')"],
                      instr=self._slot_instruction(n, "GENERATE")
                      + "\n\nYou are handling exactly ONE sub-task, given in the user message.")
@@ -616,8 +773,16 @@ class AgirLowering:
                            for e in self._out(nid)]
             if op == "LOOP" and self._loop_cap(n):
                 p["cap"] = self._loop_cap(n)
-                fwd = [e for e in self._out(nid) if (nid, e["to"]) not in back]
-                p["advance"] = self._label(nid, fwd[0]["to"]) if fwd else None
+                # its exits, the routes that do not lead back to it: what it may take
+                # once the cap is reached (which edge DFS calls the back edge depends on
+                # the order the edges are written in, so it does not tell repeat from exit)
+                fwd = [e for e in self._out(nid) if not self._reaches(e["to"], nid)]
+                fwd = fwd or [e for e in self._out(nid) if (nid, e["to"]) not in back]
+                p["advance"] = [self._label(nid, e["to"]) for e in fwd] or None
+                if all(_is_sentinel(e.get("guard")) for e in self._out(nid)):
+                    self.deviations.append(
+                        f"LOOP '{nid}' has no guarded edge, so no verdict (§4.4.2); it repeats until its "
+                        "cap, then goes forward")
         elif op == "LOOP" and len(self._out(nid)) > 1 and not self._loop_cap(n):
             self.deviations.append(f"LOOP '{nid}' declares no cap (§4.4.2); bounded only by the step budget")
         p["headline"] = p["op"] + " · " + p["unit"] + (" — " + p["doc"][0][:140] if p["doc"] else "")
@@ -661,7 +826,7 @@ class AgirLowering:
             raise ValueError("AG-IR has no nodes")
         self.back = self._back_edges()
         self.reach = self._reachable()
-        self.joins = {t: ps for t, ps in self._joins(self.back).items() if t in self.reach}
+        self._analyze_joins()
         self.entry = str(self.nodes[0]["id"])
         rets = [n for n in self.nodes if self._ntype(n) == "RETURN"]
         if len(rets) != 1:

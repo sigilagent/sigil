@@ -1,0 +1,76 @@
+name: branch_in_parallel_arm
+covers: [BRANCH, COMPUTE, RETURN]
+doc: One arm of an unconditional fan-out holds a BRANCH whose two routes both reach the join, one directly and one through another instruction. The join still waits for both arms and runs once, whichever route the branch took.
+observe: [left, right, both]
+agir: |
+  walker:
+    name: BranchInParallelArm
+    carries:
+      task: {type: str, role: input}
+      n: {type: int, produced_by: start}
+      left: {type: int, produced_by: left_arm}
+      short: {type: bool, produced_by: right_arm}
+      right: {type: int, produced_by: right_arm}
+      both: {type: int, produced_by: join}
+  nodes:
+    - {id: start, type: COMPUTE, tool: seed_value, reads: [task], writes: [n]}
+    - {id: left_arm, type: COMPUTE, tool: double, reads: [n], writes: [left]}
+    - {id: right_arm, type: BRANCH, tool: classify, reads: [n], writes: [short, right]}
+    - {id: lengthen, type: COMPUTE, tool: hundred, reads: [right], writes: [right]}
+    - {id: join, type: COMPUTE, tool: add, reads: [left, right], writes: [both]}
+    - {id: done, type: RETURN, reads: [both]}
+  edges:
+    - {from: start, to: left_arm}
+    - {from: start, to: right_arm}
+    - {from: left_arm, to: join}
+    - {from: right_arm, to: join, guard: "short"}
+    - {from: right_arm, to: lengthen, guard: otherwise}
+    - {from: lengthen, to: join}
+    - {from: join, to: done}
+  tools:
+    seed_value:
+      sig: "(task) -> int"
+      surface: OBSERVE
+      serves: [start]
+      body: |
+        def seed_value(task):
+            return len(task)
+    double:
+      sig: "(n) -> int"
+      surface: OBSERVE
+      serves: [left_arm]
+      body: |
+        def double(n):
+            return n * 2
+    classify:
+      sig: "(n) -> (short, right)"
+      surface: OBSERVE
+      serves: [right_arm]
+      body: |
+        def classify(n):
+            return n < 3, n
+    hundred:
+      sig: "(right) -> int"
+      surface: OBSERVE
+      serves: [lengthen]
+      body: |
+        def hundred(right):
+            return right + 100
+    add:
+      sig: "(left, right) -> int"
+      surface: OBSERVE
+      serves: [join]
+      body: |
+        def add(left, right):
+            return left + right
+runs:
+  - id: direct_route
+    task: "ab"
+    expect:
+      visits: {start: 1, left_arm: 1, right_arm: 1, join: 1, done: 1}
+      snapshot: {left: 4, right: 2, both: 6}
+  - id: route_through_another_instruction
+    task: "abcd"
+    expect:
+      visits: {start: 1, left_arm: 1, right_arm: 1, lengthen: 1, join: 1, done: 1}
+      snapshot: {left: 8, right: 104, both: 112}
