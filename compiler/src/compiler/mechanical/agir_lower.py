@@ -752,22 +752,19 @@ def _builtin(name: str) -> dict | None:
     return BUILTINS.get(str(name or ""))
 
 
-# The standard tool library (toolib.jac). targets.jac injects the live table; standalone
-# use (the tests, the CLI below) reads the same literal out of toolib.jac so a
-# builtin-named tool lowers identically either way.
+# The standard tool library (toolib.py). targets.jac injects the live table; standalone
+# use (the tests, the CLI below) imports the same table, so a builtin-named tool
+# lowers identically either way.
 BUILTINS: dict[str, dict] = {}
 
 
 def load_toolib_builtins() -> dict:
-    import ast
     try:
-        with open(os.path.join(_HERE, "toolib.jac"), encoding="utf-8") as f:
-            s = f.read()
-        head = "glob BUILTINS: dict[str, any] = "
-        i = s.index(head) + len(head)
-        table = ast.literal_eval(s[i:s.index("\n};", i) + 2])
-    except (OSError, ValueError, SyntaxError):
-        return BUILTINS
+        from .toolib import BUILTINS as table
+    except ImportError:
+        if _HERE not in sys.path:
+            sys.path.insert(0, _HERE)
+        from toolib import BUILTINS as table
     for k, v in table.items():
         BUILTINS.setdefault(k, v)
     return BUILTINS

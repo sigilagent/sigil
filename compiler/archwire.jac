@@ -42,7 +42,6 @@ graph import src {
     compiler.gate.gates ++> sigil_suite { _diagnostic }
     compiler.mechanical.pyembed ++> sigil_suite { embed_py_blocks, embedded_py }
     sigil_agir_yaml ++> compiler.check { load_agir }
-    sigil_ais ++> sigil_agir_yaml { canonicalize_ais }
     sigil_agir_yaml ++> compiler.mechanical.targets { load_agir }
     sigil_agir_yaml ++> compiler.gate.gates { load_agir, dump_agir }
     sigil_ais ++> compiler.gate.gates { canonical_opcode }
@@ -67,7 +66,7 @@ graph import src.compiler.mechanical {
     maf_lower ++> targets { MafLowering }
     openai_agents_lower ++> targets { OpenAIAgentsLowering }
     toolib ++> targets { BUILTINS as TOOLIB_BUILTINS }
-    toolib ++> compiler { builtin, builtin_names, builtin_catalogue }
+    toolib ++> compiler { builtin }
     envbind ++> compiler { extract_manifest, preflight_src, runpy_src, exec_subprocess_tools }
     pyembed ++> compiler { embed_py_blocks }
     pyembed ++> eject { embed_py_blocks }
@@ -86,4 +85,6 @@ graph import {
     src.compiler.mechanical.agir_expand --> src.compiler.mechanical.agir_lower { expanded, recover_back_edges, status_carry }
     src.compiler.mechanical.agir_lower --> src.compiler.mechanical.maf_lower { AgirLowering, _pystr, main }
     src.compiler.mechanical.agir_lower --> src.compiler.mechanical.openai_agents_lower { AgirLowering, _pystr, main }
+    src.sigil_ais --> src.sigil_agir_yaml { canonicalize_ais }
+    src.compiler.mechanical.toolib --> src.compiler.mechanical.agir_lower { BUILTINS }
 }

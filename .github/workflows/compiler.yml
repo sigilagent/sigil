@@ -402,6 +402,11 @@ jobs:
       - name: Run the target tests
         run: pytest src/compiler/mechanical/targets_test.py -q
 
+      # The AG-IR library and the tool library, plain Python the Sigil agent also
+      # runs (a copy, held to these files by .github/scripts/sync-agir-lib.sh --check).
+      - name: Run the AG-IR library tests
+        run: pytest src/agir_lib_test.py src/compiler/mechanical/toolib_test.py src/compiler/mechanical/envbind_test.py -q
+
       # Every case in src/compiler/conformance/cases/ on each of the three frameworks.
       - name: Run the conformance suite (ADK, OpenAI Agents SDK, Agent Framework)
         run: pytest src/compiler/mechanical/conformance_test.py -q

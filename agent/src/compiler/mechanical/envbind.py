@@ -1,3 +1,6 @@
+# One source, two programs. This file is the compiler's (compiler/src/compiler/mechanical/envbind.py); the
+# Sigil agent runs a copy of it (agent/src/compiler/mechanical/envbind.py) that CI holds byte for byte to
+# this one. Edit this file, then run .github/scripts/sync-agir-lib.sh.
 """Environment binding (SkillRT AOT Pass 2, mechanized).
 
 SkillRT's finding (arXiv 2604.03088 §Pass-2): skills depend on packages and
@@ -38,14 +41,18 @@ SIGIL_ENV_AUTOBIND=0 opts out. Whatever still cannot bind fails LOUD (stderr
 command) and never raises.
 """
 
-import sys;
-import json;
-import shutil;
-import textwrap;
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+import textwrap
+from typing import Any
+
 
 # import name -> pip distribution, where they differ (SkillRT's "system-aware
 # probing" table, seeded with the imports the skill corpus actually uses)
-glob PIP_MAP: dict[str, any] = {
+PIP_MAP: dict[str, Any] = {
     "fitz": "pymupdf", "PIL": "pillow", "docx": "python-docx",
     "pptx": "python-pptx", "cv2": "opencv-python", "yaml": "pyyaml",
     "bs4": "beautifulsoup4", "sklearn": "scikit-learn",
@@ -53,13 +60,13 @@ glob PIP_MAP: dict[str, any] = {
     "dotenv": "python-dotenv", "PyPDF2": "pypdf2", "pdf2image": "pdf2image",
     "markdown_it": "markdown-it-py", "jwt": "pyjwt", "magic": "python-magic",
     "gifski": "gifski", "moviepy": "moviepy", "imageio_ffmpeg": "imageio-ffmpeg"
-};
+}
 
 # modules the generated module's own runtime always provides — never manifest
-glob _PROVIDED: list[any] = ["byllm", "jaclang", "mtllm", "jac"];
+_PROVIDED: list[Any] = ["byllm", "jaclang", "mtllm", "jac"]
 
 # shell tokens that are flow/coreutils noise, not bindable dependencies
-glob _SHELL_NOISE: list[any] = [
+_SHELL_NOISE: list[Any] = [
     "cd", "ls", "cat", "echo", "mkdir", "cp", "mv", "rm", "tar", "touch",
     "test", "true", "false", "set", "export", "source", "if", "then", "else",
     "elif", "fi", "for", "while", "do", "done", "case", "esac", "exit",
@@ -77,34 +84,37 @@ glob _SHELL_NOISE: list[any] = [
     "def", "return", "from", "with", "except", "try", "raise", "pass",
     "elif", "lambda", "yield", "global", "nonlocal", "del", "assert",
     "print", "in", "is", "not", "and", "or", "None", "True", "False"
-];
+]
 
-def _dct(v: any) -> dict[str, any] {
-    return v if isinstance(v, dict) else {};
-}
 
-def _stdlib_names() -> any {
+def _dct(v: Any) -> dict[str, Any]:
+    return v if isinstance(v, dict) else {}
+
+
+def _stdlib_names() -> Any:
     # sys.stdlib_module_names is py3.10+; the jac runtime is well past that.
-    return sys.stdlib_module_names;
-}
+    return sys.stdlib_module_names
 
-def _top_module(name: any) -> str {
-    return str(name).split(".")[0];
-}
 
-def _body_imports(body: str) -> list[any] {
+def _top_module(name: Any) -> str:
+    return str(name).split(".")[0]
+
+
+def _body_imports(body: str) -> list[Any]:
     # AST over the verbatim tool body. Bodies arrive as bare statements (often
     # with a top-level `return`) or as a complete def — parse the wrapped form
     # first (accepts both), fall back to a plain parse.
-    import ast;
-    src = textwrap.dedent(str(body));
-    tree: any = None;
-    try { tree = ast.parse("def _f():\n" + textwrap.indent(src, "    ")); }
-    except Exception {
-        try { tree = ast.parse(src); }
-        except Exception { return []; }
-    }
-    mods: list = [];
+    import ast
+    src = textwrap.dedent(str(body))
+    tree: Any = None
+    try:
+        tree = ast.parse("def _f():\n" + textwrap.indent(src, "    "))
+    except Exception:
+        try:
+            tree = ast.parse(src)
+        except Exception:
+            return []
+    mods: list = []
     # A code-EMITTING tool carries its product in a multi-line string literal and
     # exec()s it later, so the product's imports are invisible to a scan of the
     # body's own statements: drone-planning-control emitted a planner doing
@@ -113,131 +123,136 @@ def _body_imports(body: str) -> list[any] {
     # ModuleNotFoundError INSIDE the artifact's interpreter — while the task
     # image had scipy installed all along. Parse every multi-line string constant
     # that is itself valid Python and take its imports too.
-    trees: list[any] = [tree];
-    for nd0 in ast.walk(tree) {
-        if isinstance(nd0, ast.Constant) and isinstance(nd0.value, str) and ("\n" in nd0.value) and ("import " in nd0.value) {
-            _cands: list[any] = [str(nd0.value), textwrap.dedent(str(nd0.value))];
+    trees: list[Any] = [tree]
+    for nd0 in ast.walk(tree):
+        if isinstance(nd0, ast.Constant) and isinstance(nd0.value, str) and ("\n" in nd0.value) and ("import " in nd0.value):
+            _cands: list[Any] = [str(nd0.value), textwrap.dedent(str(nd0.value))]
             # the wrapped parse above indents the body, which also indents the
             # interior of a multi-line literal while its FIRST line stays flush —
             # textwrap.dedent then finds no common prefix. Re-dedent lines 2+.
-            _ls = str(nd0.value).splitlines();
-            if len(_ls) > 1 { _cands.append(_ls[0] + "\n" + textwrap.dedent("\n".join(_ls[1:]))); }
-            for _c in _cands {
-                try { trees.append(ast.parse(_c)); break; }
-                except Exception { trees = trees; }
-            }
-        }
-    }
-    for tr in trees {
-        for nd in ast.walk(tr) {
-            if isinstance(nd, ast.Import) {
-                for al in nd.names { mods.append(_top_module(al.name)); }
-            } elif isinstance(nd, ast.ImportFrom) {
+            _ls = str(nd0.value).splitlines()
+            if len(_ls) > 1:
+                _cands.append(_ls[0] + "\n" + textwrap.dedent("\n".join(_ls[1:])))
+            for _c in _cands:
+                try:
+                    trees.append(ast.parse(_c))
+                    break
+                except Exception:
+                    trees = trees
+    for tr in trees:
+        for nd in ast.walk(tr):
+            if isinstance(nd, ast.Import):
+                for al in nd.names:
+                    mods.append(_top_module(al.name))
+            elif isinstance(nd, ast.ImportFrom):
                 # a relative import can never resolve inside a lowered module —
                 # surface its target name so the gate names the missing ship
-                if nd.module { mods.append(_top_module(nd.module)); }
-            }
-        }
-    }
-    out: list = [];
-    for m in mods {
-        if m and (m not in out) { out.append(m); }
-    }
-    return out;
-}
+                if nd.module:
+                    mods.append(_top_module(nd.module))
+    out: list = []
+    for m in mods:
+        if m and (m not in out):
+            out.append(m)
+    return out
 
-def _command_bins(text: str) -> list[any] {
+
+def _command_bins(text: str) -> list[Any]:
     # First token of each command line; skip comments, env-assignments,
     # heredoc bodies, continuation/flag lines and shell noise. Deliberately
     # conservative — a probe list full of coreutils (or of heredoc CONTENT
     # mistaken for commands) is worse than none (SkillRT: presence checks
     # must stay lightweight).
-    import re;
-    out: list = [];
-    heredoc = "";
-    for ln in str(text).splitlines() {
-        s = ln.strip();
-        if heredoc {
+    import re
+    out: list = []
+    heredoc = ""
+    for ln in str(text).splitlines():
+        s = ln.strip()
+        if heredoc:
             # inside a `<<EOF` block: content, not commands
-            if s == heredoc { heredoc = ""; }
-            continue;
-        }
-        if (not s) or s.startswith("#") { continue; }
-        tok = s.split(" ")[0].strip();
-        if ("=" in tok) or (not tok) { continue; }
-        if tok.startswith("./") or tok.startswith("$") or tok.startswith("-") { continue; }
-        base = tok.split("/")[-1];
+            if s == heredoc:
+                heredoc = ""
+            continue
+        if (not s) or s.startswith("#"):
+            continue
+        tok = s.split(" ")[0].strip()
+        if ("=" in tok) or (not tok):
+            continue
+        if tok.startswith("./") or tok.startswith("$") or tok.startswith("-"):
+            continue
+        base = tok.split("/")[-1]
         # a PATH binary is lowercase alnum with dashes/underscores/plus and an
         # optional trailing version digit; dots / uppercase / punctuation mean
         # we drifted into file names, JS/CSS content, or prose. Single letters
         # are loop variables, never binaries.
-        if not re.fullmatch(r"[a-z][a-z0-9_+-]*[0-9]?", base) { continue; }
-        if (len(base) < 2) or (base in _SHELL_NOISE) { continue; }
-        hd = re.search(r"<<-?\s*['\"]?(\w+)", s);
-        if hd { heredoc = str(hd.group(1)); }
-        if base not in out { out.append(base); }
-    }
-    return out;
-}
+        if not re.fullmatch(r"[a-z][a-z0-9_+-]*[0-9]?", base):
+            continue
+        if (len(base) < 2) or (base in _SHELL_NOISE):
+            continue
+        hd = re.search(r"<<-?\s*['\"]?(\w+)", s)
+        if hd:
+            heredoc = str(hd.group(1))
+        if base not in out:
+            out.append(base)
+    return out
 
-def _looks_shell_body(body: str) -> bool {
+
+def _looks_shell_body(body: str) -> bool:
     # a body that does not parse as python but has command-looking lines
-    import ast;
-    try {
-        ast.parse("def _f():\n" + textwrap.indent(textwrap.dedent(str(body)), "    "));
-        return False;
-    } except Exception { return True; }
-}
+    import ast
+    try:
+        ast.parse("def _f():\n" + textwrap.indent(textwrap.dedent(str(body)), "    "))
+        return False
+    except Exception:
+        return True
 
-def pip_name(mod: str) -> str {
-    return str(PIP_MAP.get(mod, mod));
-}
 
-def extract_manifest(ir: any) -> dict[str, any] {
+def pip_name(mod: str) -> str:
+    return str(PIP_MAP.get(mod, mod))
+
+
+def extract_manifest(ir: Any) -> dict[str, Any]:
     # The dependency manifest of a loaded AG-IR: every non-stdlib python
     # import in a tool body, every non-noise binary in a tool command,
     # each mapped to the tools that need it.
-    py: dict[str, any] = {};
-    bins: dict[str, any] = {};
-    stdlib = _stdlib_names();
-    tools = ir.get("tools") if isinstance(ir, dict) else None;
-    if not isinstance(tools, dict) {
+    py: dict[str, Any] = {}
+    bins: dict[str, Any] = {}
+    stdlib = _stdlib_names()
+    tools = ir.get("tools") if isinstance(ir, dict) else None
+    if not isinstance(tools, dict):
         return {"py": {}, "bin": {}, "proc_io": {}, "unguarded_read": {},
-                "fabricated_path": {}, "task_scraped_paths": {}};
-    }
-    for kv in tools.items() {
-        tname = str(kv[0]);
-        t = kv[1];
-        if not isinstance(t, dict) { continue; }
-        body = str(t.get("body") or "");
-        cmd = str(t.get("command") or "");
-        if body.strip() and (not _looks_shell_body(body)) {
-            for m in _body_imports(body) {
-                if (m in stdlib) or (m in _PROVIDED) { continue; }
-                ent: dict[str, any] = py.get(m, {"pip": pip_name(m), "tools": []});
-                if tname not in ent["tools"] { ent["tools"].append(tname); }
-                py[m] = ent;
-            }
-        } elif body.strip() {
-            for b in _command_bins(body) {
-                cur: list[any] = list(bins.get(b, []));
-                if tname not in cur { cur.append(tname); }
-                bins[b] = cur;
-            }
-        }
-        if cmd.strip() {
-            for b2 in _command_bins(cmd) {
-                cur2: list[any] = list(bins.get(b2, []));
-                if tname not in cur2 { cur2.append(tname); }
-                bins[b2] = cur2;
-            }
-        }
-    }
+                "fabricated_path": {}, "task_scraped_paths": {}}
+    for kv in tools.items():
+        tname = str(kv[0])
+        t = kv[1]
+        if not isinstance(t, dict):
+            continue
+        body = str(t.get("body") or "")
+        cmd = str(t.get("command") or "")
+        if body.strip() and (not _looks_shell_body(body)):
+            for m in _body_imports(body):
+                if (m in stdlib) or (m in _PROVIDED):
+                    continue
+                ent: dict[str, Any] = py.get(m, {"pip": pip_name(m), "tools": []})
+                if tname not in ent["tools"]:
+                    ent["tools"].append(tname)
+                py[m] = ent
+        elif body.strip():
+            for b in _command_bins(body):
+                cur: list[Any] = list(bins.get(b, []))
+                if tname not in cur:
+                    cur.append(tname)
+                bins[b] = cur
+        if cmd.strip():
+            for b2 in _command_bins(cmd):
+                cur2: list[Any] = list(bins.get(b2, []))
+                if tname not in cur2:
+                    cur2.append(tname)
+                bins[b2] = cur2
     return {"py": py, "bin": bins, "proc_io": _proc_io_tools(tools),
             "unguarded_read": _unguarded_read_tools(tools),
             "fabricated_path": _fabricated_path_tools(tools),
-            "task_scraped_paths": scraped_path_inputs(tools)};
-}
+            "task_scraped_paths": scraped_path_inputs(tools)}
+
 
 # Tool bodies that read PROCESS-level IO instead of their params. A skill's
 # hook script lifted verbatim keeps its `json.load(sys.stdin)` / `sys.argv`
@@ -245,19 +260,21 @@ def extract_manifest(ir: any) -> dict[str, any] {
 # harness's flags as files or hangs on EOF (caught live: using-superpowers
 # crashed all cells with FileNotFoundError('--arm'); xlsx died at node 1 on
 # json.load of an EOF stdin). A compiled tool receives inputs via params only.
-def _proc_io_tools(tools: dict[str, any]) -> dict[str, any] {
-    import re;
-    hits: dict[str, any] = {};
-    for kv in tools.items() {
-        t = kv[1];
-        if not isinstance(t, dict) { continue; }
-        body = str(t.get("body") or "");
-        if not body.strip() { continue; }
-        m = re.search(r"sys\.argv|sys\.stdin|(?<![\w.])input\(\)", body);
-        if m { hits[str(kv[0])] = str(m.group(0)); }
-    }
-    return hits;
-}
+def _proc_io_tools(tools: dict[str, Any]) -> dict[str, Any]:
+    import re
+    hits: dict[str, Any] = {}
+    for kv in tools.items():
+        t = kv[1]
+        if not isinstance(t, dict):
+            continue
+        body = str(t.get("body") or "")
+        if not body.strip():
+            continue
+        m = re.search(r"sys\.argv|sys\.stdin|(?<![\w.])input\(\)", body)
+        if m:
+            hits[str(kv[0])] = str(m.group(0))
+    return hits
+
 
 # Tool bodies that OPEN an external artifact with no not-found route, and
 # tools that INVENT the path they hand downstream. Both turn a missing input
@@ -267,8 +284,8 @@ def _proc_io_tools(tools: dict[str, any]) -> dict[str, any] {
 # opened it unguarded, so PackageNotFoundError killed every run before its
 # first slot, and the skill scored a legitimate-looking 0). A compiled tool
 # reports "absent" so the graph can route; it does not guess a filename.
-def _unguarded_read_tools(tools: dict[str, any]) -> dict[str, any] {
-    import re;
+def _unguarded_read_tools(tools: dict[str, Any]) -> dict[str, Any]:
+    import re
     # opener(...) calls whose argument is an EXPRESSION over a param/carry, not a
     # literal the tool just wrote. Restricting the capture to a bare name missed
     # the commonest emitted shape — `Document(spec.get("template_path"))`, a path
@@ -279,34 +296,37 @@ def _unguarded_read_tools(tools: dict[str, any]) -> dict[str, any] {
     opener = re.compile(
         r"(?<![\w.])(?:open|Presentation|Document|load_workbook|Image\.open"
         r"|pd\.read_\w+|json\.load|yaml\.safe_load)\s*\(\s*"
-        r"([A-Za-z_][\w.]*(?:\s*\([^()]*\))?(?:\s*\[[^\]]*\])?)");
+        r"([A-Za-z_][\w.]*(?:\s*\([^()]*\))?(?:\s*\[[^\]]*\])?)")
     # any of these makes the read defensive enough to route or recover
     guard = re.compile(
         r"os\.path\.(?:exists|isfile)|(?<![\w.])Path\([^)]*\)\.exists\(\)"
-        r"|\.exists\(\)|(?<![\w.])try\s*:|os\.access\(");
-    hits: dict[str, any] = {};
-    for kv in tools.items() {
-        t = kv[1];
-        if not isinstance(t, dict) { continue; }
-        body = str(t.get("body") or "");
-        if not body.strip() { continue; }
-        if guard.search(body) { continue; }
-        m = opener.search(body);
-        if m { hits[str(kv[0])] = str(m.group(0)).strip(); }
-    }
-    return hits;
-}
+        r"|\.exists\(\)|(?<![\w.])try\s*:|os\.access\(")
+    hits: dict[str, Any] = {}
+    for kv in tools.items():
+        t = kv[1]
+        if not isinstance(t, dict):
+            continue
+        body = str(t.get("body") or "")
+        if not body.strip():
+            continue
+        if guard.search(body):
+            continue
+        m = opener.search(body)
+        if m:
+            hits[str(kv[0])] = str(m.group(0)).strip()
+    return hits
+
 
 # A SENSE tool that RESOLVES a path must not manufacture one. Returning a
 # plausible literal when the lookup fails converts "no input" into "wrong
 # input", which the graph cannot distinguish from success.
-def _fabricated_path_tools(tools: dict[str, any]) -> dict[str, any] {
-    import re;
+def _fabricated_path_tools(tools: dict[str, Any]) -> dict[str, Any]:
+    import re
     # a filename literal used as a fallback: `... else "x.ext"`, `or "x.ext"`,
     # or a default arg `= "x.ext"` — extension list kept to real artifacts
     fab = re.compile(
         r"(?:else|or|=)\s*[\"\']([\w./-]+\.(?:pptx|potx|docx|xlsx|pdf|csv|json|ya?ml"
-        r"|html?|md|txt|png|jpe?g|zip))[\"\']");
+        r"|html?|md|txt|png|jpe?g|zip))[\"\']")
     # …and the same fabrication one level in: `template_path = <lookup> else
     # "template.docx"` inside a tool whose NAME and SIG say nothing about paths
     # (`load_template_data(task) -> dict`). Gating the whole check on "path" in
@@ -314,25 +334,27 @@ def _fabricated_path_tools(tools: dict[str, any]) -> dict[str, any] {
     # is a defect wherever it is assigned, so the assignment target decides.
     fab_assign = re.compile(
         r"(?m)^[ \t]*([A-Za-z_]\w*)[ \t]*=.*?(?:else|or)[ \t]*[\"\']([\w./-]+\.(?:pptx|potx|docx|xlsx|pdf|csv|json|ya?ml"
-        r"|html?|md|txt|png|jpe?g|zip))[\"\']");
-    hits: dict[str, any] = {};
-    for kv in tools.items() {
-        t = kv[1];
-        if not isinstance(t, dict) { continue; }
-        sig = str(t.get("sig") or "");
-        body = str(t.get("body") or "");
-        if not body.strip() { continue; }
+        r"|html?|md|txt|png|jpe?g|zip))[\"\']")
+    hits: dict[str, Any] = {}
+    for kv in tools.items():
+        t = kv[1]
+        if not isinstance(t, dict):
+            continue
+        sig = str(t.get("sig") or "")
+        body = str(t.get("body") or "")
+        if not body.strip():
+            continue
         # tools whose job is to produce a path downstream: by signature/name…
-        if ("path" in sig.lower()) or ("path" in str(kv[0]).lower()) {
-            m = fab.search(body);
-            if m { hits[str(kv[0])] = str(m.group(1)); continue; }
-        }
+        if ("path" in sig.lower()) or ("path" in str(kv[0]).lower()):
+            m = fab.search(body)
+            if m:
+                hits[str(kv[0])] = str(m.group(1))
+                continue
         # …or by what the body assigns
-        m2 = fab_assign.search(body);
-        if m2 and _pathish_name(str(m2.group(1))) { hits[str(kv[0])] = str(m2.group(2)); }
-    }
-    return hits;
-}
+        m2 = fab_assign.search(body)
+        if m2 and _pathish_name(str(m2.group(1))):
+            hits[str(kv[0])] = str(m2.group(2))
+    return hits
 
 # ---------------------------------------------------------------------------
 # INPUT PROVENANCE — the location of an external artifact is an INPUT.
@@ -346,56 +368,62 @@ def _fabricated_path_tools(tools: dict[str, any]) -> dict[str, any] {
 # input surface. These names belong on the walker as role:input carries, where
 # the lowering already turns them into `--flags`, MCP schema properties and
 # `_EJ_PARAM_KEYS` entries.
-glob _PATHISH_SFX: list[any] = ["_path", "_file", "_dir", "_filename", "_dest", "_target", "_out"];
+_PATHISH_SFX: list[Any] = ["_path", "_file", "_dir", "_filename", "_dest", "_target", "_out"]
 
-def _pathish_name(name: str) -> bool {
-    nl = str(name).lower();
-    for sfx in _PATHISH_SFX {
-        if nl.endswith(sfx) { return True; }
-    }
-    return nl in ["path", "filename", "infile", "outfile"];
-}
 
-def _scrape_vars(body: str) -> list[any] {
+def _pathish_name(name: str) -> bool:
+    nl = str(name).lower()
+    for sfx in _PATHISH_SFX:
+        if nl.endswith(sfx):
+            return True
+    return nl in ["path", "filename", "infile", "outfile"]
+
+
+def _scrape_vars(body: str) -> list[Any]:
     # names bound from a regex over the tool's own text argument
-    import re;
-    out: list = [];
-    for m in re.finditer(r"(?m)^[ \t]*([A-Za-z_]\w*)[ \t]*=[ \t]*re\.(?:findall|search|match|finditer)\b", body) {
-        out.append(str(m.group(1)));
-    }
-    return out;
-}
+    import re
+    out: list = []
+    for m in re.finditer(r"(?m)^[ \t]*([A-Za-z_]\w*)[ \t]*=[ \t]*re\.(?:findall|search|match|finditer)\b", body):
+        out.append(str(m.group(1)))
+    return out
 
-def scraped_path_inputs(tools: any) -> dict[str, any] {
+
+def scraped_path_inputs(tools: Any) -> dict[str, Any]:
     # tool -> [pathish names it derives from the task prose]
-    import re;
-    hits: dict[str, any] = {};
-    if not isinstance(tools, dict) { return hits; }
-    for kv in tools.items() {
-        t = kv[1];
-        if not isinstance(t, dict) { continue; }
-        body = str(t.get("body") or "");
-        sig = str(t.get("sig") or "").lower();
-        if not body.strip() { continue; }
-        if "task" not in sig { continue; }
-        sv = _scrape_vars(body);
-        if not sv { continue; }
-        names: list = [];
-        for m in re.finditer(r"(?m)^[ \t]*([a-z_]\w*)[ \t]*=[ \t]*([^=\n].*)$", body) {
-            n = str(m.group(1));
-            rhs = str(m.group(2));
-            if (n in names) or (not _pathish_name(n)) { continue; }
-            derived = False;
-            for v in sv {
-                if re.search(r"\b" + re.escape(str(v)) + r"\b", rhs) { derived = True; }
-            }
-            if (not derived) and re.search(r"[\"\'][\w./-]+\.[A-Za-z0-9]{1,5}[\"\']", rhs) { derived = True; }
-            if derived { names.append(n); }
-        }
-        if names { hits[str(kv[0])] = names; }
-    }
-    return hits;
-}
+    import re
+    hits: dict[str, Any] = {}
+    if not isinstance(tools, dict):
+        return hits
+    for kv in tools.items():
+        t = kv[1]
+        if not isinstance(t, dict):
+            continue
+        body = str(t.get("body") or "")
+        sig = str(t.get("sig") or "").lower()
+        if not body.strip():
+            continue
+        if "task" not in sig:
+            continue
+        sv = _scrape_vars(body)
+        if not sv:
+            continue
+        names: list = []
+        for m in re.finditer(r"(?m)^[ \t]*([a-z_]\w*)[ \t]*=[ \t]*([^=\n].*)$", body):
+            n = str(m.group(1))
+            rhs = str(m.group(2))
+            if (n in names) or (not _pathish_name(n)):
+                continue
+            derived = False
+            for v in sv:
+                if re.search(r"\b" + re.escape(str(v)) + r"\b", rhs):
+                    derived = True
+            if (not derived) and re.search(r"[\"\'][\w./-]+\.[A-Za-z0-9]{1,5}[\"\']", rhs):
+                derived = True
+            if derived:
+                names.append(n)
+        if names:
+            hits[str(kv[0])] = names
+    return hits
 
 # The FILE TYPE a derived path was guessing at. The guess itself is what the
 # lift wrote — `network_path = m.group(0) if m else "network.json"`, or a regex
@@ -405,7 +433,7 @@ def scraped_path_inputs(tools: any) -> dict[str, any] {
 # to the maths write-up while network.json sat in the same directory, because
 # the parameter advertised a name and nothing else. Assignments to the name
 # first; any filename literal in the body as the fallback.
-glob _OPENER_EXTS: list[list[str]] = [
+_OPENER_EXTS: list[list[str]] = [
     [r"(?<![\w.])load_workbook\s*\(|pd\.read_excel\s*\(", ".xlsx"],
     [r"(?<![\w.])Presentation\s*\(", ".pptx"],
     [r"(?<![\w.])Document\s*\(", ".docx"],
@@ -413,42 +441,41 @@ glob _OPENER_EXTS: list[list[str]] = [
     [r"(?<![\w.])pd\.read_csv\s*\(|csv\.(?:DictReader|reader)\s*\(", ".csv"],
     [r"(?<![\w.])yaml\.(?:safe_load|load)\s*\(", ".yaml"],
     [r"(?<![\w.])json\.load\s*\(", ".json"]
-];
+]
 
-def path_ext_hint(body: str, name: str) -> list[any] {
-    import re;
-    b = str(body);
-    if not b.strip() { return []; }
-    rhs_all: list = [];
-    for m in re.finditer(r"(?m)^[ \t]*" + re.escape(str(name)) + r"[ \t]*=[ \t]*([^=\n].*)$", b) {
-        rhs_all.append(str(m.group(1)));
-    }
-    for rhs in [str(x) for x in rhs_all] + ([b] if not rhs_all else []) {
-        exts: list = [];
+
+def path_ext_hint(body: str, name: str) -> list[Any]:
+    import re
+    b = str(body)
+    if not b.strip():
+        return []
+    rhs_all: list = []
+    for m in re.finditer(r"(?m)^[ \t]*" + re.escape(str(name)) + r"[ \t]*=[ \t]*([^=\n].*)$", b):
+        rhs_all.append(str(m.group(1)))
+    for rhs in [str(x) for x in rhs_all] + ([b] if not rhs_all else []):
+        exts: list = []
         # a literal default ("network.json")…
-        for lm in re.finditer(r"[\"\'][\w./-]*\.([A-Za-z0-9]{1,5})[\"\']", rhs) {
-            e = "." + str(lm.group(1)).lower();
-            if e not in exts { exts.append(e); }
-        }
+        for lm in re.finditer(r"[\"\'][\w./-]*\.([A-Za-z0-9]{1,5})[\"\']", rhs):
+            e = "." + str(lm.group(1)).lower()
+            if e not in exts:
+                exts.append(e)
         # …and an escaped-dot alternation in a scrape pattern (`\.(json|csv)`)
-        for rm in re.finditer(r"\\\.\(?([A-Za-z0-9|]{1,24})\)?", rhs) {
-            for piece in str(rm.group(1)).split("|") {
-                e2 = "." + str(piece).lower();
-                if piece and (e2 not in exts) { exts.append(e2); }
-            }
-        }
-        if exts { return exts[:3]; }
-    }
+        for rm in re.finditer(r"\\\.\(?([A-Za-z0-9|]{1,24})\)?", rhs):
+            for piece in str(rm.group(1)).split("|"):
+                e2 = "." + str(piece).lower()
+                if piece and (e2 not in exts):
+                    exts.append(e2)
+        if exts:
+            return exts[:3]
     # No literal to read: the OPENER still names the type. `json.load(open(path))`
     # says .json as plainly as the filename would, and this is the commonest
     # shape by far — a tool that takes `path` as a parameter has no filename in
     # it at all, which is exactly the case that left `network_path` and
     # `size_path` advertising the identical description.
-    for pair in _OPENER_EXTS {
-        if re.search(str(pair[0]), b) { return [str(pair[1])]; }
-    }
-    return [];
-}
+    for pair in _OPENER_EXTS:
+        if re.search(str(pair[0]), b):
+            return [str(pair[1])]
+    return []
 
 
 # ---------------------------------------------------------------------------
@@ -468,21 +495,23 @@ def path_ext_hint(body: str, name: str) -> list[any] {
 # The fix is to stop leaving the interpreter: run the script HERE, where the
 # dependency already imports, and hand back something shaped like CompletedProcess
 # so the tool body around it is unchanged.
-def exec_subprocess_tools(tools: any) -> list[any] {
-    import re;
-    out: list = [];
-    if not isinstance(tools, dict) { return out; }
-    pat = re.compile(r"[A-Za-z_]\w*\.(?:run|call|check_call|check_output|Popen)\s*\(\s*\[\s*[A-Za-z_]\w*\.executable\b");
-    for kv in tools.items() {
-        t = kv[1];
-        if not isinstance(t, dict) { continue; }
-        if pat.search(str(t.get("body") or "")) { out.append(str(kv[0])); }
-    }
-    return out;
-}
+def exec_subprocess_tools(tools: Any) -> list[Any]:
+    import re
+    out: list = []
+    if not isinstance(tools, dict):
+        return out
+    pat = re.compile(r"[A-Za-z_]\w*\.(?:run|call|check_call|check_output|Popen)\s*\(\s*\[\s*[A-Za-z_]\w*\.executable\b")
+    for kv in tools.items():
+        t = kv[1]
+        if not isinstance(t, dict):
+            continue
+        if pat.search(str(t.get("body") or "")):
+            out.append(str(kv[0]))
+    return out
 
-def runpy_src() -> str {
-    lines: list[any] = [
+
+def runpy_src() -> str:
+    lines: list[Any] = [
         "::py::",
         "class _SigilProc:",
         "    # the CompletedProcess surface the rewritten tool bodies already use",
@@ -605,41 +634,39 @@ def runpy_src() -> str {
         "        p.check_returncode()",
         "    return p",
         "::py::"
-    ];
-    return "\n".join(lines);
-}
+    ]
+    return "\n".join(lines)
 
-def probe_manifest(manifest: dict[str, any]) -> dict[str, any] {
+
+def probe_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
     # Install-time presence check, in THIS runtime — the same embedded python
     # that will execute the lowered tool bodies, so find_spec is ground truth
     # (probing a separate interpreter would be exactly the sys.executable trap).
-    import importlib.util;
-    missing_py: list[any] = [];
-    missing_bin: list[any] = [];
-    for kv in _dct(manifest.get("py")).items() {
-        mod = str(kv[0]);
-        ent = _dct(kv[1]);
-        found = False;
-        try { found = importlib.util.find_spec(mod) is not None; }
-        except Exception { found = False; }
-        if not found {
-            missing_py.append([mod, str(ent.get("pip", mod)), list(ent.get("tools", []))]);
-        }
-    }
-    for kv2 in manifest.get("bin", {}).items() {
-        b = str(kv2[0]);
-        if shutil.which(b) is None {
-            missing_bin.append([b, list(kv2[1])]);
-        }
-    }
-    return {"missing_py": missing_py, "missing_bin": missing_bin};
-}
+    import importlib.util
+    missing_py: list[Any] = []
+    missing_bin: list[Any] = []
+    for kv in _dct(manifest.get("py")).items():
+        mod = str(kv[0])
+        ent = _dct(kv[1])
+        found = False
+        try:
+            found = importlib.util.find_spec(mod) is not None
+        except Exception:
+            found = False
+        if not found:
+            missing_py.append([mod, str(ent.get("pip", mod)), list(ent.get("tools", []))])
+    for kv2 in manifest.get("bin", {}).items():
+        b = str(kv2[0])
+        if shutil.which(b) is None:
+            missing_bin.append([b, list(kv2[1])])
+    return {"missing_py": missing_py, "missing_bin": missing_bin}
 
-def manifest_empty(manifest: dict[str, any]) -> bool {
-    return (not manifest.get("py")) and (not manifest.get("bin"));
-}
 
-def preflight_src(manifest: dict[str, any]) -> str {
+def manifest_empty(manifest: dict[str, Any]) -> bool:
+    return (not manifest.get("py")) and (not manifest.get("bin"))
+
+
+def preflight_src(manifest: dict[str, Any]) -> str:
     # The runtime half: `_ENV_MANIFEST` + `_env_preflight()` as a ::py:: block
     # for the lowered module. Re-probes on the EXECUTION host at run() entry
     # and BINDS what is missing into the artifact-local `.jac/pydeps` via the
@@ -648,15 +675,14 @@ def preflight_src(manifest: dict[str, any]) -> str {
     # rejoins sys.path before every probe, so binds persist across runs.
     # Reports loud (stderr + AGIR_PROGRESS), never raises. "" when there is
     # nothing to bind.
-    if manifest_empty(manifest) { return ""; }
-    lite: dict[str, any] = {"py": {}, "bin": []};
-    for kv in manifest.get("py", {}).items() {
-        lite["py"][str(kv[0])] = str(kv[1].get("pip", kv[0]));
-    }
-    for kv2 in manifest.get("bin", {}).items() {
-        lite["bin"].append(str(kv2[0]));
-    }
-    lines: list[any] = [
+    if manifest_empty(manifest):
+        return ""
+    lite: dict[str, Any] = {"py": {}, "bin": []}
+    for kv in manifest.get("py", {}).items():
+        lite["py"][str(kv[0])] = str(kv[1].get("pip", kv[0]))
+    for kv2 in manifest.get("bin", {}).items():
+        lite["bin"].append(str(kv2[0]))
+    lines: list[Any] = [
         "::py::",
         "_ENV_MANIFEST = " + json.dumps(lite),
         "def _env_preflight():",
@@ -804,6 +830,5 @@ def preflight_src(manifest: dict[str, any]) -> str {
         "                _trace_failed = True",
         "    return notes",
         "::py::"
-    ];
-    return "\n".join(lines);
-}
+    ]
+    return "\n".join(lines)

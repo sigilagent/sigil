@@ -9,8 +9,8 @@ src/compiler/
                      shared by `sigil-agent gate` and the Studio editor
   agir_util.jac      small readers of an AG-IR, a tool signature or a lowered module
   mechanical/        what the lift needs around lowering (lowering itself is the compiler's)
-    envbind.jac        a module's environment: its dependency manifest and probe
-    toolib.jac         the builtin tools a code node may bind by name
+    envbind.py         a module's environment: its dependency manifest and probe
+    toolib.py          the builtin tools a code node may bind by name
     concurrency.jac    G6_PAR: the stages and fan-outs the typed dataflow allows
     cookbook.jac       the golden AG-IR cookbook, each one held to COMPILE and G4
   ai/                the LIFT front-end — authors the AG-IR under a faithfulness constraint
@@ -28,6 +28,11 @@ src/compiler/
     report.jac         severity classification · status (failed|degraded|fixed|clean) · explain
     lift.jac           the public entrypoint: lift(skill, name, skill_dir) -> LiftResult
 ```
+
+`mechanical/envbind.py` and `mechanical/toolib.py`, with `src/sigil_ais.py` and
+`src/sigil_agir_yaml.py`, are copies of the compiler's modules of the same names
+(compiler/src/), held to them byte for byte by `.github/scripts/sync-agir-lib.sh
+--check` in CI. Edit the compiler's and run the script to copy them here.
 
 The compiler, `sigil` (`check` and `lower` over an AG-IR that already exists, with
 no model call), is its own program: `compiler/` at the repository root. It alone

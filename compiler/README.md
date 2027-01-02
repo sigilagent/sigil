@@ -34,8 +34,9 @@ skill/SKILL.md      the skill file `sigil skill` prints (embedded at build time)
 src/
   sigil_entry.jac     the program's entry: argv to sigil.main
   sigil.jac           the commands: check, lower, targets, skill, version
-  sigil_ais.jac       the Agent Instruction Set: opcodes, canonical forms
-  sigil_agir_yaml.jac reading an AG-IR document
+  sigil_ais.py        the Agent Instruction Set: opcodes, canonical forms
+  sigil_agir_yaml.py  reading and writing an AG-IR document
+  agir_lib_test.py    their tests (pytest)
   sigil_suite.jac     the test suite (`neojac run sigil_suite`)
   compiler/
     check.jac           structure, the gate, then each target: what `sigil check` reports
@@ -43,15 +44,23 @@ src/
     mechanical/         the back-end, with no judgment in it
       compiler.jac        AG-IR to one Jac program (transpile_ir)
       eject.jac           a Jac program made runnable (shebang, CLI entry)
+      toolib.py           the standard tools a code node binds by name
+      envbind.py          a program's environment: its dependency manifest, probe and preflight
       targets.jac         the agent-framework targets, through the Python lowerings:
       agir_lower.py         shared analysis and emitters
       adk_lower.py · openai_agents_lower.py · maf_lower.py   one per framework
       assets/             runtime texts pasted into every emitted program
       targets_test.py · conformance_test.py   the framework tests (pytest)
+      toolib_test.py · envbind_test.py        the tool library's and envbind's (pytest)
     conformance/        the cases every backend must agree on
 install.sh · install.ps1 · npm/ · docker/   how a release hands it out
 docs/               this program's documentation
 ```
+
+The four `.py` modules above are plain Python on purpose: the Sigil agent runs the
+same code, as a copy under `agent/src/` that CI holds byte for byte to these
+(`.github/scripts/sync-agir-lib.sh --check`). Edit the compiler's, then run the script
+without `--check` to copy them over.
 
 ## Building and testing
 

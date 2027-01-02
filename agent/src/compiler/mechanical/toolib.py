@@ -1,3 +1,6 @@
+# One source, two programs. This file is the compiler's (compiler/src/compiler/mechanical/toolib.py); the
+# Sigil agent runs a copy of it (agent/src/compiler/mechanical/toolib.py) that CI holds byte for byte to
+# this one. Edit this file, then run .github/scripts/sync-agir-lib.sh.
 """The common tool library — the standard embodiments every skill can bind.
 
 A code-owned node has to lower through a tool, and a tool has to carry a body. So
@@ -29,7 +32,14 @@ No new blast radius: a generated module already runs arbitrary model-authored
 Python, so `run_command` grants nothing `import subprocess` did not.
 """
 
-glob BUILTINS: dict[str, any] = {
+from __future__ import annotations
+
+from typing import Any
+
+
+# Each entry: sig (canonical — used INSTEAD of the author's, so the body's
+# parameter names always match), surface, doc, and a self-contained body.
+BUILTINS: dict[str, Any] = {
     "read_file": {
         "sig": "(path: str) -> str",
         "surface": "OBSERVE",
@@ -47,7 +57,7 @@ try:
 except Exception as _e:
     return "[read_file failed: %s]" % str(_e)[:200]
 return _data if len(_data) <= 20000000 else (_data[:20000000] + "\\n... [truncated]")
-""",
+"""
     },
     "list_dir": {
         "sig": "(path: str) -> str",
@@ -66,7 +76,7 @@ _rows = []
 for _n in _names:
     _rows.append(_n + ("/" if os.path.isdir(os.path.join(p, _n)) else ""))
 return "\\n".join(_rows) if _rows else "(empty)"
-""",
+"""
     },
     "glob_files": {
         "sig": "(pattern: str, path: str) -> str",
@@ -82,7 +92,7 @@ except Exception as _e:
     return "[glob_files failed: %s]" % str(_e)[:200]
 _hits = [h for h in sorted(_hits) if os.path.isfile(h)][:500]
 return "\\n".join(_hits) if _hits else "no files match %s under %s" % (_pat, _root)
-""",
+"""
     },
     "grep": {
         "sig": "(pattern: str, path: str) -> str",
@@ -124,14 +134,12 @@ for _t in _targets:
     except Exception:
         continue
 return "\\n".join(_hits) if _hits else "no matches for /%s/ under %s" % (pattern, _root)
-""",
+"""
     },
     "write_file": {
         "sig": "(path: str, content: str) -> str",
         "surface": "ACT.artifact",
-        "doc": "Write text to a file, creating parent directories. Returns the path. A path whose "
-            "extension declares a structured format is only written when the content IS that "
-            "format.",
+        "doc": "Write text to a file, creating parent directories. Returns the path. A path whose extension declares a structured format is only written when the content IS that format.",
         "body": """
 import os, json as _json
 p = os.path.expanduser(str(path or ""))
@@ -295,7 +303,7 @@ try:
 except Exception as _e:
     return "[write_file failed: %s]" % str(_e)[:200]
 return p
-""",
+"""
     },
     "run_command": {
         "sig": "(command: str) -> str",
@@ -321,7 +329,7 @@ _out = (_p.stdout or "") + (("\\n[stderr] " + _p.stderr) if _p.stderr else "")
 if len(_out) > 100000:
     _out = _out[:100000] + "\\n... [truncated]"
 return "exit=%d\\n%s" % (_p.returncode, _out if _out.strip() else "(no output)")
-""",
+"""
     },
     "http_get": {
         "sig": "(url: str) -> str",
@@ -339,13 +347,19 @@ try:
 except Exception as _e:
     return "[http_get failed: %s]" % str(_e)[:200]
 return _body if len(_body) <= 20000000 else (_body[:20000000] + "\\n... [truncated]")
-""",
+"""
     },
+    # Messages the user over a channel Sigil has connected (WhatsApp, Telegram,
+    # Slack, Discord). Sigil hands a run its channels in SIGIL_CHANNELS and the
+    # way back to itself in SIGIL_ENTRY / SIGIL_PROJECT / SIGIL_JAC; the send is
+    # a short `channel send` through that Sigil, so the token never enters the
+    # run and the message lands in the channel's history like any other. With no
+    # Sigil around (an ejected program, a bench harness) it says so instead of
+    # pretending. At most SIGIL_SEND_LIMIT (default 5) messages per run.
     "send_message": {
         "sig": "(text: str, channel: str = \"\") -> str",
         "surface": "ACT",
-        "doc": "Send a message to the user on a channel Sigil has connected (WhatsApp, Telegram, "
-            "Slack, Discord); channel is its name or kind, empty for the first connected one.",
+        "doc": "Send a message to the user on a channel Sigil has connected (WhatsApp, Telegram, Slack, Discord); channel is its name or kind, empty for the first connected one.",
         "body": """
 import os
 import sys
@@ -425,12 +439,32 @@ _done = [_l for _l in _out.splitlines() if _l.startswith("sent to ")]
 if _done and _done[-1].rstrip().endswith("[delivered]"):
     return "sent on %s" % _pick.get("name")
 return "[send_message: not delivered on %s: %s]" % (_pick.get("name"), (_out + (_p.stderr or ""))[-300:].strip())
-""",
-    },
-};
+"""
+    }
+}
 
-def builtin_names -> list[any];
 
-def builtin(name: any) -> any;
+def builtin_names() -> list[Any]:
+    return sorted(list(BUILTINS))
 
-def builtin_catalogue -> str;
+
+def builtin(name: Any) -> Any:
+    # The definition for `name`, or None. Matched on the exact name, the same way
+    # the contract already tells the author to bind a registered MCP tool.
+    return BUILTINS.get(str(name or ""))
+
+
+def builtin_catalogue() -> str:
+    # The author-facing listing. Without this the frontier has no idea these
+    # exist and hand-writes a body for every mundane step — or leaves the node
+    # unserved, which is a failed compile.
+    rows: list[Any] = [
+        "STANDARD TOOLS (always available — bind one by using its EXACT name as a",
+        "tool name, with `serves:` naming the nodes it lowers; omit `body`/`command`",
+        "and the compiler supplies the implementation):"
+    ]
+    for n in builtin_names():
+        b = dict(BUILTINS[str(n)])
+        args = str(b["sig"]).split("->")[0].strip()
+        rows.append("- " + str(n) + args + "  [" + str(b["surface"]) + "]  " + str(b["doc"]))
+    return "\n".join(rows)
