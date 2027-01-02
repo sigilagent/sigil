@@ -218,6 +218,16 @@ def test_a_bare_string_in_a_sequence_section -> None;
 
 def test_a_sys_executable_subprocess_is_rewritten -> None;
 
+def test_guard_values_lower_as_the_frameworks_compare -> None;
+
+def test_a_carry_named_like_its_object_s_one_field -> None;
+
+def test_check_parses_the_ejected_jac_program -> None;
+
+def test_a_program_is_named_by_its_document -> None;
+
+def test_a_loop_at_its_cap_leaves_by_the_exit_that_applies -> None;
+
 def test_check_names_what_is_wrong_with_a_recover -> None;
 
 def test_check_requires_an_escalate_s_outcome_to_be -> None;
@@ -329,6 +339,26 @@ glob SUITE: list[tuple[str, any]] = [
     (
         "an input that cannot be read exits 2, one that is not UTF-8 exits 1",
         test_an_input_file_that_cannot_be_read_exits_2,
+    ),
+    (
+        "guard values lower as the frameworks compare them",
+        test_guard_values_lower_as_the_frameworks_compare,
+    ),
+    (
+        "a carry named like its object's one field keeps the object",
+        test_a_carry_named_like_its_object_s_one_field,
+    ),
+    (
+        "check --target jac parses the ejected program",
+        test_check_parses_the_ejected_jac_program,
+    ),
+    (
+        "a program is named by its document, not by its walker",
+        test_a_program_is_named_by_its_document,
+    ),
+    (
+        "a LOOP at its cap leaves by the exit that applies, and its merge waits for one",
+        test_a_loop_at_its_cap_leaves_by_the_exit_that_applies,
     ),
 ];
 

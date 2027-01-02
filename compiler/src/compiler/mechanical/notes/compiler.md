@@ -332,6 +332,12 @@ kept its default and a guard on it took the default member's branch. The
 coercion is the type's own (_emit_types): the member or obj itself, a member's
 name, or a mapping of fields (ais-spec §7.7); anything else keeps the carry.
 
+When the object type has a field named like the carry (carry `items`, type
+`{items: list[Item]}`), a tool's `{"items": [...]}` is both the explicit
+`{carry: value}` wrapper and the object itself. _unwrap_typed is told so
+(its `own_field`) and opens the wrapper only when what it holds could be the
+object; otherwise the list was unwrapped, fit nothing, and was dropped.
+
 ## _assign_writes
 
 `split` (a `recover:` region's instruction): the call is assigned to `_rw` on a
@@ -713,6 +719,16 @@ walker holds the member and the obj. One typed coercion per declared type,
 called by _assign_carry. Total like every other carry coercion here: a value
 that does not fit leaves the carry as it was.
 
+A field's value converts as the frameworks' _coerce converts it: a str field
+takes a mapping or list as its JSON (_sigil_str; `str()` stored the Python
+repr), a bool field reads "false" as false (_sigil_bool; `bool("false")` is
+True). An obj of the type itself is not returned as it is: it is read back as
+its fields (_sigil_obj_fields) and rebuilt. A tool that edits the record it was
+handed and returns it hands back the carry's own object, so returning it
+unchanged made the write carry the SAME object as the operand's carry, and any
+edit the tool made with the wrong type (`rec["count"] = "7"`) stayed in an int
+field until a guard compared it with a number and raised.
+
 a list of a declared type inside the object: fit each element
 
 ## _render_val
@@ -863,6 +879,11 @@ the i-th guarded edge of a BRANCH: its own guard, and none before it
 
 ## _guard_to_cond
 
+The set form and the `==` form take their values from _guard_value, the same as
+the general lowerer: quoting each raw token made `word in {'blue'}` compare with
+"'blue'" and `n in {0, 1}` with "0". The `==` form returns early only when the
+value is an enum member; any other value goes to _guard_expr.
+
 A true/false RHS is a VERDICT, not an enum member. Quoting it compared a
 bool carry to the string "true" — both branches dead, the walker stalled
 at the route forever. Translate by the carry's declared type instead.
@@ -894,9 +915,35 @@ guard isn't a boolean verdict; carries/types decide the shape: a bool carry
 lowers to its truthy form, a str/any carry to a case-normalized compare (the
 model may have stringified the verdict either way).
 
-## _enum_member_of
+## _guard_path_type
 
-`Enum.member` when `carry` is declared with an enum type that has `member`, else "".
+The declared type of a guard's subject: the carry's type, then each `.field` step's
+type through declared objects. "" when the path leaves what is declared (a
+subscript, a method call, an `any` carry), so callers fall back to the old
+type-blind reading.
+
+## _guard_value
+
+One value of a guard (the right of a comparison, or one member of a set) as a Jac
+expression that compares the way the frameworks' eval of the guard does (ais-spec
+§5.3, agir_core_runtime `_guard_holds`):
+
+- a quoted string is that string, unless the subject is an enum carry or field and
+  the text names a member: then it is the member (`kind == 'beta'`, `rec.kind ==
+  'beta'`), since a Jac enum carry holds the member, not its name;
+- a number stays a number (`n in {0, 1}` compared an int with "0" before);
+- `Type.member` against a declared enum is that member (spelling matched as the
+  frameworks do, case-insensitively); against a subject of another declared type it
+  is the member's name as a string, which is what the frameworks compare;
+- a word naming a carry is the carry's value (frameworks look state up first);
+- a bare word is a member only when the subject's type is an enum that has it, or
+  the subject's type is unknown and some enum has it; a str carry compared with a
+  word that happens to be a member (`tag == beta`) compares with the string.
+
+## _guard_set
+
+The members of `x in {a, b}` as _guard_value terms, split on the commas between
+values only, so a quoted value may hold a comma (`pair in {'a,b', c}` is two values).
 
 ## _guard_expr
 
@@ -912,25 +959,31 @@ parenthetical/prose comment, e.g. `pages > 1 (user requested more)`. Keep
 true/false RHS — bare OR quoted — is a verdict: translate by carry type
 (see _bool_guard) so a bool carry never gets compared to a string.
 
-a quoted member name against an ENUM carry is the member, not a string:
-`kind != 'alpha'` compared a member with a str and was true for every
-value (the `==` form is caught earlier, in _guard_to_cond)
-
-RHS naming a CARRY compares against the carry's VALUE, not the quoted
-name (caught live: `input_tokens_estimate > context_window` lowered to
-`> "context_window"` — int>str TypeError killed all 9 claude-api cells)
+Every other value, and every member of a set, is _guard_value's: a quoted
+member name against an ENUM carry is the member, not a string (`kind !=
+'alpha'` compared a member with a str and was true for every value), and a
+value naming a CARRY compares against the carry's VALUE, not the quoted name
+(caught live: `input_tokens_estimate > context_window` lowered to `>
+"context_window"`, an int>str TypeError that killed all 9 claude-api cells).
 
 ## _loop_cap
 
 A LOOP's declared cap, under any of the names the readers accept (the same list
 the agent-framework lowerings use), or 0 when it declares none.
 
-## _loop_advance
+## _loop_exits
 
-Where a LOOP goes when its cap is reached: its first out-edge that is not a back
-edge. A back edge closes a cycle, found by DFS from the entry in program order, the
-same definition the agent-framework lowerings use, so every backend advances to the
-same instruction. Returns the target's archetype name, or "" when there is none.
+A LOOP's exits: its out-edges whose target cannot reach the LOOP again. That is
+the frameworks' definition (agir_core_runtime `sigil_decide`'s `advance`), so
+every backend leaves by the same edges. The DFS back-edge reading it replaces
+called whichever edge the walk happened to meet first "forward".
+
+## _loop_exit_flow
+
+Where a LOOP goes when its cap is reached: by the exit whose guard holds, in
+edge order, else the exit with no guard, else the first exit. Taking the first
+exit whatever its guard sent a loop that gave up down its success edge
+(loop_cap_forward_guards). One line of Jac, "" when the LOOP has no exit.
 
 ## _emit_flow
 
@@ -1000,8 +1053,11 @@ is unconditional, `(1 if <its guards> else 0)` when it lives under a route.
 
 route id -> guard labels of its guarded out-edges
 
-A BRANCH takes the FIRST guard that holds (§4.4.1), so its i-th edge
-is taken only when its guard holds and no earlier one does. Labelling
+A BRANCH, or a LOOP (a router with a cap), takes the FIRST guard that
+holds (§4.4.1), so its i-th edge is taken only when its guard holds and no
+earlier one does, and its default only when none does. A LOOP's default
+exit counted as unconditional made the merge after the loop wait for an
+arrival from the exit not taken, and the run ended without RETURN. Labelling
 the edge with the bare guard counted an arrival for EVERY guard that
 held: with overlapping guards (`n >= 10`, then `word == 'blue'`) the
 merge after the branch waited for arrivals that could not come, never

@@ -269,13 +269,19 @@ def _guard_to_cond(guard: any, member_to_enum: any, carries: any = None, types: 
 
 def _bool_guard(fld: str, rhs: str, op: str, carries: any, types: any) -> str;
 
-def _enum_member_of(carry: str, member: str, carries: any, types: any) -> str;
+def _guard_path_type(path: str, carries: any, types: any) -> str;
+
+def _guard_value(path: str, tok: str, m2e: any, carries: any, types: any) -> str;
+
+def _guard_set(path: str, body: str, m2e: any, carries: any, types: any) -> str;
 
 def _guard_expr(g: any, m2e: any, carries: any = None, types: any = None) -> str;
 
 def _loop_cap(n: any) -> int;
 
-def _loop_advance(nid: any, out_edges: any, edges: any, nodes: any, nidx: any) -> str;
+def _loop_exits(nid: any, out_edges: any, edges: any) -> list[any];
+
+def _loop_exit_flow(exits: any, nidx: any, m2e: any, carries: any, types: any) -> str;
 
 def _emit_flow(
     out_edges: any, nid: any, nidx: any, m2e: any, carries: any = None, types: any = None

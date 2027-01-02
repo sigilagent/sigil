@@ -1,0 +1,158 @@
+name: guard_values
+covers: [BRANCH, COMPUTE]
+doc: Every value form the guard grammar (ais-spec §5.3) takes on the right of a comparison or in a set, over values a code tool produced - quoted strings (single or double, a comma inside one), numbers (int and float) in a set, a field path in a set, an enum member written `Type.member`, quoted or bare, against a carry or an object's enum field, and a bare word that names an enum member compared with a plain string carry.
+observe: [hit_str_set_quoted, hit_str_set_double, hit_int_set, hit_float_set, hit_field_int_set, hit_enum_dotted_eq, hit_enum_dotted_ne, hit_enum_dotted_set, hit_enum_quoted_set, hit_comma_in_quoted, hit_str_named_like_member, hit_str_set_named_like_member, hit_field_enum_quoted, hit_field_enum_bare, hit_field_enum_dotted, hit_field_enum_set, hit_str_double_quoted_eq]
+agir: |
+  types:
+    Kind: {kind: enum, members: [alpha, beta, gamma]}
+    Rec:
+      kind: object
+      fields:
+        count: {type: int, doc: "a count"}
+        kind: {type: Kind, doc: "a kind"}
+  walker:
+    name: GuardValues
+    carries:
+      task: {type: str, role: input}
+      n: {type: int, produced_by: parse}
+      word: {type: str, produced_by: parse}
+      ratio: {type: float, produced_by: parse}
+      kind: {type: Kind, produced_by: parse}
+      rec: {type: Rec, produced_by: parse}
+      pair: {type: str, produced_by: parse}
+      tag: {type: str, produced_by: parse}
+      hit_str_set_quoted: {type: bool, produced_by: yes_str_set_quoted}
+      hit_str_set_double: {type: bool, produced_by: yes_str_set_double}
+      hit_int_set: {type: bool, produced_by: yes_int_set}
+      hit_float_set: {type: bool, produced_by: yes_float_set}
+      hit_field_int_set: {type: bool, produced_by: yes_field_int_set}
+      hit_enum_dotted_eq: {type: bool, produced_by: yes_enum_dotted_eq}
+      hit_enum_dotted_ne: {type: bool, produced_by: yes_enum_dotted_ne}
+      hit_enum_dotted_set: {type: bool, produced_by: yes_enum_dotted_set}
+      hit_enum_quoted_set: {type: bool, produced_by: yes_enum_quoted_set}
+      hit_comma_in_quoted: {type: bool, produced_by: yes_comma_in_quoted}
+      hit_str_named_like_member: {type: bool, produced_by: yes_str_named_like_member}
+      hit_str_set_named_like_member: {type: bool, produced_by: yes_str_set_named_like_member}
+      hit_field_enum_quoted: {type: bool, produced_by: yes_field_enum_quoted}
+      hit_field_enum_bare: {type: bool, produced_by: yes_field_enum_bare}
+      hit_field_enum_dotted: {type: bool, produced_by: yes_field_enum_dotted}
+      hit_field_enum_set: {type: bool, produced_by: yes_field_enum_set}
+      hit_str_double_quoted_eq: {type: bool, produced_by: yes_str_double_quoted_eq}
+  nodes:
+    - {id: parse, type: COMPUTE, tool: parse, reads: [task], writes: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: b_str_set_quoted, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_str_set_quoted, type: COMPUTE, tool: mark, reads: [n], writes: [hit_str_set_quoted]}
+    - {id: b_str_set_double, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_str_set_double, type: COMPUTE, tool: mark, reads: [n], writes: [hit_str_set_double]}
+    - {id: b_int_set, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_int_set, type: COMPUTE, tool: mark, reads: [n], writes: [hit_int_set]}
+    - {id: b_float_set, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_float_set, type: COMPUTE, tool: mark, reads: [n], writes: [hit_float_set]}
+    - {id: b_field_int_set, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_field_int_set, type: COMPUTE, tool: mark, reads: [n], writes: [hit_field_int_set]}
+    - {id: b_enum_dotted_eq, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_enum_dotted_eq, type: COMPUTE, tool: mark, reads: [n], writes: [hit_enum_dotted_eq]}
+    - {id: b_enum_dotted_ne, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_enum_dotted_ne, type: COMPUTE, tool: mark, reads: [n], writes: [hit_enum_dotted_ne]}
+    - {id: b_enum_dotted_set, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_enum_dotted_set, type: COMPUTE, tool: mark, reads: [n], writes: [hit_enum_dotted_set]}
+    - {id: b_enum_quoted_set, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_enum_quoted_set, type: COMPUTE, tool: mark, reads: [n], writes: [hit_enum_quoted_set]}
+    - {id: b_comma_in_quoted, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_comma_in_quoted, type: COMPUTE, tool: mark, reads: [n], writes: [hit_comma_in_quoted]}
+    - {id: b_str_named_like_member, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_str_named_like_member, type: COMPUTE, tool: mark, reads: [n], writes: [hit_str_named_like_member]}
+    - {id: b_str_set_named_like_member, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_str_set_named_like_member, type: COMPUTE, tool: mark, reads: [n], writes: [hit_str_set_named_like_member]}
+    - {id: b_field_enum_quoted, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_field_enum_quoted, type: COMPUTE, tool: mark, reads: [n], writes: [hit_field_enum_quoted]}
+    - {id: b_field_enum_bare, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_field_enum_bare, type: COMPUTE, tool: mark, reads: [n], writes: [hit_field_enum_bare]}
+    - {id: b_field_enum_dotted, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_field_enum_dotted, type: COMPUTE, tool: mark, reads: [n], writes: [hit_field_enum_dotted]}
+    - {id: b_field_enum_set, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_field_enum_set, type: COMPUTE, tool: mark, reads: [n], writes: [hit_field_enum_set]}
+    - {id: b_str_double_quoted_eq, type: BRANCH, reads: [n, word, ratio, kind, rec, pair, tag]}
+    - {id: yes_str_double_quoted_eq, type: COMPUTE, tool: mark, reads: [n], writes: [hit_str_double_quoted_eq]}
+    - {id: done, type: RETURN, reads: [n]}
+  edges:
+    - {from: parse, to: b_str_set_quoted}
+    - {from: b_str_set_quoted, to: yes_str_set_quoted, guard: 'word in {''blue'', ''green''}'}
+    - {from: b_str_set_quoted, to: b_str_set_double, guard: otherwise}
+    - {from: yes_str_set_quoted, to: b_str_set_double}
+    - {from: b_str_set_double, to: yes_str_set_double, guard: 'word in {"blue", "green"}'}
+    - {from: b_str_set_double, to: b_int_set, guard: otherwise}
+    - {from: yes_str_set_double, to: b_int_set}
+    - {from: b_int_set, to: yes_int_set, guard: 'n in {0, 1}'}
+    - {from: b_int_set, to: b_float_set, guard: otherwise}
+    - {from: yes_int_set, to: b_float_set}
+    - {from: b_float_set, to: yes_float_set, guard: 'ratio in {0.9, 1.5}'}
+    - {from: b_float_set, to: b_field_int_set, guard: otherwise}
+    - {from: yes_float_set, to: b_field_int_set}
+    - {from: b_field_int_set, to: yes_field_int_set, guard: 'rec.count in {3, 4}'}
+    - {from: b_field_int_set, to: b_enum_dotted_eq, guard: otherwise}
+    - {from: yes_field_int_set, to: b_enum_dotted_eq}
+    - {from: b_enum_dotted_eq, to: yes_enum_dotted_eq, guard: kind == Kind.beta}
+    - {from: b_enum_dotted_eq, to: b_enum_dotted_ne, guard: otherwise}
+    - {from: yes_enum_dotted_eq, to: b_enum_dotted_ne}
+    - {from: b_enum_dotted_ne, to: yes_enum_dotted_ne, guard: kind != Kind.alpha}
+    - {from: b_enum_dotted_ne, to: b_enum_dotted_set, guard: otherwise}
+    - {from: yes_enum_dotted_ne, to: b_enum_dotted_set}
+    - {from: b_enum_dotted_set, to: yes_enum_dotted_set, guard: 'kind in {Kind.beta, Kind.gamma}'}
+    - {from: b_enum_dotted_set, to: b_enum_quoted_set, guard: otherwise}
+    - {from: yes_enum_dotted_set, to: b_enum_quoted_set}
+    - {from: b_enum_quoted_set, to: yes_enum_quoted_set, guard: 'kind in {''beta'', ''gamma''}'}
+    - {from: b_enum_quoted_set, to: b_comma_in_quoted, guard: otherwise}
+    - {from: yes_enum_quoted_set, to: b_comma_in_quoted}
+    - {from: b_comma_in_quoted, to: yes_comma_in_quoted, guard: 'pair in {''a,b'', c}'}
+    - {from: b_comma_in_quoted, to: b_str_named_like_member, guard: otherwise}
+    - {from: yes_comma_in_quoted, to: b_str_named_like_member}
+    - {from: b_str_named_like_member, to: yes_str_named_like_member, guard: tag == beta}
+    - {from: b_str_named_like_member, to: b_str_set_named_like_member, guard: otherwise}
+    - {from: yes_str_named_like_member, to: b_str_set_named_like_member}
+    - {from: b_str_set_named_like_member, to: yes_str_set_named_like_member, guard: 'tag in {beta, gamma}'}
+    - {from: b_str_set_named_like_member, to: b_field_enum_quoted, guard: otherwise}
+    - {from: yes_str_set_named_like_member, to: b_field_enum_quoted}
+    - {from: b_field_enum_quoted, to: yes_field_enum_quoted, guard: rec.kind == 'beta'}
+    - {from: b_field_enum_quoted, to: b_field_enum_bare, guard: otherwise}
+    - {from: yes_field_enum_quoted, to: b_field_enum_bare}
+    - {from: b_field_enum_bare, to: yes_field_enum_bare, guard: rec.kind == beta}
+    - {from: b_field_enum_bare, to: b_field_enum_dotted, guard: otherwise}
+    - {from: yes_field_enum_bare, to: b_field_enum_dotted}
+    - {from: b_field_enum_dotted, to: yes_field_enum_dotted, guard: rec.kind == Kind.beta}
+    - {from: b_field_enum_dotted, to: b_field_enum_set, guard: otherwise}
+    - {from: yes_field_enum_dotted, to: b_field_enum_set}
+    - {from: b_field_enum_set, to: yes_field_enum_set, guard: 'rec.kind in {beta, gamma}'}
+    - {from: b_field_enum_set, to: b_str_double_quoted_eq, guard: otherwise}
+    - {from: yes_field_enum_set, to: b_str_double_quoted_eq}
+    - {from: b_str_double_quoted_eq, to: yes_str_double_quoted_eq, guard: word == "blue"}
+    - {from: b_str_double_quoted_eq, to: done, guard: otherwise}
+    - {from: yes_str_double_quoted_eq, to: done}
+  tools:
+    parse:
+      sig: "(task) -> (n, word, ratio, kind, rec, pair, tag)"
+      surface: OBSERVE
+      serves: [parse]
+      body: |
+        def parse(task):
+            import json
+            v = json.loads(task)
+            return v["n"], v["word"], v["ratio"], v["kind"], v["rec"], v["pair"], v["tag"]
+    mark:
+      sig: "(n) -> bool"
+      surface: OBSERVE
+      serves: [yes_str_set_quoted, yes_str_set_double, yes_int_set, yes_float_set, yes_field_int_set, yes_enum_dotted_eq, yes_enum_dotted_ne, yes_enum_dotted_set, yes_enum_quoted_set, yes_comma_in_quoted, yes_str_named_like_member, yes_str_set_named_like_member, yes_field_enum_quoted, yes_field_enum_bare, yes_field_enum_dotted, yes_field_enum_set, yes_str_double_quoted_eq]
+      body: |
+        def mark(n):
+            return True
+runs:
+  - id: every_guard_holds
+    task: "{\"n\": 0, \"word\": \"blue\", \"ratio\": 0.9, \"kind\": \"beta\", \"rec\": {\"count\": 3, \"kind\": \"beta\"}, \"pair\": \"a,b\", \"tag\": \"beta\"}"
+    expect:
+      visits: {"parse": 1, "done": 1, "b_str_set_quoted": 1, "yes_str_set_quoted": 1, "b_str_set_double": 1, "yes_str_set_double": 1, "b_int_set": 1, "yes_int_set": 1, "b_float_set": 1, "yes_float_set": 1, "b_field_int_set": 1, "yes_field_int_set": 1, "b_enum_dotted_eq": 1, "yes_enum_dotted_eq": 1, "b_enum_dotted_ne": 1, "yes_enum_dotted_ne": 1, "b_enum_dotted_set": 1, "yes_enum_dotted_set": 1, "b_enum_quoted_set": 1, "yes_enum_quoted_set": 1, "b_comma_in_quoted": 1, "yes_comma_in_quoted": 1, "b_str_named_like_member": 1, "yes_str_named_like_member": 1, "b_str_set_named_like_member": 1, "yes_str_set_named_like_member": 1, "b_field_enum_quoted": 1, "yes_field_enum_quoted": 1, "b_field_enum_bare": 1, "yes_field_enum_bare": 1, "b_field_enum_dotted": 1, "yes_field_enum_dotted": 1, "b_field_enum_set": 1, "yes_field_enum_set": 1, "b_str_double_quoted_eq": 1, "yes_str_double_quoted_eq": 1}
+      snapshot: {"hit_str_set_quoted": true, "hit_str_set_double": true, "hit_int_set": true, "hit_float_set": true, "hit_field_int_set": true, "hit_enum_dotted_eq": true, "hit_enum_dotted_ne": true, "hit_enum_dotted_set": true, "hit_enum_quoted_set": true, "hit_comma_in_quoted": true, "hit_str_named_like_member": true, "hit_str_set_named_like_member": true, "hit_field_enum_quoted": true, "hit_field_enum_bare": true, "hit_field_enum_dotted": true, "hit_field_enum_set": true, "hit_str_double_quoted_eq": true}
+  - id: no_guard_holds
+    task: "{\"n\": 7, \"word\": \"\", \"ratio\": 0.5, \"kind\": \"alpha\", \"rec\": {\"count\": 1, \"kind\": \"alpha\"}, \"pair\": \"a\", \"tag\": \"delta\"}"
+    expect:
+      visits: {"parse": 1, "done": 1, "b_str_set_quoted": 1, "b_str_set_double": 1, "b_int_set": 1, "b_float_set": 1, "b_field_int_set": 1, "b_enum_dotted_eq": 1, "b_enum_dotted_ne": 1, "b_enum_dotted_set": 1, "b_enum_quoted_set": 1, "b_comma_in_quoted": 1, "b_str_named_like_member": 1, "b_str_set_named_like_member": 1, "b_field_enum_quoted": 1, "b_field_enum_bare": 1, "b_field_enum_dotted": 1, "b_field_enum_set": 1, "b_str_double_quoted_eq": 1}
+      snapshot: {"hit_str_set_quoted": false, "hit_str_set_double": false, "hit_int_set": false, "hit_float_set": false, "hit_field_int_set": false, "hit_enum_dotted_eq": false, "hit_enum_dotted_ne": false, "hit_enum_dotted_set": false, "hit_enum_quoted_set": false, "hit_comma_in_quoted": false, "hit_str_named_like_member": false, "hit_str_set_named_like_member": false, "hit_field_enum_quoted": false, "hit_field_enum_bare": false, "hit_field_enum_dotted": false, "hit_field_enum_set": false, "hit_str_double_quoted_eq": false}

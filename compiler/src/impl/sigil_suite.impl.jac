@@ -670,3 +670,157 @@ impl test_an_input_file_that_cannot_be_read_exits_2 -> None {
         }
     }
 }
+
+impl test_guard_values_lower_as_the_frameworks_compare -> None {
+    ty = {
+        "Kind": {"kind": "enum", "members": ["alpha", "beta", "gamma"]},
+        "Rec": {"kind": "object", "fields": {"count": {"type": "int"}, "kind": {"type": "Kind"}}},
+    };
+    cs = {
+        "n": {"type": "int"},
+        "word": {"type": "str"},
+        "pair": {"type": "str"},
+        "tag": {"type": "str"},
+        "kind": {"type": "Kind"},
+        "rec": {"type": "Rec"},
+    };
+    m2e = {"alpha": "Kind", "beta": "Kind", "gamma": "Kind"};
+    assert _guard_expr("word in {'blue', 'green'}", m2e, cs, ty) == "self.word in ['blue', 'green']";
+    assert _guard_expr("n in {0, 1}", m2e, cs, ty) == "self.n in [0, 1]";
+    assert _guard_expr("rec.count in {3, 4}", m2e, cs, ty) == "self.rec.count in [3, 4]";
+    assert _guard_expr("pair in {'a,b', c}", m2e, cs, ty) == "self.pair in ['a,b', \"c\"]";
+    assert _guard_expr("kind == Kind.beta", m2e, cs, ty) == "self.kind == Kind.beta";
+    assert _guard_expr("kind != Kind.alpha", m2e, cs, ty) == "self.kind != Kind.alpha";
+    assert _guard_expr("kind in {Kind.beta, 'gamma'}", m2e, cs, ty) == "self.kind in [Kind.beta, Kind.gamma]";
+    assert _guard_expr("rec.kind == 'beta'", m2e, cs, ty) == "self.rec.kind == Kind.beta";
+    assert _guard_expr("tag == beta", m2e, cs, ty) == "self.tag == \"beta\"";
+    assert _guard_expr("tag == Kind.beta", m2e, cs, ty) == "self.tag == \"beta\"";
+    assert _guard_to_cond("tag == beta", m2e, cs, ty) == "self.tag == \"beta\"";
+    assert _guard_to_cond("kind == beta", m2e, cs, ty) == "self.kind == Kind.beta";
+    assert _guard_to_cond("kind == Kind.beta", m2e, cs, ty) == "self.kind == Kind.beta";
+    assert _guard_to_cond("word in {'blue', green}", m2e, cs, ty) == "self.word in ['blue', \"green\"]";
+    assert _guard_to_cond("n in {0, 1}", m2e, cs, ty) == "self.n in [0, 1]";
+}
+
+impl test_a_carry_named_like_its_object_s_one_field -> None {
+    import re;
+    ns: dict[str, any] = {};
+    for fn in ["_sigil_abi_fields", "_unwrap", "_unwrap_typed"] {
+        m = re.search(r"\ndef " + fn + r"\(.*?(?=\ndef |\n_[A-Z_]+ = )", OSP_RUNTIME, re.S);
+        assert m, fn + " must ship in the runtime asset";
+        builtins.exec(str(m.group(0)), ns);
+    }
+    ut = ns["_unwrap_typed"];
+    assert ut({"items": [1, 2]}, "items", 0, True, True) == {"items": [1, 2]};
+    assert ut({"items": {"items": [1]}}, "items", 0, True, True) == {"items": [1]};
+    assert ut({"items": [1, 2]}, "items", 0, True) == [1, 2];
+    assert ut({"label": "x"}, "rec", 0, True) == {"label": "x"};
+    ir = """types:
+  Item: {kind: object, fields: {what: {type: str}}}
+  ItemList: {kind: object, fields: {items: {type: "list[Item]"}}}
+walker:
+  name: W
+  carries:
+    task: {type: str, role: input}
+    items: {type: ItemList, produced_by: mk}
+    other: {type: ItemList, produced_by: mk2}
+nodes:
+  - {id: mk, type: COMPUTE, tool: mk, reads: [task], writes: [items]}
+  - {id: mk2, type: COMPUTE, tool: mk, reads: [task], writes: [other]}
+  - {id: done, type: RETURN, reads: [items]}
+edges:
+  - {from: mk, to: mk2}
+  - {from: mk2, to: done}
+tools:
+  mk: {sig: "(task) -> dict", surface: OBSERVE, serves: [mk, mk2], body: "def mk(task):\\n    return {}\\n"}
+""";
+    src = str(transpile_ir(ir, "w"));
+    assert "\"items\", 0, True, True), self.items)" in src, src;
+    assert "\"other\", 0, True), self.other)" in src;
+}
+
+impl test_check_parses_the_ejected_jac_program -> None {
+    if not jac_available() {
+        return;
+    }
+    assert jac_parse_error("with entry {\n    print(1);\n}\n", "fine") == "";
+    assert "does not parse" in jac_parse_error("with entry {\n    print(1\n}\n", "broken");
+    (rc, out, err) = _run(["check", _write(LEAN_GOOD), "--target", "jac", "--name", "say \"hi\""]);
+    assert (rc == 1) and ("target jac: FAILED" in out) and ("does not parse" in out), out + err;
+}
+
+impl test_a_program_is_named_by_its_document -> None {
+    body = LEAN_GOOD.split("---\n", 2)[2];
+    assert "  name: GreetUserAgent" in body;
+    assert agir_name(body) == "untitled_agent";
+    assert agir_name(LEAN_GOOD) == "greet_user";
+    assert agir_name("name: Top Level\nwalker:\n  name: W\n") == "top_level";
+    path = _write(body, "triage.agir");
+    jac_dir = tempfile.mkdtemp(prefix="sigil_out_");
+    (rc, out, err) = _run(["lower", path, "--target", "jac", "-o", jac_dir]);
+    assert (rc == 0) and os.path.isfile(os.path.join(jac_dir, "triage.jac")), out + err;
+    adk_dir = tempfile.mkdtemp(prefix="sigil_out_");
+    (rc, out, err) = _run(["lower", path, "--target", "adk", "-o", adk_dir]);
+    assert (rc == 0) and os.path.isfile(os.path.join(adk_dir, "triage", "agent.py")), out + err;
+}
+
+impl test_a_loop_at_its_cap_leaves_by_the_exit_that_applies -> None {
+    ir = """walker:
+  name: LoopCapForwardGuards
+  carries:
+    task: {type: str, role: input}
+    target: {type: int, role: input}
+    count: {type: int, produced_by: step}
+    enough: {type: bool, produced_by: check}
+    final: {type: str, produced_by: fine}
+nodes:
+  - {id: step, type: COMPUTE, tool: bump, reads: [count], writes: [count]}
+  - {id: check, type: LOOP, cap: 3, tool: reached, reads: [count, target], writes: [enough]}
+  - {id: fine, type: COMPUTE, tool: say_fine, reads: [count], writes: [final]}
+  - {id: gave_up, type: COMPUTE, tool: say_gave_up, reads: [count], writes: [final]}
+  - {id: done, type: RETURN, reads: [final]}
+edges:
+  - {from: step, to: check}
+  - {from: check, to: fine, guard: "enough"}
+  - {from: check, to: step, guard: "not enough"}
+  - {from: check, to: gave_up, guard: otherwise}
+  - {from: fine, to: done}
+  - {from: gave_up, to: done}
+tools:
+  bump:
+    sig: "(count) -> int"
+    surface: OBSERVE
+    serves: [step]
+    body: |
+      def bump(count):
+          return int(count or 0) + 1
+  reached:
+    sig: "(count, target) -> bool"
+    surface: OBSERVE
+    serves: [check]
+    body: |
+      def reached(count, target):
+          return int(count) >= int(target)
+  say_fine:
+    sig: "(count) -> str"
+    surface: OBSERVE
+    serves: [fine]
+    body: |
+      def say_fine(count):
+          return "fine at " + str(count)
+  say_gave_up:
+    sig: "(count) -> str"
+    surface: OBSERVE
+    serves: [gave_up]
+    body: |
+      def say_gave_up(count):
+          return "gave up at " + str(count)
+""";
+    src = str(transpile_ir(ir, "loop_cap"));
+    cap = [ln.strip() for ln in src.splitlines() if ln.strip().startswith("if _sigil_loop_tick(")];
+    assert cap == [
+        "if _sigil_loop_tick(\"check\") >= 3 { if self.enough { visit [-->][?:Fine]; } else { visit [-->][?:GaveUp]; } }"
+    ], cap;
+    joins = [ln.strip() for ln in src.splitlines() if "_join_arrive(\"done\"" in ln];
+    assert joins and ("not (" in joins[0]), joins;
+}

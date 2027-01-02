@@ -1,5 +1,13 @@
 # check
 
+## jac_parse_error
+
+"" when jac parses `src` (`jac check --parse_only`), else what it reported.
+`check_report` runs it on the ejected program, which the gate never sees: the
+gate type-checks the module, and eject adds the header, the MCP server and the
+`with entry` shim around it. "" too when there is no jac to parse with; the
+gate's report already says the type-check did not run.
+
 ## jac_available
 
 True when COMPILE can type-check here: an installed jac, or the runtime this
@@ -80,4 +88,5 @@ targets: [{target, ok, deviations, error}]}. The report is what failed first:
 the structure problems, or the gate's verdict followed by one line per target.
 
 the gate above already type-checked this lowering; what is left to
-prove is that the runnable program can be assembled from it
+prove is that the runnable program can be assembled from it, and that jac
+parses that program as it will be written (jac_parse_error)

@@ -1,6 +1,5 @@
 """The compile oracle on one AG-IR text, with no model call and no product around it.
 
-    agir_name      the name an AG-IR files under: its frontmatter `name`, slugged
     gate_verdict   COMPILE, G4 and G2_OVERLOAD, each run and reported on its own, with the
                    lowered module and the carry-type repair G4 proposes
     gate_report    gate_verdict as one verdict and one report: the `gate` verb's checks
@@ -20,7 +19,11 @@ G4 and G2_OVERLOAD, and the report says the type-check did not run.
 """
 
 import builtins;
+import os;
 import re;
+import shutil;
+import subprocess;
+import tempfile;
 
 def jac_available -> bool;
 
@@ -35,6 +38,8 @@ def is_target(target: str) -> bool;
 def lower_jac(ir_src: str, name: str) -> str;
 
 def jac_module(ir_src: str, name: str) -> str;
+
+def jac_parse_error(src: str, name: str) -> str;
 
 glob GUARD_SENTINELS: list[str] = [
     "",

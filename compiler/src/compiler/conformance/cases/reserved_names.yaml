@@ -1,0 +1,45 @@
+name: reserved_names
+covers: [COMPUTE]
+doc: Names that are keywords in one target language and not in another (`match` and `case` are keywords in Jac, soft keywords in Python) still name a carry, an object's field and an instruction, and a tool reads and writes them by those names.
+observe: [match, pair]
+agir: |
+  types:
+    Pair:
+      kind: object
+      fields:
+        case: {type: str, doc: "a field named case"}
+        match: {type: int, doc: "a field named match"}
+  walker:
+    name: ReservedNames
+    carries:
+      task: {type: str, role: input}
+      match: {type: str, produced_by: case}
+      pair: {type: Pair, produced_by: pair_up}
+  nodes:
+    - {id: case, type: COMPUTE, tool: shout, reads: [task], writes: [match]}
+    - {id: pair_up, type: COMPUTE, tool: pair_up, reads: [match], writes: [pair]}
+    - {id: done, type: RETURN, reads: [pair]}
+  edges:
+    - {from: case, to: pair_up}
+    - {from: pair_up, to: done}
+  tools:
+    shout:
+      sig: "(task) -> str"
+      surface: OBSERVE
+      serves: [case]
+      body: |
+        def shout(task):
+            return task.upper()
+    pair_up:
+      sig: "(match) -> Pair"
+      surface: OBSERVE
+      serves: [pair_up]
+      body: |
+        def pair_up(match):
+            return {"case": match + "!", "match": len(match)}
+runs:
+  - id: names_survive
+    task: "go"
+    expect:
+      visits: {case: 1, pair_up: 1, done: 1}
+      snapshot: {match: GO, pair: {case: "GO!", match: 2}}

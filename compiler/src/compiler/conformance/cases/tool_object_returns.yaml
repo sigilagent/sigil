@@ -1,0 +1,135 @@
+name: tool_object_returns
+covers: [COMPUTE, BRANCH]
+doc: What a code tool returns into a carry of a declared type is converted to that type (ais-spec §7.7) - a mapping with one key is the object, not a wrapper, unless the key is the carry's own name; a field the mapping omits takes its default; each field's value is converted as for its type (a "false" string is false, a mapping in a str field is its JSON, a numeric string in an int field is the number, a member's name is the member); a tool that edits the mapping it was handed and returns it has its edits converted the same way; and each element of a list[T] is converted as for T, one that does not fit becoming T's default.
+observe: [rec, one, wrapped, coerced, edited, recs, kinds, edited_big, edited_beta]
+agir: |
+  types:
+    Kind: {kind: enum, members: [alpha, beta, gamma]}
+    Rec:
+      kind: object
+      fields:
+        label: {type: str, doc: "a label"}
+        count: {type: int, doc: "a count"}
+        flag: {type: bool, doc: "a flag"}
+        kind: {type: Kind, doc: "a kind"}
+    One:
+      kind: object
+      fields:
+        label: {type: str, doc: "the only field"}
+  walker:
+    name: ToolObjectReturns
+    carries:
+      task: {type: str, role: input}
+      rec: {type: Rec, produced_by: make_rec}
+      one: {type: One, produced_by: make_one}
+      wrapped: {type: One, produced_by: make_wrapped}
+      coerced: {type: Rec, produced_by: make_coerced}
+      base: {type: Rec, produced_by: make_base}
+      edited: {type: Rec, produced_by: edit}
+      recs: {type: "list[Rec]", produced_by: make_recs}
+      kinds: {type: "list[Kind]", produced_by: make_kinds}
+      edited_big: {type: bool, produced_by: yes_big}
+      edited_beta: {type: bool, produced_by: yes_beta}
+  nodes:
+    - {id: make_rec, type: COMPUTE, tool: label_only, reads: [task], writes: [rec]}
+    - {id: make_one, type: COMPUTE, tool: label_only, reads: [task], writes: [one]}
+    - {id: make_wrapped, type: COMPUTE, tool: wrapped_one, reads: [task], writes: [wrapped]}
+    - {id: make_coerced, type: COMPUTE, tool: loose_fields, reads: [task], writes: [coerced]}
+    - {id: make_base, type: COMPUTE, tool: base_rec, reads: [task], writes: [base]}
+    - {id: edit, type: COMPUTE, tool: bump, reads: [base], writes: [edited]}
+    - {id: make_recs, type: COMPUTE, tool: loose_list, reads: [task], writes: [recs]}
+    - {id: make_kinds, type: COMPUTE, tool: loose_kinds, reads: [task], writes: [kinds]}
+    - {id: b_big, type: BRANCH, reads: [edited]}
+    - {id: yes_big, type: COMPUTE, tool: mark, reads: [task], writes: [edited_big]}
+    - {id: b_beta, type: BRANCH, reads: [edited]}
+    - {id: yes_beta, type: COMPUTE, tool: mark, reads: [task], writes: [edited_beta]}
+    - {id: done, type: RETURN, reads: [rec]}
+  edges:
+    - {from: make_rec, to: make_one}
+    - {from: make_one, to: make_wrapped}
+    - {from: make_wrapped, to: make_coerced}
+    - {from: make_coerced, to: make_base}
+    - {from: make_base, to: edit}
+    - {from: edit, to: make_recs}
+    - {from: make_recs, to: make_kinds}
+    - {from: make_kinds, to: b_big}
+    - {from: b_big, to: yes_big, guard: "edited.count > 5"}
+    - {from: b_big, to: b_beta, guard: otherwise}
+    - {from: yes_big, to: b_beta}
+    - {from: b_beta, to: yes_beta, guard: "edited.kind == beta"}
+    - {from: b_beta, to: done, guard: otherwise}
+    - {from: yes_beta, to: done}
+  tools:
+    label_only:
+      sig: "(task) -> dict"
+      surface: OBSERVE
+      serves: [make_rec, make_one]
+      body: |
+        def label_only(task):
+            return {"label": task}
+    wrapped_one:
+      sig: "(task) -> dict"
+      surface: OBSERVE
+      serves: [make_wrapped]
+      body: |
+        def wrapped_one(task):
+            return {"wrapped": {"label": task + "!"}}
+    loose_fields:
+      sig: "(task) -> dict"
+      surface: OBSERVE
+      serves: [make_coerced]
+      body: |
+        def loose_fields(task):
+            return {"label": {"a": 1}, "count": "4", "flag": "false", "kind": "beta"}
+    base_rec:
+      sig: "(task) -> dict"
+      surface: OBSERVE
+      serves: [make_base]
+      body: |
+        def base_rec(task):
+            return {"label": "base", "count": 1, "flag": True, "kind": "alpha"}
+    bump:
+      sig: "(base) -> Rec"
+      surface: OBSERVE
+      serves: [edit]
+      body: |
+        def bump(base):
+            base["count"] = "7"
+            base["kind"] = "beta"
+            return base
+    loose_list:
+      sig: "(task) -> list"
+      surface: OBSERVE
+      serves: [make_recs]
+      body: |
+        def loose_list(task):
+            return [{"label": "a", "count": "2", "flag": "yes"}, "junk", {"kind": "gamma"}]
+    loose_kinds:
+      sig: "(task) -> list"
+      surface: OBSERVE
+      serves: [make_kinds]
+      body: |
+        def loose_kinds(task):
+            return ["beta", "nope", "gamma"]
+    mark:
+      sig: "(task) -> bool"
+      surface: OBSERVE
+      serves: [yes_big, yes_beta]
+      body: |
+        def mark(task):
+            return True
+runs:
+  - id: returns_are_converted
+    task: "x"
+    expect:
+      visits: {make_rec: 1, make_one: 1, make_wrapped: 1, make_coerced: 1, make_base: 1, edit: 1, make_recs: 1, make_kinds: 1, b_big: 1, yes_big: 1, b_beta: 1, yes_beta: 1, done: 1}
+      snapshot:
+        rec: {label: x, count: 0, flag: false, kind: alpha}
+        one: {label: x}
+        wrapped: {label: "x!"}
+        coerced: {label: '{"a": 1}', count: 4, flag: false, kind: beta}
+        edited: {label: base, count: 7, flag: true, kind: beta}
+        recs: [{label: a, count: 2, flag: true, kind: alpha}, {label: "", count: 0, flag: false, kind: alpha}, {label: "", count: 0, flag: false, kind: gamma}]
+        kinds: [beta, alpha, gamma]
+        edited_big: true
+        edited_beta: true
