@@ -13,46 +13,64 @@ impl jac_available -> bool {
     return bool(jac_command()[0]);
 }
 
-impl gate_report(ir_src: str, name: str = "", typecheck: bool = True) -> dict[str, any] {
-    import from .gate.gates { compile_gate, gate_type_unification, det_overloaded }
+impl gate_verdict(ir_src: str, name: str = "", typecheck: bool = True) -> dict[str, any] {
+    import from .gate.gates { compile_gate, gate_type_unification, det_overloaded, autofix_carry_types }
     gname = name or agir_name(ir_src);
+    comp: dict[str, any] = {"ok": False, "errors": ""};
+    module = "";
     try {
         gv = compile_gate(ir_src, gname, typecheck);
+        comp = {"ok": bool(gv.ok), "errors": str(gv.errors or "")};
+        module = str(gv.module_src or "");
     } except Exception as e {
-        return {"ok": False, "report": "gate: FAILED\n" + str(e)[:2000]};
+        comp = {"ok": False, "errors": str(e)[:2000]};
     }
-    if not gv.ok {
-        return {"ok": False, "report": "gate: FAILED\n" + str(gv.errors)};
+    g4: list[str] = [];
+    try {
+        g4 = [str(i) for i in gate_type_unification(ir_src)];
+    } except Exception as e {
+        g4 = ["G4: could not run: " + type(e).__name__ + ": " + str(e)[:400]];
     }
-    g9 = gate_type_unification(ir_src);
-    if g9 {
-        return {
-            "ok": False,
-            "report": "gate: FAILED  (COMPILE ok, G4 found "
-                + str(len(g9))
-                + " issue(s))\n"
-                + "\n".join(["  - " + str(i) for i in g9]),
-        };
+    det: list[str] = [];
+    try {
+        det = [str(d) for d in det_overloaded(ir_src)];
+    } except Exception as e {
+        det = ["G2_OVERLOAD: could not run: " + type(e).__name__ + ": " + str(e)[:400]];
     }
-    det = det_overloaded(ir_src);
-    if det {
-        return {
-            "ok": False,
-            "report": "gate: FAILED  (G2_OVERLOAD: mega-slot lumping, "
-                + str(len(det))
-                + " node(s))\n"
-                + "\n".join(["  - " + str(d) for d in det]),
-        };
+    fx: dict[str, any] = {"ir_text": ir_src, "fixes": []};
+    try {
+        fx = dict(autofix_carry_types(ir_src));
+    } except Exception {
+        fx = {"ir_text": ir_src, "fixes": []};
     }
-    note = "" if typecheck else ", not type-checked: no jac to check with";
+    if not comp["ok"] {
+        summary = "gate: FAILED\n" + str(comp["errors"]);
+    } elif g4 {
+        summary = "gate: FAILED  (COMPILE ok, G4 found " + str(len(g4)) + " issue(s))\n"
+            + "\n".join(["  - " + i for i in g4]);
+    } elif det {
+        summary = "gate: FAILED  (G2_OVERLOAD: mega-slot lumping, " + str(len(det)) + " node(s))\n"
+            + "\n".join(["  - " + d for d in det]);
+    } else {
+        note = "" if typecheck else ", not type-checked: no jac to check with";
+        summary = "gate: ok  (" + str(len(module.splitlines())) + " lines lowered" + note + ")";
+    }
     return {
-        "ok": True,
-        "report": "gate: ok  ("
-            + str(len(gv.module_src.splitlines()))
-            + " lines lowered"
-            + note
-            + ")",
+        "ok": bool(comp["ok"]) and (not g4) and (not det),
+        "name": gname,
+        "typechecked": bool(typecheck),
+        "report": summary,
+        "compile": comp,
+        "module": module,
+        "type_unification": g4,
+        "overloaded": det,
+        "carry_types": {"fixes": [str(f) for f in list(fx.get("fixes") or [])], "agir": str(fx.get("ir_text") or ir_src)},
     };
+}
+
+impl gate_report(ir_src: str, name: str = "", typecheck: bool = True) -> dict[str, any] {
+    v = gate_verdict(ir_src, name, typecheck);
+    return {"ok": v["ok"], "report": v["report"]};
 }
 
 impl all_targets -> list[str] {

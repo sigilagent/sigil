@@ -25,7 +25,7 @@ import re;
 import ast;
 
 import from .sigil_compiler { jac_module as transpile_ir }
-import from .compiler.mechanical.pyembed { embedded_py }
+import from .compiler.agir_util { embedded_py }
 
 import from .lowering_fix_tests_py { _runtime_ns, _asset_text, _budget_probe }
 
@@ -768,12 +768,15 @@ test "the program advertises what it IMPLEMENTS (purpose + steps) for the tool c
     # the LIFT's description lives in the AGIR front matter (`_frontmatter`), not the body
     assert "A model slot extracts a list from the task." in src.split("glob _EJ_PURPOSE")[1].split("\n")[0], src.split("glob _EJ_PURPOSE")[1].split("\n")[0];
     assert "glob _EJ_STEPS: list[any] = [" in src, "steps global missing";
-    # the MCP server source composes the description from them
-    import from .compiler.ai.eject { _MCP_SERVE_SRC }
-    assert "COMPILED PROCEDURE: " in _MCP_SERVE_SRC and "Steps it executes" in _MCP_SERVE_SRC;
-    assert "def _mcp_serve(run_fn, model_cls, keys, name, model_name, docs=None, purpose=\"\", steps=None)" in _MCP_SERVE_SRC;
+    # the MCP server the compiler's program carries composes the description from them
+    import from .sigil_compiler { jac_program }
+    servers = [p for p in embedded_py(jac_program(SEED_IR, "seedskill")) if "def _mcp_serve(" in p];
+    assert len(servers) == 1, "the program carries no MCP server";
+    mcp_src = servers[0];
+    assert "COMPILED PROCEDURE: " in mcp_src and "Steps it executes" in mcp_src;
+    assert "def _mcp_serve(run_fn, model_cls, keys, name, model_name, docs=None, purpose=\"\", steps=None)" in mcp_src;
     ns: dict[str, any] = {"__builtins__": __builtins__};
-    exec(_MCP_SERVE_SRC, ns);
+    exec(mcp_src, ns);
     d = ns["_mcp_description"]("pdf", "Fill PDF forms following forms.md.", ["detect_fillable", "extract_field_info", "fill_fields"]);
     assert d.startswith("COMPILED PROCEDURE: Fill PDF forms"), d[:80];
     assert "detect_fillable -> extract_field_info -> fill_fields" in d, d;
@@ -2105,12 +2108,11 @@ glob ABI_ROUND_TRIP_SEEN: str = '{\"is\": [true, true], \"kind\": \"beta\", \"re
 def _abi_run(ir_text: str, name: str) -> tuple[str, str] {
     import tempfile;
     import shlex;
-    import from .compiler.ai.eject { eject_program, write_program }
-    import from .compiler.mechanical.jacbin { jac_command }
+    import from .compiler.ai.eject { eject_skill }
+    import from .sigil_runtime { _jac_bin }
     d = tempfile.mkdtemp(prefix="sigil_abi_");
-    prog = write_program(eject_program(transpile_ir(ir_text, name), name), os.path.join(d, name + ".jac"));
-    (jac_argv, jac_env) = jac_command();
-    assert jac_argv, "no jac to run the lowered program with";
+    prog = eject_skill(ir_text, name, os.path.join(d, name + ".jac"));
+    jac_argv = [_jac_bin()];
     # os.system, not subprocess: every _runtime_ns() above re-patches Popen.__init__
     # process-wide, and one test leaves a stand-in at the bottom of that chain.
     cmd = ("cd " + shlex.quote(d) + " && SIGIL_TUI=0 "

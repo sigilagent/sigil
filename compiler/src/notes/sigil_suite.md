@@ -78,3 +78,31 @@ PYTHONPATH). court-form-filling failed 12/12 calls with No module named
 Everything else survives verbatim: kwargs, the result surface, the return. An
 aliased import is the same call. A real binary is a real subprocess and is not
 rewritten.
+
+## test_check_gate_reports_every_gate_on_its_own
+
+TY_CONFLICT is the Sigil agent's own G4 fixture: a model slot typed `str` feeding a
+tool that raises unless it is handed a `list[str]`. With seven mandates traced to
+that slot it fails G4 and G2_OVERLOAD at once, and the verdict must name both, with
+COMPILE still passing: a lift repairs from this verdict and needs every problem in
+it. The carry type G4 proposes must then clear G4 and reach the lowered slot's
+return type.
+
+## test_diagnostic_keeps_the_error_blocks
+
+A long module can push every error far above the end of `jac check`'s output, so
+tailing it hands the repair loop a diagnostic with no error in it: the repair then
+"fixes" a warning and the gate fails again the same way. The error blocks are kept
+whole, within the budget, and what does not fit is counted.
+
+## test_embed_py_blocks_reads_back_byte_for_byte
+
+The pass that turns `::py::` blocks into embedded sources (pyembed) must give back
+each block exactly, whatever quotes it holds, line for line; leave a module with no
+block alone; and on a second run over a grown module embed the new block without
+touching the first, each source named by its own hash.
+
+## test_embed_py_blocks_binds_what_jac_does_not_own
+
+Each name a block defines is bound for the type checker, except a name the Jac
+half declares or imports, or a Jac keyword: rebinding one of those would shadow it.

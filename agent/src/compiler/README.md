@@ -5,14 +5,14 @@ classic compiler:
 
 ```
 src/compiler/
-  check.jac          gate_report: the compile oracle on one AG-IR text,
+  check.jac          gate_report: the compiler's gate verdict on one AG-IR text,
                      shared by `sigil-agent gate` and the Studio editor
   agir_util.jac      small readers of an AG-IR, a tool signature or a lowered module
   mechanical/        what the lift needs around lowering (lowering itself is the compiler's)
     envbind.jac        a module's environment: its dependency manifest and probe
     toolib.jac         the builtin tools a code node may bind by name
-    pyembed.jac        Python blocks in a Jac module (eject embeds the MCP server)
-    jacbin.jac         where `jac check` comes from
+    concurrency.jac    G6_PAR: the stages and fan-outs the typed dataflow allows
+    cookbook.jac       the golden AG-IR cookbook, each one held to COMPILE and G4
   ai/                the LIFT front-end — authors the AG-IR under a faithfulness constraint
     lift_types.jac     Rule / RuleSet / verdicts — the typed vocabulary
     ir_views.jac       the four AG-IR views (nodes/edges, carries, residency, tools, HIL)
@@ -20,7 +20,9 @@ src/compiler/
     workflow.jac       Stage 2: the WorkFlow spine (CFG view) + its code validator
     flows.jac          Stage 3: IO/Context/Knowledge/HIL flows — flow/wait PARALLEL fan-out
     assemble.jac       Stage 4: the rule-id join + reflexive 5d -> AG-IR YAML
-    gates.jac          the paper's checks G1–G6 (G5 standalone, G2 STRUCT-COV, constraints, …) · COMPILE oracle
+    gates.jac          the paper's checks G1–G6 (G5 standalone, G2 STRUCT-COV, constraints, …);
+                       COMPILE and G4 read the compiler's verdict
+    eject.jac          `compile -e`: the compiler's program written out, the skill's files beside it
     autofix.jac        mechanical fix-forward: lanes / pointer inlining / hollow re-own / canonicalize
     repair.jac         per-error-class repair (view repair + scoped repair_ir loop)
     report.jac         severity classification · status (failed|degraded|fixed|clean) · explain
@@ -31,13 +33,13 @@ The compiler, `sigil` (`check` and `lower` over an AG-IR that already exists, wi
 no model call), is its own program: `compiler/` at the repository root. It alone
 lowers, to Jac and to the agent frameworks (Google ADK, the OpenAI Agents SDK,
 Microsoft Agent Framework); the agent keeps no copy of any back-end. Everything goes
-through src/sigil_compiler.jac. The lift asks for each candidate's Jac module with
-`sigil lower --target jac --module` (`jac_module`, one process per new document,
-about 0.15 s; a repeat is answered from a cache), gates that module's text, and the
-agent ejects it itself (ai/eject.jac). What it hands a person for a framework target
-(`sigil-agent lower`, `compile --target`) is the compiler's output as it is. CI holds
-the agent's eject to the compiler's program, byte for byte, on every example and
-conformance case.
+through src/sigil_compiler.jac. The lift gates each candidate with `sigil check
+--gate --json` (`gate_verdict`, one process per new document; a repeat is answered
+from a cache): COMPILE, G4 and G2_OVERLOAD each report on their own, with the
+lowered module and the carry types G4 would declare. Where it needs the module
+alone it asks `sigil lower --target jac --module` (`jac_module`). What it hands a
+person, a Jac program (`compile -e`) or a framework target (`sigil-agent lower`,
+`compile --target`), is the compiler's output as it is.
 
 Wiring: there is ONE compile pathway. `sigil-agent compile` and `sigil-agent register-skill
 <SKILL.md>` both run `compile_skill` (raise2 by default; `SIGIL_FRONTEND=legacy|staged`
@@ -65,8 +67,9 @@ sigil-agent compile ./SKILL.md -e agent.jac    # ...and EJECT one runnable progr
 SIGIL_MODEL=ollama_chat/qwen3:8b ./agent.jac "..."   # pick the execution model
 ```
 
-`eject.jac` packages the compiled module (which already embeds the full runtime
-helper library) with a `jac run` shebang + a CLI shim — one file, no sigil, no
+`eject.jac` writes the compiler's program for the compiled AG-IR (`sigil lower
+--target jac`: the module, which already embeds the full runtime helper library,
+with a `jac run` shebang, a CLI shim and an MCP server) — one file, no sigil, no
 session, no graph needed to run it. The AG-IR provenance stays on the graph.
 
 **Authored AG-IR is TEXT, and text can be malformed.** The staged front-end
@@ -98,8 +101,9 @@ underspecified and the *front-end* is at fault.
   until sound ∧ complete ∧ no-drift (with dry-detection + a hard cap), then
   freezes the RuleSet — the anchor every later stage is audited against.
 - **The gates** (`gates.jac`): typed, routed verdicts — never a silent success.
-  COMPILE round-trips a candidate IR through `mechanical.transpile_ir` + `jac check`
-  and rejects empty lowerings; the remaining gates (standalone / C1 /
+  COMPILE (the compiler's: it lowers a candidate IR, type-checks the module with
+  `jac check` and rejects empty lowerings) and G4 come from `sigil check --gate`;
+  the remaining gates (standalone / C1 /
   determinization / STRUCT-COV / grounding-integrity) land beside it.
 
 Architecture + the finding→design rationale: `agentic-voodoo/docs/agir-lift-harness.md`.

@@ -6,6 +6,7 @@ when that copy left: the agent now lowers through the compiler, `sigil`
 signature or a lowered module. None of them lowers anything.
 """
 
+import ast;
 import re;
 import textwrap;
 import from src.sigil_agir_yaml { load_agir }
@@ -172,6 +173,18 @@ def unparseable_tools(osp: str) -> list[str] {
             out.append("tool '" + (cur if cur else "?") + "': body is not valid Python" + detail
                        + " — rewrite that tool's `body:` so it parses");
         }
+    }
+    return out;
+}
+
+# The Python sources embedded in a lowered module, in order (the compiler's
+# pyembed pass turns each `::py::` block into one): how tests read a module's
+# Python half.
+def embedded_py(module_src: str) -> list[str] {
+    out: list[str] = [];
+    pat = r"^glob (_PY_[0-9a-f]+): str = (.*?);\nwith entry \{ exec\(compile\(\1,";
+    for m in re.finditer(pat, str(module_src), re.M | re.S) {
+        out.append(str(ast.literal_eval(m.group(2))));
     }
     return out;
 }

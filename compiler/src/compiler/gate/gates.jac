@@ -7,6 +7,8 @@
                             only produced values; every node is reachable (G4_REACH)
     det_overloaded          G2_OVERLOAD: no model-owned node folds more than DET_MAX_MANDATES
                             mandates into its one slot
+    autofix_carry_types     the repair G4 can make without a model: a carry whose consuming
+                            tools all demand one kind of type is declared with that type
     gate_enabled            whether a gate is on: SIGIL_GATE_<ID>=0, or the ID listed in
                             SIGIL_GATES_OFF, turns it off
 
@@ -95,6 +97,8 @@ def _g9_evidence(ir: any) -> list[any];
 def _g9_is_model(nd: any) -> bool;
 
 def gate_type_unification(ir_text: str) -> list[str];
+
+def autofix_carry_types(ir_text: str) -> dict[str, any];
 
 def _diagnostic(out: str, budget: int = 2400) -> str;
 

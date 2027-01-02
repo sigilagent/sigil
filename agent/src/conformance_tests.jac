@@ -23,7 +23,7 @@ import shutil;
 import tempfile;
 
 import from .sigil_compiler { jac_module as transpile_ir }
-import from .compiler.mechanical.jacbin { jac_command }
+import from .sigil_runtime { _jac_bin }
 import from .conformance_shared {
     load_cases, prepare, expected, compare, verdict, write_inputs,
     jac_env, jac_collect, JAC_DRIVER
@@ -44,8 +44,7 @@ def run_case(cs: dict[str, any]) -> list[any] {
     home = tempfile.mkdtemp(prefix="run_", dir=base_dir);
     prog = os.path.join(home, name + ".jac");
     with open(prog, "w") as f { f.write(str(transpile_ir(str(prepare(cs)), name)) + str(JAC_DRIVER)); }
-    (jac_argv, jac_env_base) = jac_command();
-    assert jac_argv, "no jac to run the lowered program with";
+    jac_argv = [_jac_bin()];
     for r in list(cs["runs"]) {
         cwd = os.path.join(home, str(r["id"]));
         os.makedirs(cwd, exist_ok=True);

@@ -1,6 +1,7 @@
 """sigil — the Sigil compiler: check an AG-IR, and lower it to Jac or an agent framework.
 
     sigil check <file.agir> [--target <t>]... [--name <name>] [--json]
+    sigil check <file.agir> --gate [--no-typecheck] [--name <name>] [--json]
     sigil lower <file.agir> --target jac|adk|openai-agents|maf [-o <dir>] [--name <name>] [--module]
     sigil targets
     sigil skill [-o <file>]
@@ -33,6 +34,9 @@ glob USAGE: str = "\n".join([
     "      check names (edges, carries, guards), run the gate (COMPILE, G4,",
     "      G2_OVERLOAD), then lower to each target and parse what it emits.",
     "      No --target checks every target.",
+    "  sigil check <file.agir> --gate [--no-typecheck] [--name <name>] [--json]",
+    "      run the gate alone and report each of its checks; --json also gives the",
+    "      lowered module and the carry types G4 would declare",
     "  sigil lower <file.agir> --target <t> [-o <dir>] [--name <name>]",
     "      write <dir>/<name>/agent.py for a framework target, or <dir>/<name>.jac",
     "      for --target jac (default dir: the current one); --module writes the",

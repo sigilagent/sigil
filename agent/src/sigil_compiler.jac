@@ -20,7 +20,8 @@ import re;
 import shutil;
 import tempfile;
 import subprocess;
-import from .sigil_runtime { project_root }
+import json;
+import from .sigil_runtime { project_root, _jac_bin }
 
 glob FRAMEWORK_TARGETS: list[str] = ["adk", "maf", "openai-agents"];
 
@@ -90,11 +91,11 @@ def no_compiler_message() -> str {
 
 
 # Run the compiler: (exit status, stdout, stderr). 127 when there is no compiler.
-def run_compiler(args: list[str], timeout: int = 600) -> tuple[int, str, str] {
+def run_compiler(args: list[str], timeout: int = 600, env: any = None) -> tuple[int, str, str] {
     b = compiler_bin();
     if not b { return (127, "", no_compiler_message()); }
     try {
-        r = subprocess.run([b] + [str(a) for a in args], capture_output=True, text=True, timeout=timeout);
+        r = subprocess.run([b] + [str(a) for a in args], capture_output=True, text=True, timeout=timeout, env=env);
     } except Exception as e {
         return (127, "", "could not run the Sigil compiler (" + b + "): " + str(e));
     }
@@ -168,9 +169,12 @@ glob _MODULE_CACHE: dict[str, str] = {};
 # agent keeps this form: it runs the module in its own process, its gates read the
 # module's text, and it ejects the module itself. Raises LowerError with the
 # compiler's message when the compiler refuses, or when there is no compiler.
+def _sigil_env() -> str {
+    return str(sorted([(str(k), str(v)) for (k, v) in os.environ.items() if str(k).startswith("SIGIL_")]));
+}
+
 def jac_module(ir_text: str, name: str) -> str {
-    env = sorted([(str(k), str(v)) for (k, v) in os.environ.items() if str(k).startswith("SIGIL_")]);
-    key = str(name) + "\u0000" + str(env) + "\u0000" + str(ir_text);
+    key = str(name) + "\u0000" + _sigil_env() + "\u0000" + str(ir_text);
     if key in _MODULE_CACHE { return _MODULE_CACHE[key]; }
     tmp = tempfile.mkdtemp(prefix="sigil_agent_module_");
     try {
@@ -191,6 +195,77 @@ def jac_module(ir_text: str, name: str) -> str {
 
 # The compiler's reason, without its `sigil: could not lower <file>: ` prefix (the
 # file is a temporary one) or the hint after it.
+# The runnable program for one AG-IR text: `sigil lower --target jac`, the module
+# with its header, `with entry` shim and MCP server. What `compile -e` writes.
+def jac_program(ir_text: str, name: str) -> str {
+    tmp = tempfile.mkdtemp(prefix="sigil_agent_program_");
+    try {
+        src = os.path.join(tmp, "in.agir");
+        dest = os.path.join(tmp, "out.jac");
+        with open(src, "w", encoding="utf-8") as f { f.write(str(ir_text)); }
+        (rc, so, se) = run_compiler(["lower", src, "--target", "jac", "-o", dest, "--name", str(name)]);
+        if (rc == 0) and os.path.isfile(dest) {
+            with open(dest, encoding="utf-8") as f { return f.read(); }
+        }
+        raise LowerError(_lower_failure(rc, so, se, src));
+    } finally { shutil.rmtree(tmp, ignore_errors=True); }
+}
+
+# The gate's verdict on one AG-IR text, from the compiler: `sigil check --gate
+# --json`. COMPILE, G4 and G2_OVERLOAD each report on their own, with the
+# lowered module and the carry types G4 would declare. The agent keeps no copy
+# of these gates; compile_gate, gate_type_unification and autofix_carry_types
+# (compiler/ai/gates.jac) and gate_report (compiler/check.jac) read this.
+#
+# `jac check` runs on the jac this agent runs on, so the compiler is told which
+# one that is unless SIGIL_JAC already says. A verdict is kept per text, name and
+# SIGIL_* environment; G4 and the carry-type fix depend on the text alone, so
+# _G4_CACHE answers them from whichever verdict saw the text last.
+glob _GATE_CACHE: dict[str, any] = {};
+glob _G4_CACHE: dict[str, any] = {};
+
+def gate_verdict(ir_text: str, name: str, typecheck: bool = True) -> dict[str, any] {
+    senv = _sigil_env();
+    key = str(name) + "\u0000" + str(bool(typecheck)) + "\u0000" + senv + "\u0000" + str(ir_text);
+    if key in _GATE_CACHE { return dict(_GATE_CACHE[key]); }
+    child = dict(os.environ);
+    if not child.get("SIGIL_JAC") {
+        j = _jac_bin();
+        if j and os.path.isfile(j) { child["SIGIL_JAC"] = j; }
+    }
+    tmp = tempfile.mkdtemp(prefix="sigil_agent_gate_");
+    try {
+        src = os.path.join(tmp, "in.agir");
+        with open(src, "w", encoding="utf-8") as f { f.write(str(ir_text)); }
+        args = ["check", src, "--gate", "--json", "--name", str(name)];
+        if not typecheck { args.append("--no-typecheck"); }
+        (rc, so, se) = run_compiler(args, env=child);
+        v: any = None;
+        if rc in [0, 1] {
+            try { v = json.loads(so); } except Exception { v = None; }
+        }
+        if not isinstance(v, dict) { raise LowerError(_lower_failure(rc, so, se, src)); }
+    } finally { shutil.rmtree(tmp, ignore_errors=True); }
+    if len(_GATE_CACHE) >= 64 { _GATE_CACHE.clear(); }
+    if len(_G4_CACHE) >= 64 { _G4_CACHE.clear(); }
+    _GATE_CACHE[key] = v;
+    _G4_CACHE[senv + "\u0000" + str(ir_text)] = v;
+    mod = str(v.get("module") or "");
+    if mod {
+        if len(_MODULE_CACHE) >= 64 { _MODULE_CACHE.clear(); }
+        _MODULE_CACHE[str(name) + "\u0000" + senv + "\u0000" + str(ir_text)] = mod;
+    }
+    return dict(v);
+}
+
+# The verdict G4 and the carry-type fix read: any verdict already taken on this
+# text, else one taken without `jac check` (neither needs it).
+def g4_verdict(ir_text: str) -> dict[str, any] {
+    k = _sigil_env() + "\u0000" + str(ir_text);
+    if k in _G4_CACHE { return dict(_G4_CACHE[k]); }
+    return gate_verdict(ir_text, "agent", False);
+}
+
 def _lower_failure(rc: int, so: str, se: str, src: str) -> str {
     if rc == 127 { return se.strip() or no_compiler_message(); }
     text = se.strip() or so.strip() or ("the compiler exited with status " + str(rc));

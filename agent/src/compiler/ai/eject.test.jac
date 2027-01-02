@@ -1,11 +1,10 @@
-"""Tests — eject. The module source comes from a LIVE transpile of a toy IR;
-the ejected single-file program must itself pass `jac check` clean."""
+"""Tests — eject. The program comes from a LIVE `sigil lower --target jac` of a toy
+IR; the ejected single-file program must itself pass `jac check` clean."""
 
 import re;
 import shutil;
 import subprocess;
 import tempfile;
-import from .gates { compile_gate }
 
 glob TOY_IR: str = """---
 name: note-writer
@@ -38,9 +37,7 @@ edges:
 """;
 
 test "eject wraps a compiled module into a shebang'd runnable with a CLI shim" {
-    v = compile_gate(TOY_IR, "note_writer_ej", check=False);
-    assert v.ok;
-    prog = eject_program(v.module_src, "note-writer");
+    prog = jac_program(TOY_IR, "note-writer");
     lines = prog.splitlines();
     assert lines[0] == "#!/usr/bin/env -S jac run --no-serve";   # jac >=0.37 serves by default near a project
     assert "with entry:__main__ {" in prog;
@@ -50,8 +47,7 @@ test "eject wraps a compiled module into a shebang'd runnable with a CLI shim" {
 }
 
 test "the ejected program parses direct args and carries the MCP server" {
-    v = compile_gate(TOY_IR, "note_writer_ej_mcp", check=False);
-    prog = eject_program(v.module_src, "note-writer");
+    prog = jac_program(TOY_IR, "note-writer");
     assert "def _mcp_serve(" in prog;                              # self-hosted tool server rides along
     assert "_mcp_serve(run, Model, _ej_keys, \"note-writer\"" in prog;
     assert "\"--mcp\" in [str(a) for a in _ej_raw]" in prog;      # serve-mode entry branch
@@ -60,11 +56,10 @@ test "the ejected program parses direct args and carries the MCP server" {
 }
 
 test "the ejected program itself passes jac check, and lands executable" {
-    v = compile_gate(TOY_IR, "note_writer_ej2", check=False);
-    prog = eject_program(v.module_src, "note-writer");
     d = tempfile.mkdtemp(prefix="sigil_eject_");
     try {
-        path = write_program(prog, os.path.join(d, "note_writer.jac"));
+        path = eject_skill(TOY_IR, "note-writer", os.path.join(d, "note_writer.jac"));
+        with open(path) as f { assert f.read() == jac_program(TOY_IR, "note-writer"); }
         assert (os.stat(path).st_mode & 0o111) != 0;   # executable bit set
         jac = os.environ.get("SIGIL_JAC", "") or shutil.which("jac") or os.path.expanduser("~/.local/bin/jac");
         r = subprocess.run([str(jac), "check", path], capture_output=True, text=True, timeout=180);

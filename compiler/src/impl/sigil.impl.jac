@@ -52,16 +52,34 @@ impl _opt(opts: dict[str, list[str]], names: list[str]) -> str {
 }
 
 impl cmd_check(args: list[str]) -> int {
-    (pos, opts) = _parse(args, ["--json"], ["--target", "--name"]);
+    (pos, opts) = _parse(args, ["--json", "--gate", "--no-typecheck"], ["--target", "--name"]);
     if len(pos) != 1 {
         print(
-            "usage: sigil check <file.agir> [--target <t>]... [--name <name>] [--json]",
+            "usage: sigil check <file.agir> [--target <t>]... [--name <name>] [--json]\n"
+                + "       sigil check <file.agir> --gate [--no-typecheck] [--name <name>] [--json]",
             file=sys.stderr,
         );
         return 2;
     }
     text = _read(pos[0]);
     name = _opt(opts, ["--name"]) or _default_name(pos[0], text);
+    if "--gate" in opts {
+        if opts.get("--target") {
+            print("sigil: --gate checks the gate alone and lowers to no target", file=sys.stderr);
+            return 2;
+        }
+        v = gate_verdict(text, name, jac_available() and ("--no-typecheck" not in opts));
+        if "--json" in opts {
+            print(json.dumps(v, indent=2));
+        } else {
+            print(v["report"]);
+        }
+        return 0 if v["ok"] else 1;
+    }
+    if "--no-typecheck" in opts {
+        print("sigil: --no-typecheck goes with --gate", file=sys.stderr);
+        return 2;
+    }
     targets = [t.lower() for t in list(opts.get("--target") or [])];
     for t in targets {
         if not is_target(t) {

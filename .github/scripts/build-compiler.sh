@@ -16,7 +16,12 @@ case "$(uname -m)" in
   aarch64|arm64) asset=linux-aarch64.gz ;;
   *) echo "build-compiler.sh: no neojac for $(uname -m)" >&2; exit 1 ;;
 esac
-tmp="${RUNNER_TEMP:-$(mktemp -d)}"
+if [ -n "${RUNNER_TEMP:-}" ]; then
+  tmp="$RUNNER_TEMP"
+else
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+fi
 name="neojac-${NEOJAC_VERSION}-${asset}"
 base="https://github.com/jaseci-labs/neojac/releases/download/v${NEOJAC_VERSION}"
 curl -fsSL --retry 3 -o "$tmp/$name" "$base/$name"

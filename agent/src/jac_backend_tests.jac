@@ -24,7 +24,6 @@ import yaml;
 import from .sigil_compiler { jac_module as transpile_ir }
 import from .compiler.agir_util { _load_ir, _safe, _py_ok }
 import from .compiler.mechanical.toolib { builtin, builtin_names, builtin_catalogue }
-import from .compiler.mechanical.pyembed { embed_py_blocks }
 
 def _dict(x: any) -> any {
     return x if x else {};
@@ -1782,7 +1781,7 @@ tools:
     assert "_sigil_run_py([sys.executable" in src, "the tool call was not rewritten";
     assert "def _sigil_run_py(" in src, "the runner was not emitted";
     # no inline-python fence may survive lowering: jac >= 0.40 reads one as Jac
-    # (pyembed.embed_py_blocks turns every block into an embedded source)
+    # (the compiler's pyembed pass turns every block into an embedded source)
     assert "::py::" not in [ln.strip() for ln in src.splitlines()], "an inline ::py:: fence survived lowering";
 }
 
