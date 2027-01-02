@@ -32,6 +32,8 @@ def is_target(target: str) -> bool;
 
 def lower_jac(ir_src: str, name: str) -> str;
 
+def jac_module(ir_src: str, name: str) -> str;
+
 glob GUARD_SENTINELS: list[str] = [
     "",
     "otherwise",

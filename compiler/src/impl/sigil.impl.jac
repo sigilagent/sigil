@@ -94,15 +94,20 @@ impl cmd_check(args: list[str]) -> int {
 }
 
 impl cmd_lower(args: list[str]) -> int {
-    (pos, opts) = _parse(args, [], ["--target", "-o", "--out", "--name"]);
+    (pos, opts) = _parse(args, ["--module"], ["--target", "-o", "--out", "--name"]);
     target = _opt(opts, ["--target"]).lower();
     if (len(pos) != 1) or (not target) {
         print(
             "usage: sigil lower <file.agir> --target "
                 + "|".join(all_targets())
-                + " [-o <dir>] [--name <name>]",
+                + " [-o <dir>] [--name <name>] [--module]",
             file=sys.stderr,
         );
+        return 2;
+    }
+    module = "--module" in opts;
+    if module and (target != "jac") {
+        print("sigil: --module is for --target jac only", file=sys.stderr);
         return 2;
     }
     if not is_target(target) {
@@ -120,14 +125,23 @@ impl cmd_lower(args: list[str]) -> int {
             jac_dest = out_dir
                 if out_dir.endswith(".jac")
                 else os.path.join(out_dir, name.replace("-", "_") + ".jac");
-            jac_path = write_program(lower_jac(text, name), jac_dest);
+            jac_path = write_program(
+                jac_module(text, name) if module else lower_jac(text, name), jac_dest
+            );
             print("lowered to jac: " + str(jac_path));
             return 0;
         }
         r = eject_to(target, text, name, out_dir);
     } except Exception as e {
+        import traceback;
+        where = "";
+        tb = traceback.extract_tb(e.__traceback__);
+        if tb {
+            last = tb[-1];
+            where = "  [at " + os.path.basename(str(last.filename)) + ":" + str(last.lineno) + " in " + str(last.name) + "]";
+        }
         print(
-            "sigil: could not lower " + pos[0] + ": " + type(e).__name__ + ": " + str(e),
+            "sigil: could not lower " + pos[0] + ": " + type(e).__name__ + ": " + str(e) + where,
             file=sys.stderr,
         );
         print("  run `sigil check " + pos[0] + "` for what is wrong with it", file=sys.stderr);

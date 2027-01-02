@@ -21,7 +21,7 @@ import from jaclang.byllm.lib { MockLLM }
 import from src.compiler.ai.lift_types { Modality, RuleKind }
 import from src.compiler.ai.spec_loop { Rule, RuleSet }
 import from src.compiler.ai.raise2 { raise_from_spec, pin_raise2_llms }
-import from src.compiler.mechanical.compiler { transpile_ir }
+import from src.sigil_compiler { jac_module as transpile_ir }
 import from src.compiler.ai.lift { set_lift_progress }
 import from src.sigil_agir_yaml { strict_parses }
 

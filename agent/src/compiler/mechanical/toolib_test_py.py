@@ -8,4 +8,4 @@ import os as _os
 
 def _rt_text():
     here = _os.path.dirname(_os.path.abspath(__file__))
-    return open(_os.path.join(here, "assets", "osp_runtime.py.txt")).read()
+    return open(_os.path.join(here, "..", "..", "..", "..", "compiler", "src", "compiler", "mechanical", "assets", "osp_runtime.py.txt")).read()

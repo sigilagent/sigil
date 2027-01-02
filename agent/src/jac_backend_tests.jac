@@ -1,4 +1,11 @@
-"""Tests — the mechanical back-end (LOWER).
+"""Tests — the Jac back-end, through the compiler.
+
+The agent no longer keeps a copy of the Jac back-end: it lowers through the compiler,
+`sigil` (compiler/ in the repository), with `sigil lower --target jac --module`
+(src/sigil_compiler.jac). These tests came with the copy, and they now hold the
+compiler's output to what the agent relies on. Tests of the back-end's internals moved
+to the compiler's own suite (compiler/src/sigil_suite.jac). They need the compiler:
+the one SIGIL_COMPILER names, or the checkout's compiler/dist/sigil/sigil.
 
 The invariant under test: a synthesized tool must actually RUN its body. LIFT is
 free to emit a tool `body` either as bare statements or as a complete `def`; both
@@ -7,6 +14,22 @@ shape is the dangerous one — nesting it inside the wrapper is valid Python, so
 `jac check` (and therefore the COMPILE compile oracle) stays green while every tool
 call silently returns None.
 """
+
+import os;
+import re;
+import json;
+import tempfile;
+import textwrap;
+import yaml;
+import from .sigil_compiler { jac_module as transpile_ir }
+import from .compiler.agir_util { _load_ir, _safe, _py_ok }
+import from .compiler.mechanical.toolib { builtin, builtin_names, builtin_catalogue }
+import from .compiler.mechanical.pyembed { embed_py_blocks }
+
+def _dict(x: any) -> any {
+    return x if x else {};
+}
+
 
 # A tool whose body is a COMPLETE def — the shape LIFT emits when the skill's
 # snippet is itself a function.
@@ -238,7 +261,7 @@ test "_inname prefers the read-verb filename and skips save-claimed ones" {
     import os;
     import re;
     asset = "";
-    with open(os.path.join(os.path.dirname(__file__), "assets", "osp_runtime.py.txt")) as f {
+    with open(os.path.join(os.path.dirname(__file__), "..", "..", "compiler", "src", "compiler", "mechanical", "assets", "osp_runtime.py.txt")) as f {
         asset = str(f.read());
     }
     m = re.search(r"def _inname\(.*?(?=\ndef )", asset, re.S);
@@ -566,20 +589,6 @@ test "a guard on a dict carry's key lowers to that key, not to True" {
     assert "elif True {" not in src;
 }
 
-test "guard paths take subscripts and .get() in every guard form" {
-    cs = {"ctx": {"type": "dict"}, "n": {"type": "int"}, "rows": {"type": "list"}};
-    assert _guard_expr('ctx["mode"] == "fast"', {}, cs, {}) == 'self.ctx["mode"] == "fast"';
-    assert _guard_expr("ctx.get('n') > 2", {}, cs, {}) == "self.ctx.get('n') > 2";
-    assert _guard_expr("rows[0] != ''", {}, cs, {}) == "self.rows[0] != ''";
-    assert _guard_expr("not ctx['done']", {}, cs, {}) == "not self.ctx['done']";
-    assert _guard_expr("ctx['done']", {}, cs, {}) == "self.ctx['done']";
-    assert _guard_expr("n < ctx['limit']", {}, cs, {}) == "self.n < self.ctx['limit']";
-    assert _guard_expr("ctx['kind'] in {a, b}", {}, cs, {}) == "self.ctx['kind'] in [\"a\", \"b\"]";
-    # the shapes that already worked are unchanged
-    assert _guard_expr("n < 3", {}, cs, {}) == "self.n < 3";
-    assert _guard_expr("spec.size == 4", {}, cs, {}) == "self.spec.size == 4";
-}
-
 # A ROUTE guard the enum/equality shapes don't recognize used to fall through to
 # a bare `True`, which is an ALWAYS-TAKEN branch: the repair edge lost its round
 # budget (unbounded loop) and every edge behind it went unreachable. Numeric and
@@ -779,25 +788,6 @@ test "spawn binding carries every caller input, typed, and skips produced ones" 
 # stub that returns its own source. The opener test must not mistake a
 # STYLESHEET for Python: CSS at-rules all begin with "@", and so does a
 # decorated Python function.
-test "a CSS at-rule body is an asset, not unparseable Python" {
-    for css in ["@tailwind base;\n.btn { color: red; }",
-                "@media (min-width: 640px) {\n  .x { display: none }\n}",
-                "@font-face { font-family: X; src: url(x.woff2); }"] {
-        assert not _looks_python(css), css[:40];
-        out = "\n".join(_body_lines(css, []));
-        assert "raise SyntaxError" not in out, out;
-        assert "non-Python tool body" in out, out;   # rides along as a string
-    }
-}
-
-test "a decorated Python body that does not parse still fails loudly" {
-    body = "@dataclass\nclass Row:\n    a: int =\n";
-    assert not _py_ok(body);                          # genuinely unparseable
-    assert _looks_python(body);                       # ...and genuinely Python
-    out = "\n".join(_body_lines(body, []));
-    assert "raise SyntaxError" in out, out;
-}
-
 # A verify-then-repair skill: a model proposes, code checks six ways, a gate folds
 # the verdicts, and a GEN-EDIT repairs on failure. The shape any skill with a
 # verification gate lowers to — and where three separate lowering faults met.
@@ -1400,13 +1390,6 @@ test "a nameless entry in a sequence section says what to fix, not 'list indices
     assert "notaname" in msg, msg;          # names the offending entry's keys
 }
 
-test "a bare string in a sequence section becomes a name with an empty spec" {
-    assert _items(["alpha", "beta"]) == [["alpha", {}], ["beta", {}]];
-    # the mapping form is untouched
-    assert _items({"a": 1, "b": 2}) == [["a", 1], ["b", 2]];
-    assert _items(None) == [];
-}
-
 # --- the common tool library ------------------------------------------------
 # A code-owned node lowers through a tool, and a tool needs a body. Without a
 # standard library the author had to hand-write Python for `read this file`, and
@@ -1713,33 +1696,6 @@ test "a write tool's destination never binds to the source it is reading" {
     assert "_outname(self.task" in src;
 }
 
-test "a sys.executable subprocess is rewritten to the in-process runner" {
-    # Under jac, sys.executable IS the jac binary, and its child cannot see the
-    # artifact-local .jac/pydeps the preflight installed into (jac ignores
-    # PYTHONPATH). court-form-filling failed 12/12 calls with No module named
-    # 'pypdf' while pypdf was in the manifest and importable in the parent.
-    body = "import subprocess, sys, os\n"
-           + "proc = subprocess.run([sys.executable, script, pdf_path, out_pdf],\n"
-           + "                      capture_output=True, text=True)\n"
-           + "return proc.stdout if proc.returncode == 0 else proc.stderr";
-    got = _rewrite_exec_subprocess(body);
-    assert "_sigil_run_py([sys.executable, script, pdf_path, out_pdf]" in got, got;
-    assert "subprocess.run(" not in got, got;
-    # everything else survives verbatim: kwargs, the result surface, the return
-    assert "capture_output=True, text=True" in got, got;
-    assert "proc.returncode" in got and "proc.stdout" in got, got;
-    import ast;
-    ast.parse(got);
-
-    # an aliased import is the same call
-    aliased = "import subprocess as _sp, sys as _sys\nr = _sp.run([_sys.executable, s])";
-    assert "_sigil_run_py([_sys.executable, s])" in _rewrite_exec_subprocess(aliased);
-
-    # a real binary is a real subprocess and is NOT rewritten
-    binary = "import subprocess\nsubprocess.run([\"pdftotext\", p], capture_output=True)";
-    assert _rewrite_exec_subprocess(binary) == binary;
-}
-
 test "every model slot that produces text is unfenced, not only GEN-RAW" {
     # A GEN-EDIT slot returning a corrected script had its ```python line kept,
     # written to disk and executed: xlsx failed 16 of 18 calls with
@@ -1838,7 +1794,7 @@ test "_record_items turns JSON-object strings back into records, and nothing els
     import re;
     import json;
     asset = "";
-    with open(os.path.join(os.path.dirname(__file__), "assets", "osp_runtime.py.txt")) as f {
+    with open(os.path.join(os.path.dirname(__file__), "..", "..", "compiler", "src", "compiler", "mechanical", "assets", "osp_runtime.py.txt")) as f {
         asset = str(f.read());
     }
     m = re.search(r"def _record_items\(.*?(?=\ndef )", asset, re.S);

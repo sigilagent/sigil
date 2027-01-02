@@ -3,7 +3,7 @@
 import os;
 import tempfile;
 import yaml;
-import from src.compiler.mechanical.compiler { _load_ir }
+import from src.compiler.agir_util { _load_ir }
 
 def _yaml(ir: dict[str, any]) -> str {
     return str(yaml.safe_dump(ir, sort_keys=False));

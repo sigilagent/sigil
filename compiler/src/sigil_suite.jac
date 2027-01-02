@@ -127,6 +127,18 @@ tools:
 
 def _structure_of(text: str) -> str;
 
+def test_lower_module_writes_the_jac_module_alone -> None;
+
+def test_guard_paths_take_subscripts_and_get -> None;
+
+def test_a_css_at_rule_body_is_an_asset -> None;
+
+def test_a_decorated_body_that_does_not_parse -> None;
+
+def test_a_bare_string_in_a_sequence_section -> None;
+
+def test_a_sys_executable_subprocess_is_rewritten -> None;
+
 def test_check_names_what_is_wrong_with_a_recover -> None;
 
 def test_check_requires_an_escalate_s_outcome_to_be -> None;
@@ -158,6 +170,10 @@ glob SUITE: list[tuple[str, any]] = [
         "lower --target jac writes one runnable Jac program",
         test_lower_target_jac_writes_one_runnable_jac,
     ),
+    (
+        "lower --target jac --module writes the Jac module alone",
+        test_lower_module_writes_the_jac_module_alone,
+    ),
     ("targets, version and help", test_targets_version_and_help),
     (
         "structure names what points at nothing, before the gate",
@@ -188,6 +204,26 @@ glob SUITE: list[tuple[str, any]] = [
     (
         "check requires an ESCALATE's outcome to be routed",
         test_check_requires_an_escalate_s_outcome_to_be,
+    ),
+    (
+        "guard paths take subscripts and .get() in every guard form",
+        test_guard_paths_take_subscripts_and_get,
+    ),
+    (
+        "a CSS at-rule body is an asset, not unparseable Python",
+        test_a_css_at_rule_body_is_an_asset,
+    ),
+    (
+        "a decorated Python body that does not parse still fails loudly",
+        test_a_decorated_body_that_does_not_parse,
+    ),
+    (
+        "a bare string in a sequence section becomes a name with an empty spec",
+        test_a_bare_string_in_a_sequence_section,
+    ),
+    (
+        "a sys.executable subprocess is rewritten to the in-process runner",
+        test_a_sys_executable_subprocess_is_rewritten,
     ),
 ];
 

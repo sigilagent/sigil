@@ -69,6 +69,11 @@ impl lower_jac(ir_src: str, name: str) -> str {
     return str(eject_program(str(transpile_ir(ir_src, name)), name));
 }
 
+impl jac_module(ir_src: str, name: str) -> str {
+    import from .mechanical.compiler { transpile_ir }
+    return str(transpile_ir(ir_src, name));
+}
+
 impl _as_list(x: any) -> list[any] {
     if x is None {
         return [];

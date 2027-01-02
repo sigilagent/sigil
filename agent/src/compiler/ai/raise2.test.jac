@@ -9,7 +9,7 @@ and every default compile shipped the pointer instead of the content.
 
 import os;
 import tempfile;
-import from src.compiler.mechanical.compiler { _load_ir }
+import from src.compiler.agir_util { _load_ir }
 import from src.sigil_agir_yaml { dump_agir }
 
 def _ir_pointing_at(doc: str) -> str {

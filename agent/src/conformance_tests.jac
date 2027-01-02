@@ -22,7 +22,7 @@ import shlex;
 import shutil;
 import tempfile;
 
-import from .compiler.mechanical.compiler { transpile_ir }
+import from .sigil_compiler { jac_module as transpile_ir }
 import from .compiler.mechanical.jacbin { jac_command }
 import from .conformance_shared {
     load_cases, prepare, expected, compare, verdict, write_inputs,

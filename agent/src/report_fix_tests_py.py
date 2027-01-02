@@ -7,7 +7,7 @@ import os, sys, subprocess as _subprocess, tempfile
 
 def _asset_checks():
     here = os.path.dirname(os.path.abspath(__file__))
-    src = open(os.path.join(here, "compiler", "mechanical", "assets", "osp_runtime.py.txt")).read()
+    src = open(os.path.join(here, "..", "..", "compiler", "src", "compiler", "mechanical", "assets", "osp_runtime.py.txt")).read()
     ns = {"os": os, "sys": sys, "_subprocess": _subprocess}
     exec(src, ns)
     exec_script = ns["_exec_script"]
@@ -32,7 +32,7 @@ def _asset_checks():
 def _tui_checks():
     import io, os, sys
     here = os.path.dirname(os.path.abspath(__file__))
-    src = open(os.path.join(here, "compiler", "mechanical", "assets", "osp_runtime.py.txt")).read()
+    src = open(os.path.join(here, "..", "..", "compiler", "src", "compiler", "mechanical", "assets", "osp_runtime.py.txt")).read()
     ns = {"os": os, "sys": sys, "_subprocess": _subprocess}
     exec(src, ns)
     out = {}

@@ -1,7 +1,7 @@
 """sigil — the Sigil compiler: check an AG-IR, and lower it to Jac or an agent framework.
 
     sigil check <file.agir> [--target <t>]... [--name <name>] [--json]
-    sigil lower <file.agir> --target jac|adk|openai-agents|maf [-o <dir>] [--name <name>]
+    sigil lower <file.agir> --target jac|adk|openai-agents|maf [-o <dir>] [--name <name>] [--module]
     sigil targets
     sigil skill [-o <file>]
     sigil version
@@ -35,7 +35,8 @@ glob USAGE: str = "\n".join([
     "      No --target checks every target.",
     "  sigil lower <file.agir> --target <t> [-o <dir>] [--name <name>]",
     "      write <dir>/<name>/agent.py for a framework target, or <dir>/<name>.jac",
-    "      for --target jac (default dir: the current one)",
+    "      for --target jac (default dir: the current one); --module writes the",
+    "      Jac module alone, without the program's entry point and MCP server",
     "  sigil targets",
     "      list the targets",
     "  sigil skill [-o <file>]",
