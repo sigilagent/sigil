@@ -1,11 +1,13 @@
 name: Deploy GitHub Pages
 
-# Publish the static landing page in docs/ to GitHub Pages whenever it changes.
+# Publish the static landing page in docs/, the reference, and the compiler's own
+# pages (compiler/docs/) to GitHub Pages whenever they change.
 on:
   push:
     branches: [main]
     paths:
       - "docs/**"
+      - "compiler/docs/**"
       - ".github/workflows/pages.yml"
       - ".github/scripts/build_docs.py"
   workflow_dispatch:

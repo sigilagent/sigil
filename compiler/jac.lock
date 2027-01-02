@@ -1,0 +1,7 @@
+# Written by neojac: what each ecosystem's own resolver pinned for jac.toml.
+# `neojac install --frozen` installs exactly this.
+version = 2
+
+[pypi]
+resolved = ["PyYAML==6.0.4"]
+inputs = "09eebe66881905a79ddfdf0b46cb8c0560fb9fcddb9dc07310e3dfdbe8595122"

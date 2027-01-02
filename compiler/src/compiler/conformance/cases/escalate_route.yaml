@@ -1,0 +1,70 @@
+name: escalate_route
+covers: [ESCALATE, BRANCH, COMPUTE]
+doc: A question to a person is an instruction with an outcome (ais-spec §4.6). Only an allowed reply is written to the answer carry; no reply, no person and a reply outside the allowed answers each leave the answer alone and say so in the status, and the program routes on it.
+observe: [approved, approve__status, outcome]
+agir: |
+  walker:
+    name: EscalateRoute
+    carries:
+      task: {type: str, role: input}
+      amount: {type: int, role: input}
+      approved: {type: bool, produced_by: approve}
+      outcome: {type: str, produced_by: ship}
+  nodes:
+    - {id: approve, type: ESCALATE, reads: [amount], writes: [approved], doc: "Approve this refund?"}
+    - {id: decide, type: BRANCH, reads: [approved]}
+    - {id: ship, type: COMPUTE, tool: label, reads: [amount], writes: [outcome]}
+    - {id: hold, type: COMPUTE, tool: held, reads: [amount], writes: [outcome]}
+    - {id: done, type: RETURN, reads: [outcome]}
+  edges:
+    - {from: approve, to: decide, guard: "approve__status == answered"}
+    - {from: approve, to: hold, guard: "approve__status in {timeout, unavailable, invalid}"}
+    - {from: decide, to: ship, guard: "approved"}
+    - {from: decide, to: hold, guard: "not approved"}
+    - {from: ship, to: done}
+    - {from: hold, to: done}
+  tools:
+    label:
+      sig: "(amount) -> str"
+      surface: OBSERVE
+      serves: [ship]
+      body: |
+        def label(amount):
+            return "refunded " + str(amount)
+    held:
+      sig: "(amount) -> str"
+      surface: OBSERVE
+      serves: [hold]
+      body: |
+        def held(amount):
+            return "held " + str(amount)
+runs:
+  - id: approved
+    params: {amount: 40}
+    human: ["yes"]
+    expect:
+      visits: {approve: 1, decide: 1, ship: 1, done: 1}
+      snapshot: {approved: true, approve__status: answered, outcome: "refunded 40"}
+  - id: refused
+    params: {amount: 40}
+    human: ["no"]
+    expect:
+      visits: {approve: 1, decide: 1, hold: 1, done: 1}
+      snapshot: {approved: false, approve__status: answered, outcome: "held 40"}
+  - id: not_an_answer
+    params: {amount: 40}
+    human: ["maybe"]
+    expect:
+      visits: {approve: 1, hold: 1, done: 1}
+      snapshot: {approved: false, approve__status: invalid, outcome: "held 40"}
+  - id: no_reply
+    params: {amount: 40}
+    human: [null]
+    expect:
+      visits: {approve: 1, hold: 1, done: 1}
+      snapshot: {approved: false, approve__status: timeout, outcome: "held 40"}
+  - id: nobody_to_ask
+    params: {amount: 40}
+    expect:
+      visits: {approve: 1, hold: 1, done: 1}
+      snapshot: {approved: false, approve__status: unavailable, outcome: "held 40"}

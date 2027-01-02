@@ -1,0 +1,56 @@
+name: counted_loop
+covers: [LOOP, COMPUTE]
+doc: A loop with no model in it. The verdict stops it when the work is done; the cap stops it when the work never finishes. Either way control goes forward.
+observe: [count, enough, final]
+agir: |
+  walker:
+    name: CountedLoop
+    carries:
+      task: {type: str, role: input}
+      target: {type: int, role: input}
+      count: {type: int, produced_by: step}
+      enough: {type: bool, produced_by: check}
+      final: {type: str, produced_by: finish}
+  nodes:
+    - {id: step, type: COMPUTE, tool: bump, reads: [count], writes: [count]}
+    - {id: check, type: LOOP, cap: 4, tool: reached, reads: [count, target], writes: [enough]}
+    - {id: finish, type: COMPUTE, tool: label, reads: [count, enough], writes: [final]}
+    - {id: done, type: RETURN, reads: [final]}
+  edges:
+    - {from: step, to: check}
+    - {from: check, to: finish, guard: "enough"}
+    - {from: check, to: step, guard: "not enough"}
+    - {from: finish, to: done}
+  tools:
+    bump:
+      sig: "(count) -> int"
+      surface: OBSERVE
+      serves: [step]
+      body: |
+        def bump(count):
+            return int(count or 0) + 1
+    reached:
+      sig: "(count, target) -> bool"
+      surface: OBSERVE
+      serves: [check]
+      body: |
+        def reached(count, target):
+            return int(count) >= int(target)
+    label:
+      sig: "(count, enough) -> str"
+      surface: OBSERVE
+      serves: [finish]
+      body: |
+        def label(count, enough):
+            return ("reached" if enough else "gave up") + " at " + str(count)
+runs:
+  - id: verdict_stops_it
+    params: {target: 3}
+    expect:
+      visits: {step: 3, check: 3, finish: 1, done: 1}
+      snapshot: {count: 3, enough: true, final: "reached at 3"}
+  - id: cap_stops_it
+    params: {target: 99}
+    expect:
+      visits: {step: 4, check: 4, finish: 1, done: 1}
+      snapshot: {count: 4, enough: false, final: "gave up at 4"}

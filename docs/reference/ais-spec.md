@@ -1,7 +1,7 @@
 # The Agent Instruction Set (AIS)
 
-The instruction set an agent program is written in — thirteen opcodes over a typed carry
-file, where the opcode decides whether code or a model executes each step — and the rules
+The instruction set an agent program is written in — fourteen opcodes over a typed carry
+file, where the opcode decides whether code, a model or a person executes each step — and the rules
 a program, a validator, and a backend must obey. This is the normative specification of
 what goes into an AG-IR.
 
@@ -22,7 +22,7 @@ implementation — the encoding, the calling convention, the static and dynamic 
 and conformance. Where this document and the paper disagree, the paper wins and this
 document is in error. Below the paper, this document is the normative counterpart to the
 tutorial [writing-ag-ir.md](writing-ag-ir.md) and the design rationale in
-[../../src/contracts/agir-primitives.md](../../src/contracts/agir-primitives.md); where
+[../../src/contracts/agir-primitives.md](../../agent/src/contracts/agir-primitives.md); where
 those disagree with this document on what an implementation must do, this document wins,
 and where this document disagrees with the reference backend, §12.3 says which is at
 fault.
@@ -41,13 +41,13 @@ encoding onto this one; a conforming reader accepts it and canonicalizes it.
 | **1** | [Overview and layering](#1-overview-and-layering) — where the AIS sits, and the five design axioms |
 | **2** | [The abstract machine](#2-the-abstract-machine) — state, the two execution units, the execution cycle, guarantee classes |
 | **3** | [Instruction encoding](#3-instruction-encoding) — the fields common to every instruction |
-| **4** | [The instruction set](#4-the-instruction-set) — thirteen opcodes: Semantic, Delegated, Executable, Control, Termination |
+| **4** | [The instruction set](#4-the-instruction-set) — fourteen opcodes: Semantic, Delegated, Executable, Control, Termination, Human |
 | **5** | [The operand planes](#5-the-operand-planes) — data (carries), knowledge, control (edges), tools, constraints |
 | **6** | [The type system](#6-the-type-system) |
 | **7** | [The calling convention](#7-the-calling-convention) — how reads become arguments |
 | **8** | [Module format](#8-module-format) — the AG-IR encoding and its sections |
 | **9** | [Static semantics](#9-static-semantics) — well-formedness, executability, the paper's validation checks G1–G6, faithfulness |
-| **10** | [Dynamic semantics](#10-dynamic-semantics) — faults, error routing, deviations, budgets |
+| **10** | [Dynamic semantics](#10-dynamic-semantics) — faults, error routing, deviations, budgets, recovery |
 | **11** | [Conformance levels](#11-conformance-levels) — program, implementation, producer |
 | **12** | [Versioning and extension](#12-versioning-and-extension) |
 | **A–F** | [Appendices](#appendix-a--reserved-names-and-limits) — reserved names and limits, quick reference, a conforming program, the reference lowering, related documents, the version 0.1 encoding |
@@ -199,6 +199,15 @@ result.
 |---|---|
 | `SELECT`, `EXTRACT`, `MUTATE`, `GENERATE`, `DELEGATE` | SU |
 | `COMPUTE`, `OBSERVE`, `ACT`, `BRANCH`, `LOOP`, `PARALLEL`, `CALL`, `RETURN` | DU |
+| `ESCALATE` | HU |
+
+**The Human Unit (HU)** executes `ESCALATE` (§4.6): it puts a question to a person through
+a channel the implementation provides and reports what became of it. It is a unit of its
+own because its result carries an authority the other two cannot supply — an approval, a
+decision to retry — and because it may never answer. The DU cannot produce that result,
+and the SU MUST NOT: a model that answers in a person's place has turned a gate into a
+guess. What the HU yields is therefore always two values, the answer and a status, and only
+the status is guaranteed to be written.
 
 Choosing the opcode is therefore the highest-leverage decision a producer makes. The test
 is the paper's: *does the source or its resources supply an implementation, or is the
@@ -291,7 +300,9 @@ Appendix A.1 MUST be sanitized even when otherwise well-formed.
 
 ## 4. The instruction set
 
-Thirteen opcodes in the paper's five classes (Table 1). The class fixes the unit.
+Fourteen opcodes: the paper's thirteen in its five classes (Table 1), and `ESCALATE`, the
+one instruction of a sixth class, Human, which this specification adds (§4.6). The class
+fixes the unit.
 
 | Mnemonic | Class | Unit | Meaning (paper, Table 1) | Produces | Control |
 |---|---|---|---|---|---|
@@ -307,6 +318,7 @@ Thirteen opcodes in the paper's five classes (Table 1). The class fixes the unit
 | `LOOP` | Control | DU | repeat an explicitly represented procedure region | — | branch, with a back edge |
 | `PARALLEL` | Control | DU | execute explicitly represented regions independently or concurrently | a joined result | fan out, barrier, fall through |
 | `CALL` | Control | DU | invoke another named procedure | the procedure's result | fall through |
+| `ESCALATE` | Human | HU | ask a person, and record what became of the question | the answer, and a status | branch, on the status |
 | `RETURN` | Termination | DU | complete the current procedure and return its result | the report | halt |
 
 ### 4.1 Semantic class — `SELECT`, `EXTRACT`, `MUTATE`, `GENERATE`
@@ -492,8 +504,8 @@ first case is specified precisely so that a run cannot end silently and successf
 done nothing.
 
 **The human-in-the-loop constraint.** A `BRANCH` whose decision consumes human feedback — an
-approval, a confirmation, a rejection — MUST guard on a carry produced by a DU instruction
-that parses the human's answer, with explicit guards. A `SELECT` that reads "no" and
+approval, a confirmation, a rejection — MUST guard on a carry produced by an `ESCALATE`
+(§4.6), or by a DU instruction that parses the human's answer, with explicit guards. A `SELECT` that reads "no" and
 decides for itself what to do about it has converted a gate into a suggestion — an
 execution-type change the paper's G3 forbids. Validators MUST report this as an error
 (§9.4, G3_HIL).
@@ -575,6 +587,55 @@ that inspects it.
 `RETURN` takes no `writes`. Its `reads`, when present, are a hint about which carries
 matter most in the report.
 
+### 4.6 Human class — `ESCALATE`
+
+**Unit:** HU.
+
+```yaml
+- id: approve
+  type: ESCALATE
+  reads: [amount, reason]          # shown to the person, after the doc
+  writes: [approved]               # the answer: a str, a bool or an enum
+  doc: "Approve this refund?"      # the question
+  timeout: 3600                    # optional, seconds
+edges:
+  - {from: approve, to: decide, guard: "approve__status == answered"}
+  - {from: approve, to: hold,   guard: "approve__status in {timeout, unavailable, invalid}"}
+```
+
+**Semantics.** Puts the question — `doc`, then the values of `reads` — to a person through
+the implementation's channel, waits for a reply, and writes two carries:
+
+- `<id>__status`, of the enum `EscalationStatus` (`pending`, `answered`, `timeout`,
+  `unavailable`, `invalid`). `pending` is its initial value (§5.1); after the instruction
+  runs it is `answered` when an allowed reply came back, `timeout` when the channel gave no
+  reply, `unavailable` when there is no channel, and `invalid` when the reply is not an
+  allowed answer.
+- `writes[0]`, the answer, **only** when the status is `answered`. An enum answer must be
+  one of its members (by name, case ignored); a `bool` answer one of yes/no, true/false,
+  approve/reject; a `str` answer any non-empty text. Otherwise the answer keeps its value.
+
+An implementation declares `<id>__status` and `EscalationStatus` itself; a program reads the
+carry and does not declare it.
+
+**Constraints.**
+
+- An `ESCALATE` MUST declare `doc` and exactly one `writes`, of type `str`, `bool` or a
+  declared enum.
+- Its out-edges MUST test `<id>__status`. An `ESCALATE` whose program goes on regardless of
+  the status treats "nobody answered" as an answer; validators MUST report it as an error.
+- An implementation MUST NOT produce the answer any other way: not from the task text
+  (§7.5), not from a model, not from a default. With no channel the status is
+  `unavailable` and the answer is untouched.
+- The channel is the implementation's (a terminal, a chat, an approvals queue). An
+  implementation MAY suspend the run durably while it waits and resume it at the same
+  instruction; the machine state to keep is the carry file and the cursor (§2.1). One that
+  waits in-process MUST still honour `timeout`.
+- For conformance testing an implementation MUST accept a scripted channel: the replies in
+  order, with no reply standing for a timeout.
+
+`ESCALATE` is also what a `recover:` region asks when its repairs run out (§10.6).
+
 ---
 
 ## 5. The operand planes
@@ -617,6 +678,14 @@ walker:
   every module.
 - A carry MUST NOT be named with a bare tool-parameter name (§7.4). This is the single
   most damaging naming error in the instruction set.
+
+**Initial value.** A carry that nothing has written yet, and an input carry the invocation
+does not supply (but see §7.3 and §7.5 for the two fallbacks to the task text), holds the
+default of its type: the empty string for `str`, `0` for `int`,
+`0.0` for `float`, `false` for `bool`, an empty list, an empty mapping, and null for `any`.
+An **enum** carry starts at its first declared member. An **object** carry starts with
+every field at its own default. A backend MUST use these values, so that a guard or a
+tool reading an unwritten carry sees the same thing on every backend.
 
 **Directionality.** A data edge exists between two instructions wherever one's `writes`
 intersects the other's `reads`. The data plane is therefore derivable, not declared: the
@@ -693,12 +762,32 @@ comment: a path that does not exist cannot be taken, whereas a prohibition writt
 prompt can be. A producer MUST NOT encode a prohibition as an edge with a discouraging
 `doc`.
 
-**Guards.** A guard is a condition over carry values. Producers SHOULD write guards as
-comparisons against literals or enum members (`status == "ok"`, `op == Op.MERGE`,
-`plan_ok`). A guard whose text is one of the sentinels in Appendix A.3 means
-*unconditional* and MUST be treated as a default edge, not lowered as a literal condition.
-A guard MUST be evaluable by the DU; a guard that requires a judgment is a sign the branch
-belongs in a `SELECT` whose result the `BRANCH` tests.
+**Guards.** A guard is a condition over carry values. A guard whose text is one of the
+sentinels in Appendix A.3 means *unconditional* and MUST be treated as a default edge, not
+lowered as a literal condition. A guard MUST be evaluable by the DU; a guard that requires
+a judgment is a sign the branch belongs in a `SELECT` whose result the `BRANCH` tests.
+
+**The guard grammar.** A portable guard is one of these four forms and nothing else:
+
+```
+guard  :=  path                          plan_ok
+        |  "not" path                    not plan_ok
+        |  path op value                 severity >= 3     status == "ok"     kind != alpha
+        |  path "in" "{" value, ... "}"  kind in {merge, split}
+path   :=  carry | carry "." field       a carry, or a field of an object carry
+op     :=  ==  !=  <  <=  >  >=
+value  :=  a number | a quoted string | true | false | a bare word | path
+```
+
+A bare word on the right is an enum member when the carry's type declares it, another
+carry when one has that name, and otherwise a string. A quoted member name against an enum
+carry (`kind == 'merge'`) means the member. `x == true` and `x == false` test a boolean.
+
+There is no `and`, no `or`, no function call, no arithmetic, and the carry is on the left.
+A condition that needs any of those is computed by a DU instruction into a boolean carry,
+and the guard tests that carry. This is not a style rule: a backend may translate a guard
+instead of evaluating it, and a form outside the grammar has no agreed translation. A
+validator MUST reject a guard outside the grammar. A producer MUST NOT emit one.
 
 ### 5.4 The tool plane
 
@@ -832,7 +921,9 @@ types:
       width: { type: int, doc: "page width in points" }
 ```
 
-- An **enum** declares `members`, and is the result type of a `SELECT`.
+- An **enum** declares `members`, and is the result type of a `SELECT`. A tool body sees
+  an enum value as the member's name, and an object value as a mapping of its fields
+  (§7.7), whatever the backend holds internally.
 - An **object** declares `fields`, each with a `type` and optionally a `doc`. Object fields
   MUST have defaults (or a default MUST be synthesizable) and SHOULD NOT be declared
   optional-or-null: a nullable field in a structured-generation schema is an invitation to
@@ -865,7 +956,8 @@ expects a `dict` is a crash, and it is avoidable at compile time.
 ## 7. The calling convention
 
 This section is the ABI. It specifies how an instruction's `reads` become the arguments of
-the tool or slot it dispatches to. It exists because the most common way a well-formed
+the tool or slot it dispatches to, and (§7.7) what value a tool body receives for each and
+what it may return. It exists because the most common way a well-formed
 program produces garbage is not a bad instruction — it is a *correctly executed* tool call
 with the right values in the wrong parameters.
 
@@ -960,6 +1052,63 @@ the same cap in the slot's declaration and at every call site — a slot declare
 parameters than its call site supplies is a broken program. When an instruction's `reads`
 exceed the cap, the excess SHOULD be folded into one composed context operand rather than
 dropped, since a dropped read is an operand the slot needed and cannot ask for.
+
+### 7.7 Values at the tool boundary
+
+§7.1–§7.4 decide *which* carry a parameter binds to. This subsection decides *what value*
+the tool body then receives, and what it may hand back. A tool body is plain code that
+knows nothing of the backend running it, and the same body MUST behave the same on every
+backend. So the representation of a typed value at this boundary is part of the ABI, not a
+backend's choice.
+
+**In: what a tool body receives**, by the declared type of the bound carry (§6):
+
+| Declared type | The tool body receives |
+|---|---|
+| `str`, `int`, `float`, `bool` | that scalar |
+| `list`, `list[T]` | a sequence, each element as this table gives for `T` |
+| `dict` | a mapping |
+| an **object** (§6.2) | a **mapping** from field name to value, with one key for every declared field; each value as this table gives for the field's type |
+| an **enum** (§6.2) | a **string**: the member's name, spelled as in `members` |
+| unbound (§7.1 rule 6) | a null value |
+
+For a Python tool body the mapping is a `dict`, the sequence a `list` and the string a
+`str` (a subclass is conforming), so that `isinstance(v, dict)`, `v["field"]`, `v.get(...)`,
+`dict(v)`, iteration over keys, `member == "name"` and JSON serialization all work.
+
+**Out: what a tool body may return** into a carry of a declared type:
+
+| The write carry's type | The tool body returns |
+|---|---|
+| an **object** | a mapping from field name to value. A field the mapping omits takes the field's default (§5.1); a key that is not a declared field is ignored. |
+| an **enum** | the member's name as a string |
+| a **list of** an object or enum (`list[T]`, as a carry or as an object's field) | a sequence, each element as this table gives for `T`. An element that does not fit `T` becomes `T`'s default, so the list keeps its length. |
+
+A value the body received at this boundary and returns unchanged is also a valid result
+for that type.
+
+A tool with one write may also return `{carry_name: value}`. For a carry of a declared
+type that is the only wrapper a backend may open: any other mapping is the object itself,
+including an object that happens to have a single field.
+
+**Requirements.**
+
+- A backend MAY hold a carry in any internal representation (a class instance, a native
+  enum member). It MUST convert to the forms above on every tool call and from them on
+  every tool return. A backend that hands a tool body its internal representation is
+  non-conforming.
+- A backend MUST store a conforming return in the write carry. It MUST NOT discard it.
+- A returned value that does not fit the carry's type (a string that names no member, a
+  non-mapping for an object) is not stored: the carry keeps its prior value. A backend
+  SHOULD record this.
+- A guard over an enum carry compares against the member's name (`kind == 'beta'`), and
+  MUST take the same branch whether a `SELECT` or a tool produced the value.
+- A tool body MUST NOT rely on anything beyond the tables: not attribute access on an
+  object (`rec.label`), not an enum member's `.name` or `.value`. A backend MAY tolerate
+  such forms for bodies written before this subsection; they are not portable.
+
+This subsection does not apply to SU slots. What a model sees for an operand, and the
+schema its result must satisfy, are §5.2 and §6.2.
 
 ---
 
@@ -1183,6 +1332,7 @@ instruction. The specified faults:
 | **route dead-end** | a multi-way `BRANCH` matched no guard and declared no default (§4.4.1) |
 | **unresolvable operand** | a required path operand resolved empty and no program-controlled destination could be derived |
 | **budget exhausted** | the step budget was consumed before a `RETURN` executed (§10.4) |
+| **unrecovered failure** | an instruction in a `recover:` region failed, and neither its repairs nor its escalation made it succeed (§10.6) |
 
 Everything else is a *result*, not a fault. In particular, the failure of an executed
 program — a non-zero exit, a traceback from a generated script — MUST be delivered to the
@@ -1220,6 +1370,61 @@ unit that executed it, and the value written. For SU instructions this trace is 
 evidence that a slotted obligation was discharged, which is precisely what "observable but
 not guaranteed" (§2.4) means in practice. A trace that omits SU input and output reduces a
 slotted realization to a monolithic one from the reader's point of view.
+
+### 10.6 Recovery — `recover:`
+
+§10.1 makes a failed tool a value and §10.2 makes routing it the program's job. Most
+programs want the same routing: try to fix what the step was given, run it again, ask a
+person if that does not work, and stop if nothing does. `recover:` writes that once, on an
+executable instruction (`OBSERVE`, `ACT`, `COMPUTE`, `CALL`):
+
+```yaml
+- id: read_file
+  type: OBSERVE
+  tool: read_text
+  reads: [path]
+  writes: [text]
+  recover:
+    attempts: 2                    # repairs before giving up; default 2
+    repair:
+      doc: "Work out which file the task meant and correct the path."
+      tools: [list_dir]            # optional: what the repair may use
+      writes: [path]               # optional: default, the instruction's reads
+    escalate:                      # optional: ask a person when the repairs run out
+      doc: "Reading the input failed."
+      timeout: 3600
+```
+
+**Meaning.** `recover:` is defined by its expansion: an implementation MUST behave exactly
+as if the program contained these instructions instead, and the reference implementation
+lowers precisely that program (`src/compiler/mechanical/agir_expand.py`). For an
+instruction `A`:
+
+| Instruction | Opcode | What it does |
+|---|---|---|
+| `A` | as written | runs; instead of recording an error, writes `A__ok` (bool) and `A__error` (str) |
+| `A__check` | `BRANCH` | first match: `A__ok` → where `A` went before; `A__tries < attempts` → `A__repair`; `A__escalate__status == pending` → `A__escalate`. None holds: **unrecovered failure** (§10.1) |
+| `A__repair` | `DELEGATE` | reads `A`'s operands and `A__error`; writes only `A`'s operands |
+| `A__count` | `COMPUTE` | `A__tries + 1`, then back to `A` |
+| `A__escalate` | `ESCALATE` | answers `retry` or `abort` (`RecoveryDecision`); `retry` → `A`, `abort` → `A__check` |
+| `A__pass` | `BRANCH` | only when `A` had guarded or several out-edges: carries them unchanged |
+
+Every edge in the region uses the portable guard grammar (§5.3), so it means the same thing
+on every backend. A person's `retry` runs `A` once more; if it fails again the region ends.
+
+**The rule that keeps the guarantee.** A repair changes what `A` is given — its operands,
+or the environment through its tools — and never what `A` produces. The only way out of
+the region on the success path is `A` itself succeeding. A repair that wrote `A`'s result
+would turn an executed check into a model's assertion, the re-modalization axiom A5
+forbids; validators MUST reject a `repair.writes` that names one of `A`'s writes.
+
+**Effects.** Retrying an `ACT` can repeat its effect. An `ACT` with `attempts` above zero
+MUST be declared `idempotent: true` (on the instruction or its tool); otherwise validators
+MUST reject it. A non-idempotent `ACT` may still have `attempts: 0` with `escalate`, where
+the person who answers `retry` is told the step has an external effect.
+
+**What fails.** An instruction fails when its code raises. A tool that reports a problem in
+its return value has succeeded; route on that value as usual.
 
 ---
 
@@ -1308,6 +1513,12 @@ global nonlocal lambda del try except async await yield pass enum sem
 here self visitor
 ```
 
+Names the expansion of §10.6 and §4.6 introduces are reserved too. For an instruction `A`
+they are the instruction ids `A__check`, `A__pass`, `A__repair`, `A__count` and
+`A__escalate`; the carries `A__ok`, `A__error`, `A__tries`, `A__decision` and, for an
+`ESCALATE`, `A__status`; and the types `EscalationStatus` and `RecoveryDecision`. A program
+that declares one of them as something else is rejected.
+
 ### A.2 Limits
 
 | Limit | Value in the reference implementation | Requirement |
@@ -1354,7 +1565,11 @@ and MUST be treated as a default edge rather than lowered as a condition:
 | `LOOP` | Control | DU | operands | 0–1 | a verdict carry, a cap, a back edge | branch |
 | `PARALLEL` | Control | DU | a list, or `concurrency.spawn` | 1 | `concurrency.isolation` | fan out, join |
 | `CALL` | Control | DU | operands | 1 | `procedure` | fall through |
+| `ESCALATE` | Human | HU | shown to the person | 1 (+ `<id>__status`) | `doc`; out-edges that test the status | branch |
 | `RETURN` | Termination | DU | hint | 0 | exactly one per module | halt |
+
+`recover:` (§10.6) may be added to `OBSERVE`, `ACT`, `COMPUTE` and `CALL`; on an `ACT` with
+`attempts` above zero it requires `idempotent: true`.
 
 ---
 
@@ -1485,6 +1700,8 @@ sign the program was underspecified: fix the program, not the generated code.
 | `LOOP` | a guarded back edge taken by `visit` while the verdict fails and the cap holds |
 | `PARALLEL` | `flow` / `wait` over `root spawn <Sibling>`, one sibling per sub-task, joined into the write carry |
 | `CALL` | a direct call to the named tool function, or a run of the named compiled program |
+| `ESCALATE` | a call to the runtime's human channel; the status carry always written, the answer only when answered |
+| `recover:` | the expanded program of §10.6; the wrapped instruction's body inside a `try`, writing its two outcome carries |
 | `RETURN` | an assignment to `self.report` composed from the produced carries, then `disengage` |
 | `knowledge` (*K*) | resident text folded into the `sem` of the instructions it is resident on |
 | a `mandatory` edge | an unconditional `visit` inside the entry ability — it fires by construction |
@@ -1516,11 +1733,11 @@ These are properties of the reference target, and a backend for it MUST observe 
 | Document | Role |
 |---|---|
 | [writing-ag-ir.md](writing-ag-ir.md) | the authoring tutorial: how to write a program, with the failure-mode table |
-| [../../src/contracts/agir-primitives.md](../../src/contracts/agir-primitives.md) | design rationale: the four views of the graph, the principles behind unit assignment, the composite shapes |
-| [../../src/contracts/agir-standard.md](../../src/contracts/agir-standard.md) | the lowering contract in backend terms |
+| [../../src/contracts/agir-primitives.md](../../agent/src/contracts/agir-primitives.md) | design rationale: the four views of the graph, the principles behind unit assignment, the composite shapes |
+| [../../src/contracts/agir-standard.md](../../agent/src/contracts/agir-standard.md) | the lowering contract in backend terms |
 | [agir-cookbook/](agir-cookbook/) | conforming programs, one per archetype |
 | [SIGIL paper, arXiv 2607.27309](https://arxiv.org/abs/2607.27309) | the defining source: the AIS (Table 1), AG-IR (§3.2), the validation checks (Table 2) and the lowering (Table 3) |
-| [../../src/sigil_ais.jac](../../src/sigil_ais.jac) | the vocabulary and the canonicalization every reader applies |
+| [../../src/sigil_ais.jac](../../agent/src/sigil_ais.jac) | the vocabulary and the canonicalization every reader applies |
 
 ---
 

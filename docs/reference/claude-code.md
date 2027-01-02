@@ -278,7 +278,7 @@ model (Direction 1, option B) keeps that in check.
 
 byLLM routes every `by llm()` point through litellm, and litellm lets a handler
 claim a provider prefix. Sigil registers one for `claude-cc`
-([`src/sigil_claude_cc.jac`](../../src/sigil_claude_cc.jac)), so a Claude Code
+([`src/sigil_claude_cc.jac`](../../agent/src/sigil_claude_cc.jac)), so a Claude Code
 subprocess is just another model — no byLLM change, no fork, no gateway.
 
 ```

@@ -1,0 +1,22 @@
+{
+  "name": "@sigilagent/sigil",
+  "version": "0.0.0",
+  "description": "Sigil, the agent compiler: checks an AG-IR and lowers it to Jac, Google ADK, the OpenAI Agents SDK or Microsoft Agent Framework. No model call.",
+  "keywords": ["agent", "compiler", "ag-ir", "google-adk", "openai-agents", "agent-framework", "workflow"],
+  "homepage": "https://sigilagent.com",
+  "bugs": "https://github.com/sigilagent/sigil/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sigilagent/sigil.git",
+    "directory": "compiler/npm"
+  },
+  "license": "MIT",
+  "author": "Jayanaka Dantanarayana",
+  "bin": { "sigil": "bin/sigil.js" },
+  "files": ["bin/"],
+  "os": ["darwin", "linux", "win32"],
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "prepublishOnly": "test \"$npm_package_version\" != 0.0.0"
+  }
+}

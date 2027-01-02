@@ -1,0 +1,744 @@
+impl _dct(v: any) -> dict[str, any] {
+    return v if isinstance(v, dict) else {};
+}
+
+impl _stdlib_names -> any {
+    return sys.stdlib_module_names;
+}
+
+impl _top_module(name: any) -> str {
+    return str(name).split(".")[0];
+}
+
+impl _body_imports(body: str) -> list[any] {
+    import ast;
+    src = textwrap.dedent(str(body));
+    tree: any = None;
+    try {
+        tree = ast.parse("def _f():\n" + textwrap.indent(src, "    "));
+    } except Exception {
+        try {
+            tree = ast.parse(src);
+        } except Exception {
+            return [];
+        }
+    }
+    mods: list[any] = [];
+    trees: list[any] = [tree];
+    for nd0 in ast.walk(tree) {
+        if isinstance(nd0, ast.Constant)
+            and isinstance(nd0.value, str)
+            and ("\n" in nd0.value)
+            and ("import " in nd0.value)
+        {
+            _cands: list[any] = [str(nd0.value), textwrap.dedent(str(nd0.value))];
+            _ls = str(nd0.value).splitlines();
+            if len(_ls) > 1 {
+                _cands.append(_ls[0] + "\n" + textwrap.dedent("\n".join(_ls[1:])));
+            }
+            for _c in _cands {
+                try {
+                    trees.append(ast.parse(_c));
+                    break;
+                } except Exception {
+                    trees = trees;
+                }
+            }
+        }
+    }
+    for tr in trees {
+        for nd in ast.walk(tr) {
+            if isinstance(nd, ast.Import) {
+                for al in nd.names {
+                    mods.append(_top_module(al.name));
+                }
+            } elif isinstance(nd, ast.ImportFrom) {
+                if nd.module {
+                    mods.append(_top_module(nd.module));
+                }
+            }
+        }
+    }
+    out: list[any] = [];
+    for m in mods {
+        if m and (m not in out) {
+            out.append(m);
+        }
+    }
+    return out;
+}
+
+impl _command_bins(text: str) -> list[any] {
+    import re;
+    out: list[any] = [];
+    heredoc = "";
+    for ln in str(text).splitlines() {
+        s = ln.strip();
+        if heredoc {
+            if s == heredoc {
+                heredoc = "";
+            }
+            continue;
+        }
+        if (not s) or s.startswith("#") {
+            continue;
+        }
+        tok = s.split(" ")[0].strip();
+        if ("=" in tok) or (not tok) {
+            continue;
+        }
+        if tok.startswith("./") or tok.startswith("$") or tok.startswith("-") {
+            continue;
+        }
+        base = tok.split("/")[-1];
+        if not re.fullmatch(r"[a-z][a-z0-9_+-]*[0-9]?", base) {
+            continue;
+        }
+        if (len(base) < 2) or (base in _SHELL_NOISE) {
+            continue;
+        }
+        hd = re.search(r"<<-?\s*['\"]?(\w+)", s);
+        if hd {
+            heredoc = str(hd.group(1));
+        }
+        if base not in out {
+            out.append(base);
+        }
+    }
+    return out;
+}
+
+impl _looks_shell_body(body: str) -> bool {
+    import ast;
+    try {
+        ast.parse("def _f():\n" + textwrap.indent(textwrap.dedent(str(body)), "    "));
+        return False;
+    } except Exception {
+        return True;
+    }
+}
+
+impl pip_name(mod: str) -> str {
+    return str(PIP_MAP.get(mod, mod));
+}
+
+impl extract_manifest(ir: any) -> dict[str, any] {
+    py: dict[str, any] = {};
+    bins: dict[str, any] = {};
+    stdlib = _stdlib_names();
+    tools = ir.get("tools") if isinstance(ir, dict) else None;
+    if not isinstance(tools, dict) {
+        return {
+            "py": {},
+            "bin": {},
+            "proc_io": {},
+            "unguarded_read": {},
+            "fabricated_path": {},
+            "task_scraped_paths": {},
+        };
+    }
+    for kv in tools.items() {
+        tname = str(kv[0]);
+        t = kv[1];
+        if not isinstance(t, dict) {
+            continue;
+        }
+        body = str(t.get("body") or "");
+        cmd = str(t.get("command") or "");
+        if body.strip() and (not _looks_shell_body(body)) {
+            for m in _body_imports(body) {
+                if (m in stdlib) or (m in _PROVIDED) {
+                    continue;
+                }
+                ent: dict[str, any] = py.get(m, {"pip": pip_name(m), "tools": []});
+                if tname not in ent["tools"] {
+                    ent["tools"].append(tname);
+                }
+                py[m] = ent;
+            }
+        } elif body.strip() {
+            for b in _command_bins(body) {
+                cur: list[any] = list(bins.get(b, []));
+                if tname not in cur {
+                    cur.append(tname);
+                }
+                bins[b] = cur;
+            }
+        }
+        if cmd.strip() {
+            for b2 in _command_bins(cmd) {
+                cur2: list[any] = list(bins.get(b2, []));
+                if tname not in cur2 {
+                    cur2.append(tname);
+                }
+                bins[b2] = cur2;
+            }
+        }
+    }
+    return {
+        "py": py,
+        "bin": bins,
+        "proc_io": _proc_io_tools(tools),
+        "unguarded_read": _unguarded_read_tools(tools),
+        "fabricated_path": _fabricated_path_tools(tools),
+        "task_scraped_paths": scraped_path_inputs(tools),
+    };
+}
+
+impl _proc_io_tools(tools: dict[str, any]) -> dict[str, any] {
+    import re;
+    hits: dict[str, any] = {};
+    for kv in tools.items() {
+        t = kv[1];
+        if not isinstance(t, dict) {
+            continue;
+        }
+        body = str(t.get("body") or "");
+        if not body.strip() {
+            continue;
+        }
+        m = re.search(r"sys\.argv|sys\.stdin|(?<![\w.])input\(\)", body);
+        if m {
+            hits[str(kv[0])] = str(m.group(0));
+        }
+    }
+    return hits;
+}
+
+impl _unguarded_read_tools(tools: dict[str, any]) -> dict[str, any] {
+    import re;
+    opener = re.compile(
+        r"(?<![\w.])(?:open|Presentation|Document|load_workbook|Image\.open"
+        r"|pd\.read_\w+|json\.load|yaml\.safe_load)\s*\(\s*"
+        r"([A-Za-z_][\w.]*(?:\s*\([^()]*\))?(?:\s*\[[^\]]*\])?)",
+    );
+    guard = re.compile(
+        r"os\.path\.(?:exists|isfile)|(?<![\w.])Path\([^)]*\)\.exists\(\)"
+        r"|\.exists\(\)|(?<![\w.])try\s*:|os\.access\(",
+    );
+    hits: dict[str, any] = {};
+    for kv in tools.items() {
+        t = kv[1];
+        if not isinstance(t, dict) {
+            continue;
+        }
+        body = str(t.get("body") or "");
+        if not body.strip() {
+            continue;
+        }
+        if guard.search(body) {
+            continue;
+        }
+        m = opener.search(body);
+        if m {
+            hits[str(kv[0])] = str(m.group(0)).strip();
+        }
+    }
+    return hits;
+}
+
+impl _fabricated_path_tools(tools: dict[str, any]) -> dict[str, any] {
+    import re;
+    fab = re.compile(
+        r"(?:else|or|=)\s*[\"\']([\w./-]+\.(?:pptx|potx|docx|xlsx|pdf|csv|json|ya?ml"
+        r"|html?|md|txt|png|jpe?g|zip))[\"\']",
+    );
+    fab_assign = re.compile(
+        r"(?m)^[ \t]*([A-Za-z_]\w*)[ \t]*=.*?(?:else|or)[ "
+        r"\t]*[\"\']([\w./-]+\.(?:pptx|potx|docx|xlsx|pdf|csv|json|ya?ml"
+        r"|html?|md|txt|png|jpe?g|zip))[\"\']",
+    );
+    hits: dict[str, any] = {};
+    for kv in tools.items() {
+        t = kv[1];
+        if not isinstance(t, dict) {
+            continue;
+        }
+        sig = str(t.get("sig") or "");
+        body = str(t.get("body") or "");
+        if not body.strip() {
+            continue;
+        }
+        if ("path" in sig.lower()) or ("path" in str(kv[0]).lower()) {
+            m = fab.search(body);
+            if m {
+                hits[str(kv[0])] = str(m.group(1));
+                continue;
+            }
+        }
+        m2 = fab_assign.search(body);
+        if m2 and _pathish_name(str(m2.group(1))) {
+            hits[str(kv[0])] = str(m2.group(2));
+        }
+    }
+    return hits;
+}
+
+impl _pathish_name(name: str) -> bool {
+    nl = str(name).lower();
+    for sfx in _PATHISH_SFX {
+        if nl.endswith(sfx) {
+            return True;
+        }
+    }
+    return nl in ["path", "filename", "infile", "outfile"];
+}
+
+impl _scrape_vars(body: str) -> list[any] {
+    import re;
+    out: list[any] = [];
+    for m in re.finditer(
+        r"(?m)^[ \t]*([A-Za-z_]\w*)[ \t]*=[ \t]*re\.(?:findall|search|match|finditer)\b", body
+    ) {
+        out.append(str(m.group(1)));
+    }
+    return out;
+}
+
+impl scraped_path_inputs(tools: any) -> dict[str, any] {
+    import re;
+    hits: dict[str, any] = {};
+    if not isinstance(tools, dict) {
+        return hits;
+    }
+    for kv in tools.items() {
+        t = kv[1];
+        if not isinstance(t, dict) {
+            continue;
+        }
+        body = str(t.get("body") or "");
+        sig = str(t.get("sig") or "").lower();
+        if not body.strip() {
+            continue;
+        }
+        if "task" not in sig {
+            continue;
+        }
+        sv = _scrape_vars(body);
+        if not sv {
+            continue;
+        }
+        names: list[any] = [];
+        for m in re.finditer(r"(?m)^[ \t]*([a-z_]\w*)[ \t]*=[ \t]*([^=\n].*)$", body) {
+            n = str(m.group(1));
+            rhs = str(m.group(2));
+            if (n in names) or (not _pathish_name(n)) {
+                continue;
+            }
+            derived = False;
+            for v in sv {
+                if re.search(r"\b" + re.escape(str(v)) + r"\b", rhs) {
+                    derived = True;
+                }
+            }
+            if (not derived) and re.search(r"[\"\'][\w./-]+\.[A-Za-z0-9]{1,5}[\"\']", rhs) {
+                derived = True;
+            }
+            if derived {
+                names.append(n);
+            }
+        }
+        if names {
+            hits[str(kv[0])] = names;
+        }
+    }
+    return hits;
+}
+
+impl path_ext_hint(body: str, name: str) -> list[any] {
+    import re;
+    b = str(body);
+    if not b.strip() {
+        return [];
+    }
+    rhs_all: list[any] = [];
+    for m in re.finditer(r"(?m)^[ \t]*" + re.escape(str(name)) + r"[ \t]*=[ \t]*([^=\n].*)$", b) {
+        rhs_all.append(str(m.group(1)));
+    }
+    for rhs in [str(x) for x in rhs_all] + ([b] if not rhs_all else []) {
+        exts: list[any] = [];
+        for lm in re.finditer(r"[\"\'][\w./-]*\.([A-Za-z0-9]{1,5})[\"\']", rhs) {
+            e = "." + str(lm.group(1)).lower();
+            if e not in exts {
+                exts.append(e);
+            }
+        }
+        for rm in re.finditer(r"\\\.\(?([A-Za-z0-9|]{1,24})\)?", rhs) {
+            for piece in str(rm.group(1)).split("|") {
+                e2 = "." + str(piece).lower();
+                if piece and (e2 not in exts) {
+                    exts.append(e2);
+                }
+            }
+        }
+        if exts {
+            return exts[:3];
+        }
+    }
+    for pair in _OPENER_EXTS {
+        if re.search(str(pair[0]), b) {
+            return [str(pair[1])];
+        }
+    }
+    return [];
+}
+
+impl exec_subprocess_tools(tools: any) -> list[any] {
+    import re;
+    out: list[any] = [];
+    if not isinstance(tools, dict) {
+        return out;
+    }
+    pat = re.compile(
+        r"[A-Za-z_]\w*\.(?:run|call|check_call|check_output|Popen)\s*\(\s*\[\s*[A-Za-z_]\w*\.executable\b",
+    );
+    for kv in tools.items() {
+        t = kv[1];
+        if not isinstance(t, dict) {
+            continue;
+        }
+        if pat.search(str(t.get("body") or "")) {
+            out.append(str(kv[0]));
+        }
+    }
+    return out;
+}
+
+impl runpy_src -> str {
+    lines: list[any] = [
+        "::py::",
+        "class _SigilProc:",
+        "    # the CompletedProcess surface the rewritten tool bodies already use",
+        "    def __init__(self, returncode, stdout, stderr):",
+        "        self.returncode = returncode",
+        "        self.stdout = stdout",
+        "        self.stderr = stderr",
+        "        self.args = None",
+        "    def check_returncode(self):",
+        "        if self.returncode:",
+        "            raise RuntimeError(self.stderr or (\"exit %d\" % self.returncode))",
+        "",
+        "def _sigil_image_python():",
+        "    # the system python on PATH, unless it IS this (jac) interpreter",
+        "    import os, shutil, sys",
+        "    for _n in (\"python3\", \"python\"):",
+        "        _p = shutil.which(_n)",
+        "        if not _p:",
+        "            continue",
+        "        try:",
+        "            _rp = os.path.realpath(_p)",
+        "            if _rp == os.path.realpath(sys.executable) or os.path.basename(_rp) == "
+        "\"jac\":",
+        "                continue",
+        "        except Exception:",
+        "            pass",
+        "        return _p",
+        "    return \"\"",
+        "",
+        "def _sigil_run_py(argv, capture_output=False, text=True, timeout=None,",
+        "                  cwd=None, env=None, input=None, check=False, **_kw):",
+        "    # Run a python script in THIS interpreter instead of spawning one.",
+        "    # `sys.executable` is the jac binary and its child cannot see the",
+        "    # artifact-local .jac/pydeps the preflight bound (jac ignores",
+        "    # PYTHONPATH), so a shelled-out script fails on a dependency the",
+        "    # artifact has already installed. stdout/stderr are captured either",
+        "    # way; `env` cannot be applied to an in-process run and is ignored.",
+        "    import io, os, sys",
+        "    args = [str(a) for a in (argv or [])]",
+        "    if args and (args[0] == sys.executable or",
+        "                 os.path.basename(args[0]) in (\"jac\", \"python\", \"python3\")):",
+        "        args = args[1:]",
+        "    mod = None",
+        "    if len(args) >= 2 and args[0] == \"-m\":",
+        "        mod = args[1]",
+        "        args = args[1:]",
+        "    if not args:",
+        "        return _SigilProc(1, \"\", \"sigil: empty python command\")",
+        "    # PREFER the image interpreter. In a task container the libraries a",
+        "    # generated script needs (pyscipopt, pandas, GaMMA, ...) live in the IMAGE",
+        "    # python, not in jac's embedded one: exam-block-sequencing's PySCIPOpt",
+        "    # script ran in-process and produced nothing (5/9 -> heuristic fallback).",
+        "    # The artifact's own .jac/pydeps ride along on PYTHONPATH (a real python",
+        "    # honours it); if the image python lacks a module the preflight bound,",
+        "    # fall through to the in-process run below. SIGIL_RUNPY_INPROC=1 opts out.",
+        "    _img = \"\" if os.environ.get(\"SIGIL_RUNPY_INPROC\") == \"1\" else "
+        "_sigil_image_python()",
+        "    if _img:",
+        "        import subprocess as _subp",
+        "        _envp = dict(os.environ if env is None else env)",
+        "        try:",
+        "            _here = os.path.dirname(os.path.abspath(__file__))",
+        "        except Exception:",
+        "            _here = os.getcwd()",
+        "        _pd = os.path.join(_here, \".jac\", \"pydeps\")",
+        "        if os.path.isdir(_pd):",
+        "            _envp[\"PYTHONPATH\"] = _pd + ((os.pathsep + _envp[\"PYTHONPATH\"]) if "
+        "_envp.get(\"PYTHONPATH\") else \"\")",
+        "        _cmd = ([_img, \"-m\"] + list(args)) if mod else ([_img] + list(args))",
+        "        try:",
+        "            _r = _subp.run(_cmd, capture_output=True, text=True, timeout=timeout, "
+        "cwd=cwd, env=_envp, input=input)",
+        "            if _r.returncode == 0 or \"ModuleNotFoundError\" not in str(_r.stderr or "
+        "\"\"):",
+        "                _p = _SigilProc(_r.returncode, _r.stdout or \"\", _r.stderr or \"\")",
+        "                if check and _r.returncode:",
+        "                    _p.check_returncode()",
+        "                return _p",
+        "        except _subp.TimeoutExpired as _te:",
+        "            return _SigilProc(124, str(getattr(_te, \"stdout\", \"\") or \"\"), \"sigil: "
+        "timed out after %s s\" % timeout)",
+        "        except Exception:",
+        "            pass",
+        "    out, err = io.StringIO(), io.StringIO()",
+        "    _argv, _out, _err = list(sys.argv), sys.stdout, sys.stderr",
+        "    _cwd = os.getcwd()",
+        "    rc = 0",
+        "    try:",
+        "        if cwd:",
+        "            os.chdir(cwd)",
+        "        sys.argv = list(args)",
+        "        sys.stdout, sys.stderr = out, err",
+        "        if mod:",
+        "            import runpy",
+        "            runpy.run_module(mod, run_name=\"__main__\", alter_sys=True)",
+        "        else:",
+        "            # compile+exec, NOT runpy: under the jac runtime run_path goes",
+        "            # through jac's import machinery and fails with",
+        "            # ModuleNotFoundError naming the SCRIPT (observed: 'No module",
+        "            # named extract_form_field_info'), while the identical call",
+        "            # under system python runs the file fine.",
+        "            _sp = os.path.abspath(args[0])",
+        "            with open(_sp, \"rb\") as _fh:",
+        "                _code = compile(_fh.read(), _sp, \"exec\")",
+        "            _g = {\"__name__\": \"__main__\", \"__file__\": _sp,",
+        "                  \"__builtins__\": __builtins__, \"__package__\": None,",
+        "                  \"__spec__\": None, \"__doc__\": None}",
+        "            _sd = os.path.dirname(_sp)",
+        "            if _sd and _sd not in sys.path:",
+        "                sys.path.insert(0, _sd)",
+        "            exec(_code, _g)",
+        "    except SystemExit as _e:",
+        "        _c = _e.code",
+        "        rc = 0 if _c is None else (_c if isinstance(_c, int) else 1)",
+        "    except BaseException as _e:",
+        "        rc = 1",
+        "        err.write(\"%s: %s\\n\" % (type(_e).__name__, _e))",
+        "    finally:",
+        "        sys.argv, sys.stdout, sys.stderr = _argv, _out, _err",
+        "        try:",
+        "            os.chdir(_cwd)",
+        "        except Exception:",
+        "            pass",
+        "    p = _SigilProc(rc, out.getvalue(), err.getvalue())",
+        "    if check and rc:",
+        "        p.check_returncode()",
+        "    return p",
+        "::py::",
+    ];
+    return "\n".join(lines);
+}
+
+impl probe_manifest(manifest: dict[str, any]) -> dict[str, any] {
+    import importlib.util;
+    missing_py: list[any] = [];
+    missing_bin: list[any] = [];
+    for kv in _dct(manifest.get("py")).items() {
+        mod = str(kv[0]);
+        ent = _dct(kv[1]);
+        found = False;
+        try {
+            found = importlib.util.find_spec(mod) is not None;
+        } except Exception {
+            found = False;
+        }
+        if not found {
+            missing_py.append([mod, str(ent.get("pip", mod)), list(ent.get("tools", []))]);
+        }
+    }
+    for kv2 in manifest.get("bin", {}).items() {
+        b = str(kv2[0]);
+        if shutil.which(b) is None {
+            missing_bin.append([b, list(kv2[1])]);
+        }
+    }
+    return {"missing_py": missing_py, "missing_bin": missing_bin};
+}
+
+impl manifest_empty(manifest: dict[str, any]) -> bool {
+    return (not manifest.get("py")) and (not manifest.get("bin"));
+}
+
+impl preflight_src(manifest: dict[str, any]) -> str {
+    if manifest_empty(manifest) {
+        return "";
+    }
+    lite: dict[str, any] = {"py": {}, "bin": []};
+    for kv in manifest.get("py", {}).items() {
+        lite["py"][str(kv[0])] = str(kv[1].get("pip", kv[0]));
+    }
+    for kv2 in manifest.get("bin", {}).items() {
+        lite["bin"].append(str(kv2[0]));
+    }
+    lines: list[any] = [
+        "::py::",
+        "_ENV_MANIFEST = " + json.dumps(lite),
+        "def _env_preflight():",
+        "    # Environment binding (SkillRT AOT pass 2): probe every dependency the",
+        "    # compiled tools need BEFORE the walker runs. Imports resolve in the",
+        "    # hermetic closure interpreter, so nothing installed from OUTSIDE the",
+        "    # artifact can fix a missing module (#149) — remediate here instead:",
+        "    # bind into ./.jac/pydeps beside this module (mutates the artifact,",
+        "    # never the host). SIGIL_ENV_AUTOBIND=0 opts out. Never raises.",
+        "    import importlib as _il, importlib.util as _ilu, shutil as _shu, os as _os, sys as "
+        "_sys, json as _jsn",
+        "    try:",
+        "        _here = _os.path.dirname(_os.path.abspath(__file__))",
+        "    except Exception:",
+        "        _here = _os.getcwd()",
+        "    _bind = _os.path.join(_here, \".jac\", \"pydeps\")",
+        "    if _os.path.isdir(_bind) and _bind not in _sys.path:",
+        "        _sys.path.insert(0, _bind)",
+        "        _il.invalidate_caches()",
+        "    import importlib.metadata as _md, subprocess as _sp0",
+        "    def _image_version(_mod):",
+        "        # SIGIL_VERSION_PARITY=0 (false/no/off) skips the image probe: bind latest, as "
+        "before",
+        "        if str(_os.environ.get(\"SIGIL_VERSION_PARITY\", \"\")).strip().lower() in "
+        "(\"0\", \"false\", \"no\", \"off\"):",
+        "            return \"\"",
+        "        for _cand in (\"/usr/local/bin/python3\", \"/usr/bin/python3\", \"python3\"):",
+        "            try:",
+        "                _q = _sp0.run([_cand, \"-c\", \"import importlib.metadata as "
+        "m;print(m.version(%r))\" % _mod],",
+        "                              capture_output=True, text=True, timeout=30)",
+        "                _v = (_q.stdout or \"\").strip()",
+        "                if _q.returncode == 0 and _v:",
+        "                    return _v",
+        "            except Exception:",
+        "                continue",
+        "        return \"\"",
+        "    miss_py, miss_bin = [], []",
+        "    for _m, _p in _ENV_MANIFEST.get(\"py\", {}).items():",
+        "        _ok = False",
+        "        try:",
+        "            _ok = _ilu.find_spec(_m) is not None",
+        "        except Exception:",
+        "            _ok = False",
+        "        if not _ok:",
+        "            miss_py.append((_m, _p))",
+        "        else:",
+        "            # PRESENT is not enough: a module the artifact already carries at a",
+        "            # DIFFERENT version than the task image silently changes numeric answers",
+        "            # (EPSG:4087 distances moved 0.3% between PROJ releases, so the same",
+        "            # script returned 3866.83 km here and 3878.27 in the image). Re-bind to",
+        "            # the image's pin whenever the two disagree.",
+        "            try:",
+        "                _have = _md.version(_p)",
+        "            except Exception:",
+        "                _have = \"\"",
+        "            _img = _image_version(_p) if _have else \"\"",
+        "            if _have and _img and _have != _img:",
+        "                miss_py.append((_m, _p))",
+        "    for _b in _ENV_MANIFEST.get(\"bin\", []):",
+        "        if _shu.which(_b) is None:",
+        "            miss_bin.append(_b)",
+        "    if miss_py and _os.environ.get(\"SIGIL_ENV_AUTOBIND\", \"\") != \"0\":",
+        "        # bind with _sys.executable — under jac that IS the jac binary, and",
+        "        # `jac -m pip` is the closure's own pip. `which python3` would install",
+        "        # into an interpreter these imports never see (the #149 dead end).",
+        "        import subprocess as _sp",
+        "        _bound, _can = [], True",
+        "        try:",
+        "            _os.makedirs(_bind, exist_ok=True)",
+        "        except Exception:",
+        "            _can = False",
+        "        if _can and _bind not in _sys.path:",
+        "            _sys.path.insert(0, _bind)",
+        "        # VERSION PARITY with the task image: the image pins the scientific stack",
+        "        # (geopandas==1.0.1, pyproj==3.7.0, ...), and binding the LATEST release",
+        "        # instead silently changes numeric answers — EPSG:4087 distances moved by",
+        "        # 0.3% between PROJ releases, so the same script produced 3866.83 km here",
+        "        # and 3878.27 km in the image, and the task's 0.01 km tolerance rejected it.",
+        "        # Ask the image interpreter what it has and bind exactly that.",
+        "        # capture_output on every pip call: --quiet hides progress, not failures, and a",
+        "        # failed build printed pip's ~20K-char internal traceback into the terminal of",
+        "        # whoever called the program (SkillsBench travel: 20,124 of 27,206 chars per",
+        "        # call). Only the return code is used; the notes line below reports failures.",
+        "        for _m, _p in (list(miss_py) if _can else []):",
+        "            try:",
+        "                _ver = _image_version(_p)",
+        "                _spec = (_p + \"==\" + _ver) if _ver else _p",
+        "                _args = [_sys.executable, \"-m\", \"pip\", \"install\", \"--quiet\", "
+        "\"--upgrade\", \"--target\", _bind, _spec]",
+        "                _r = _sp.run(_args, timeout=600, capture_output=True)",
+        "                if _r.returncode != 0 and _ver:",
+        "                    _r = _sp.run([_sys.executable, \"-m\", \"pip\", \"install\", "
+        "\"--quiet\", \"--upgrade\", \"--target\", _bind, _p], timeout=600, capture_output=True)",
+        "                _il.invalidate_caches()",
+        "                if _r.returncode == 0 and _ilu.find_spec(_m) is not None:",
+        "                    miss_py.remove((_m, _p))",
+        "                    _bound.append(_p)",
+        "            except Exception:",
+        "                _bind_failed = True",
+        "        if _bound:",
+        "            _sys.stderr.write(\"ENV_PREFLIGHT: bound %s into %s\\n\" % (\", "
+        "\".join(_bound), _bind))",
+        "        # pip drags the whole dependency CLOSURE in at its latest versions and",
+        "        # --target puts every one of them AHEAD of the image's own copies, so",
+        "        # binding geopandas to the image pin still shadowed the image's pyproj",
+        "        # with a newer PROJ: EPSG:4087 distances moved 0.3% (3866.83 km here,",
+        "        # 3878.27 km in the image) and a 0.01 km tolerance rejected the answer.",
+        "        # Reconcile every distribution this bind created against the image,",
+        "        # pinned and --no-deps so the correction cannot cascade further.",
+        "        # ...and reconcile even when THIS run bound nothing: a bind dir left by an",
+        "        # earlier run keeps shadowing the image until its closure is pinned too.",
+        "        if _bound or _os.path.isdir(_bind):",
+        "            _rebound = []",
+        "            try:",
+        "                _ents = sorted(_os.listdir(_bind))",
+        "            except Exception:",
+        "                _ents = []",
+        "            _seen = set()",
+        "            for _e in _ents:",
+        "                if not _e.endswith(\".dist-info\"):",
+        "                    continue",
+        "                _nm = _e[:-10].rsplit(\"-\", 1)[0]",
+        "                if not _nm or _nm in _seen:",
+        "                    continue",
+        "                _seen.add(_nm)",
+        "                try:",
+        "                    _hv = _md.version(_nm)",
+        "                except Exception:",
+        "                    _hv = \"\"",
+        "                _iv = _image_version(_nm) if _hv else \"\"",
+        "                if _hv and _iv and _hv != _iv:",
+        "                    try:",
+        "                        _rr = _sp.run([_sys.executable, \"-m\", \"pip\", \"install\", "
+        "\"--quiet\", \"--target\", _bind, \"--upgrade\", \"--no-deps\", _nm + \"==\" + _iv], "
+        "timeout=600, capture_output=True)",
+        "                        if _rr.returncode == 0:",
+        "                            _rebound.append(_nm + \"==\" + _iv)",
+        "                    except Exception:",
+        "                        pass",
+        "            if _rebound:",
+        "                _il.invalidate_caches()",
+        "                _sys.stderr.write(\"ENV_PREFLIGHT: pinned %s to the image\\n\" % \", "
+        "\".join(_rebound))",
+        "    notes = [\"python module '%s' missing (probed %s; bind: %s -m pip install --target %s "
+        "%s)\" % (_m, _sys.executable, _sys.executable, _bind, _p) for _m, _p in miss_py]",
+        "    notes += [\"command '%s' not on PATH\" % _b for _b in miss_bin]",
+        "    if notes:",
+        "        _sys.stderr.write(\"ENV_PREFLIGHT: \" + \"; \".join(notes) + \"\\n\")",
+        "        _pf = _os.environ.get(\"AGIR_PROGRESS\", \"\")",
+        "        if _pf:",
+        "            try:",
+        "                with open(_pf, \"a\") as _f:",
+        "                    _f.write(_jsn.dumps({\"node\": \"_env_preflight\", \"missing\": "
+        "notes}) + \"\\n\")",
+        "            except Exception:",
+        "                _trace_failed = True",
+        "    return notes",
+        "::py::",
+    ];
+    return "\n".join(lines);
+}

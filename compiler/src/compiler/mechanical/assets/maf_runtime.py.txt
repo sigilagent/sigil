@@ -1,0 +1,117 @@
+# ===== SIGIL MICROSOFT AGENT FRAMEWORK ADAPTER ===============================
+# The Microsoft Agent Framework half (appended after agir_core_runtime.py.txt):
+#   carry file      -> workflow shared state (ctx.get_state / ctx.set_state), seen
+#                      through SigilState so the core treats it as a mapping
+#   instruction     -> an executor; it sends one SigilToken naming the routes it took
+#   SU instruction  -> an Agent with response_format = the slot signature
+#   transition      -> sigil_decide() in code; edges carry `condition=` on the token
+#   AND-join        -> add_fan_in_edges (the target runs once every source arrived)
+from dataclasses import dataclass, field
+from agent_framework import Agent, WorkflowBuilder, WorkflowContext, executor
+
+_SIGIL_DEFAULT_MODEL = "gpt-5.4-nano"
+_MISSING = object()
+_SIGIL_LAST = {}   # the carry file as RETURN saw it, for sigil_run's callers (tests, CLI)
+
+
+@dataclass
+class SigilToken:
+    """The one message type on every edge: which instruction finished, which routes it took."""
+    src: str
+    routes: list = field(default_factory=list)
+
+
+class SigilState:
+    """Workflow shared state as the mapping the core runtime expects."""
+    def __init__(self, ctx):
+        self._ctx = ctx
+
+    def __getitem__(self, k):
+        v = self._ctx.get_state(k, _MISSING)
+        if v is _MISSING:
+            raise KeyError(k)
+        return v
+
+    def __setitem__(self, k, v):
+        self._ctx.set_state(k, v)
+
+    def __contains__(self, k):
+        return self._ctx.get_state(k, _MISSING) is not _MISSING
+
+    def get(self, k, default=None):
+        return self._ctx.get_state(k, default)
+
+    def snapshot(self):
+        keys = list(SIGIL_CARRIES) + ["report", STEPS_KEY]
+        keys += [VISITS_KEY + n for n in SIGIL_NODE_IDS] + [ERR_KEY + n for n in SIGIL_NODE_IDS]
+        return {k: self.get(k) for k in keys if k in self}
+
+
+def sigil_client():
+    """SIGIL_MODEL wins: `gemini-*` runs on the framework's Gemini client, anything
+    else on its OpenAI client (OPENAI_BASE_URL points that at any compatible server)."""
+    m = sigil_model_name(_SIGIL_DEFAULT_MODEL)
+    if m.startswith("gemini"):
+        from agent_framework.gemini import GeminiChatClient
+        return GeminiChatClient(model=m)
+    from agent_framework.openai import OpenAIChatClient
+    return OpenAIChatClient(model=m)
+
+
+def sigil_agent(name, instructions, response_format=None, tools=None):
+    opts = {"response_format": response_format} if response_format is not None else None
+    a = Agent(client=sigil_client(), name=name, instructions=instructions, tools=tools or None,
+              default_options=opts)
+    a._sigil_rf = response_format
+    return a
+
+
+async def _sigil_agent_call(agent, msg):
+    r = await agent.run(msg)
+    if agent._sigil_rf is None:
+        return r.text
+    v = r.value
+    if v is None:
+        raise ValueError(f"no {agent._sigil_rf.__name__} in the reply: {str(r.text)[:200]}")
+    return v
+
+
+async def sigil_slot(st, nid, agent, reads, writes, opcode):
+    await sigil_slot_with(st, nid, lambda m: _sigil_agent_call(agent, m),
+                          reads, writes, opcode, agent._sigil_rf is None)
+
+
+async def sigil_parallel(st, nid, worker, items, writes):
+    await sigil_parallel_with(st, nid, lambda i, it: _sigil_agent_call(worker, str(it)), items, writes)
+
+
+def sigil_routes(label):
+    return label if isinstance(label, list) else [label]
+
+
+def sigil_when(label):
+    """An edge condition: true when the source instruction took this route."""
+    def _cond(tok, _l=label):
+        return isinstance(tok, SigilToken) and _l in tok.routes
+    _cond.__name__ = "route_" + re.sub(r"\W", "_", label)
+    return _cond
+
+
+async def sigil_run(wf, task, params=None):
+    """Run the workflow once. Returns (report, carry file as RETURN saw it)."""
+    _SIGIL_LAST.clear()
+    res = await wf.run({"task": task, "params": dict(params or {})})
+    outs = res.get_outputs()
+    report = outs[-1] if outs else None
+    if report is None:
+        fails = [e for e in res if getattr(e, "type", "") in ("failed", "executor_failed")]
+        if fails:
+            d = getattr(fails[-1], "details", None) or getattr(fails[-1], "data", None)
+            raise SigilFault(getattr(d, "message", None) or str(d))
+    return report, dict(_SIGIL_LAST)
+
+
+def sigil_main(wf, argv=None):
+    return sigil_cli(lambda t, p: sigil_run(wf, t, p),
+                     f"sigil/maf · {wf.name} · model={sigil_model_name(_SIGIL_DEFAULT_MODEL)}", argv)
+# ===== END SIGIL MICROSOFT AGENT FRAMEWORK ADAPTER ===========================

@@ -1,0 +1,4 @@
+# LF in every checkout, Windows included. The compiler embeds files byte for byte
+# (its skill file, the Jac runtime it ejects), so a CRLF checkout would build a
+# Windows program whose output differs from every other platform's.
+* text=auto eol=lf
