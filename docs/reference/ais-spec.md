@@ -1408,9 +1408,15 @@ instruction `A`:
 | `A__count` | `COMPUTE` | `A__tries + 1`, then back to `A` |
 | `A__escalate` | `ESCALATE` | answers `retry` or `abort` (`RecoveryDecision`); `retry` → `A`, `abort` → `A__check` |
 | `A__pass` | `BRANCH` | only when `A` had guarded or several out-edges: carries them unchanged |
+| `A__enter` | `COMPUTE` | only when `A` is reached from outside the region: every such in-edge goes here instead; writes `A__tries`, `A__escalate__status` and `A__decision` back to their initial values (§5.1), then `A` |
 
 Every edge in the region uses the portable guard grammar (§5.3), so it means the same thing
 on every backend. A person's `retry` runs `A` once more; if it fails again the region ends.
+
+The attempts and the question are per execution of `A`. When the program reaches `A`
+again from outside the region (a `LOOP` around it), that is a new execution: it gets
+`attempts` repairs of its own and may ask the person again. Only the region's own retry
+edges (`A__count` → `A`, `A__escalate` → `A`) continue an execution.
 
 **The rule that keeps the guarantee.** A repair changes what `A` is given — its operands,
 or the environment through its tools — and never what `A` produces. The only way out of
@@ -1424,7 +1430,8 @@ MUST reject it. A non-idempotent `ACT` may still have `attempts: 0` with `escala
 the person who answers `retry` is told the step has an external effect.
 
 **What fails.** An instruction fails when its code raises. A tool that reports a problem in
-its return value has succeeded; route on that value as usual.
+its return value has succeeded; route on that value as usual. So has a tool whose return
+does not fit its carry: the carry keeps its value (§7.7), and the attempt is not a failure.
 
 ---
 

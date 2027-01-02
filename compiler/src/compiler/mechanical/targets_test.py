@@ -1053,3 +1053,61 @@ def test_a_routing_fanout_joins_its_defaults_and_its_guarded_route_bypasses(h, t
     mod, _ = lower(h, ROUTED_FANOUT_IR, tmp_path / "skip")
     report, st = h.run(mod, "skip")
     assert (visits(st, "d1"), visits(st, "merge"), visits(st, "done")) == (0, 1, 1)
+ASK_IR = """
+walker:
+  carries:
+    task: {type: str, role: input}
+    ok: {type: bool, produced_by: ask}
+nodes:
+  - {id: ask, type: ESCALATE, doc: "Proceed?", writes: [ok], timeout: 0.3}
+  - {id: yes, type: RETURN}
+  - {id: no, type: RETURN}
+edges:
+  - {from: ask, to: yes, guard: "ask__status == answered"}
+  - {from: ask, to: no, guard: "ask__status != answered"}
+"""
+
+
+def test_scripted_replies_start_over_with_every_run(h, tmp_path, monkeypatch):
+    # §4.6: the scripted channel is the replies of ONE run. The queue was read once
+    # per module, so a second run in the process found it drained (timeout) and a
+    # changed SIGIL_HUMAN_ANSWERS was never read again.
+    mod, _ = lower(h, ASK_IR, tmp_path)
+    monkeypatch.setenv("SIGIL_HUMAN_ANSWERS", '["yes"]')
+    for _ in range(2):
+        _, st = h.run(mod, "go")
+        assert (st["ask__status"], st["ok"]) == ("answered", True)
+    monkeypatch.setenv("SIGIL_HUMAN_ANSWERS", '["no"]')
+    _, st = h.run(mod, "go")
+    assert (st["ask__status"], st["ok"]) == ("answered", False)
+
+
+def test_terminal_question_honours_its_timeout(h, tmp_path, monkeypatch):
+    # §4.6: a wait in-process MUST honour `timeout`. The terminal channel blocked on
+    # input() for as long as nobody typed.
+    import threading
+    import time
+    mod, _ = lower(h, ASK_IR, tmp_path)
+    monkeypatch.delenv("SIGIL_HUMAN_ANSWERS", raising=False)
+    monkeypatch.setenv("SIGIL_HUMAN", "stdin")
+    master, slave = os.openpty()
+    tty = os.fdopen(slave, "r")
+    monkeypatch.setattr(sys, "stdin", tty)
+    box = {}
+
+    def go():
+        try:
+            box["st"] = h.run(mod, "go")[1]
+        except BaseException as e:      # noqa: BLE001 - reported below
+            box["err"] = e
+    t0 = time.time()
+    th = threading.Thread(target=go, daemon=True)
+    th.start()
+    th.join(10)
+    try:
+        assert not th.is_alive(), "the question waited past its 0.3 s timeout"
+        assert "err" not in box, box.get("err")
+        assert box["st"]["ask__status"] == "timeout" and time.time() - t0 < 10
+    finally:
+        os.close(master)
+        tty.close()

@@ -321,29 +321,73 @@ def sigil_act_write(st, nid, reads, writes):
 #   SIGIL_HUMAN (module attribute)   a callable(question, options, timeout) -> answer
 #                                    or None for no reply; set it to embed the program
 #   SIGIL_HUMAN_ANSWERS (env)        a JSON list consumed in order, null = no reply;
-#                                    scripted runs and tests
-#   SIGIL_HUMAN=stdin (env)          ask on the terminal, when there is one
+#                                    scripted runs and tests. Each run starts from
+#                                    the first reply: the queue lives in the run's
+#                                    carry file, read from the environment at the
+#                                    run's first question
+#   SIGIL_HUMAN=stdin (env)          ask on the terminal, when there is one; a
+#                                    declared timeout bounds the wait
 SIGIL_HUMAN = None
 ESCALATION_STATUS = ("pending", "answered", "timeout", "unavailable", "invalid")
+HUMAN_QUEUE_KEY = "sigil__human__queue"
 
 
-def _human_channel():
+def _read_reply(prompt, timeout):
+    """One line from the terminal, or None when `timeout` seconds pass first (§4.6: a
+    wait in-process honours the timeout) or the input closes. No timeout: wait."""
+    print(prompt, end="", file=sys.stderr, flush=True)
+    if timeout is None:
+        try:
+            return input()
+        except EOFError:
+            return None
+    try:
+        limit = max(0.0, float(timeout))
+    except (TypeError, ValueError):
+        limit = 0.0
+    try:
+        import select
+        ready, _, _ = select.select([sys.stdin], [], [], limit)
+    except (OSError, ValueError, TypeError, AttributeError):
+        ready = None          # no selectable stdin (Windows): read on a thread
+    if ready is not None:
+        if not ready:
+            return None
+        line = sys.stdin.readline()
+        return line.rstrip("\r\n") if line else None
+    import threading
+    box = []
+    t = threading.Thread(target=lambda: box.append(sys.stdin.readline()), daemon=True)
+    t.start()
+    t.join(limit)
+    if not box or not box[0]:
+        return None
+    return box[0].rstrip("\r\n")
+
+
+def _human_channel(st=None):
     if callable(SIGIL_HUMAN):
         return SIGIL_HUMAN
     scripted = os.environ.get("SIGIL_HUMAN_ANSWERS")
     if scripted is not None:
-        queue = globals().setdefault("_SIGIL_HUMAN_QUEUE", json.loads(scripted or "[]"))
+        if st is None:
+            st = {}
+        if st.get(HUMAN_QUEUE_KEY) is None:
+            st[HUMAN_QUEUE_KEY] = list(json.loads(scripted or "[]"))
 
         def _scripted(question, options, timeout):
-            return queue.pop(0) if queue else None
+            queue = list(st.get(HUMAN_QUEUE_KEY) or [])
+            if not queue:
+                return None
+            reply = queue.pop(0)
+            st[HUMAN_QUEUE_KEY] = queue
+            return reply
         return _scripted
     if os.environ.get("SIGIL_HUMAN", "").strip().lower() == "stdin" and sys.stdin and sys.stdin.isatty():
         def _stdin(question, options, timeout):
             print("\n" + question, file=sys.stderr, flush=True)
-            try:
-                return input("> ").strip() or None
-            except EOFError:
-                return None
+            reply = _read_reply("> ", timeout)
+            return (reply.strip() or None) if reply is not None else None
         return _stdin
     return None
 
@@ -381,7 +425,7 @@ def sigil_escalate(st, nid, doc, reads, answer, status, options=None, timeout=No
     if options:
         parts.append("Answer with one of: " + ", ".join(str(o) for o in options))
     question = "\n\n".join(p for p in parts if p)
-    channel = _human_channel()
+    channel = _human_channel(st)
     if channel is None:
         st[status] = "unavailable"
         _trace(f"    ? {nid}: no person to ask (set SIGIL_HUMAN) -> unavailable")
@@ -469,6 +513,7 @@ def sigil_seed(st, node_input=None):
     task = str(st.get("task") or _task_text(node_input))
     st["task"] = task
     st[STEPS_KEY] = 0
+    st[HUMAN_QUEUE_KEY] = None     # scripted replies start over with every run (§4.6)
     inputs = [k for k, m in SIGIL_CARRIES.items() if m.get("role") == "input" and not m.get("produced_by") and k != "task"]
     n_path = len([k for k in inputs if _is_pathish(k)])
     for k, meta in SIGIL_CARRIES.items():

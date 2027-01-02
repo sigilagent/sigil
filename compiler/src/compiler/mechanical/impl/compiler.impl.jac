@@ -1,3 +1,8 @@
+impl _user_slot_budget -> int {
+    env = str(os.environ.get("SIGIL_SLOT_BUDGET", "")).strip();
+    return int(env) if (env.isdigit() and (int(env) > 0)) else 0;
+}
+
 impl _slot_budget(ret: str, types: any) -> int {
     env = str(os.environ.get("SIGIL_SLOT_BUDGET", "")).strip().lower();
     if env in ["0", "off", "false", "no"] {
@@ -622,10 +627,16 @@ impl _assign_carry(tgt: any, expr: str, carries: any, types: any) -> str {
     return f"        {expr};  # -> {tgt} ({tt}); carry keeps default";
 }
 
-impl _assign_writes(writes: any, expr: str, carries: any, types: any) -> list[any] {
+impl _assign_writes(writes: any, expr: str, carries: any, types: any, split: bool = False) -> list[any] {
     wl: list[any] = [w for w in _list(writes) if w in list(carries)];
     if not wl {
         return ["        " + expr + ";"];
+    }
+    if split and (len(wl) == 1) {
+        return [
+            "        _rw = " + expr + ";",
+            _assign_carry(str(wl[0]), f"_unwrap(_rw, {_q(str(wl[0]))}, 0, True)", carries, types),
+        ];
     }
     if len(wl) == 1 {
         return [
@@ -1038,14 +1049,16 @@ impl _delegating_call(body: str, params: list[any]) -> str {
         if isinstance(st, ast.FunctionDef) or isinstance(st, ast.AsyncFunctionDef) {
             _aa = st.args;
             _pos = [str(a.arg) for a in _aa.args];
+            _po = [str(a.arg) for a in _aa.posonlyargs];
+            _allpos = _po + _pos;
             _ndef = len(_aa.defaults);
-            _req = _pos[:len(_pos) - _ndef] if _ndef else _pos;
+            _req = _allpos[:len(_allpos) - _ndef] if _ndef else _allpos;
             _kwreq = [str(a.arg) for (a, d) in zip(_aa.kwonlyargs, _aa.kw_defaults) if d is None];
             cands.append([
                 str(st.name),
                 _pos,
                 _req,
-                [str(a.arg) for a in _aa.posonlyargs],
+                _po,
                 [str(a.arg) for a in _aa.kwonlyargs],
                 _kwreq,
             ]);
@@ -1077,17 +1090,39 @@ impl _delegating_call(body: str, params: list[any]) -> str {
     kwreq: list[any] = pick[5];
     avail: list[any] = [_safe(str(p)) for p in params];
     args_out: list[any] = [];
+    po_opt: list[any] = [];
     for nm in posonly {
         s = _safe(str(nm));
-        args_out.append(s if s in avail else "None");
+        if nm in req {
+            args_out.append(s if s in avail else "None");
+        } elif s in avail {
+            po_opt.append(s);
+        }
     }
-    for nm in list(inner[len(posonly):]) + list(kwonly) {
+    if po_opt {
+        args_out.append(
+            "*(lambda *_a: _a[:([_x is None for _x in _a] + [True]).index(True)])("
+                + _j(", ", po_opt)
+                + ",)"
+        );
+    }
+    opt: list[any] = [];
+    for nm in list(inner) + list(kwonly) {
         s = _safe(str(nm));
         if s in avail {
-            args_out.append(str(nm) + "=" + s);
+            if (nm in req) or (nm in kwreq) {
+                args_out.append(str(nm) + "=" + s);
+            } else {
+                opt.append("(" + _q(str(nm)) + ", " + s + ")");
+            }
         } elif (nm in req) or (nm in kwreq) {
             args_out.append(str(nm) + "=None");
         }
+    }
+    if opt {
+        args_out.append(
+            "**{_k: _v for (_k, _v) in (" + _j(", ", opt) + ",) if _v is not None}"
+        );
     }
     return "    return " + fname + "(" + _j(", ", args_out) + ")";
 }
@@ -2915,7 +2950,7 @@ impl _emit_walker(ir: any) -> list[any] {
                     + "("
                     + _bind_args(st3[1], reads, carries, types)
                     + ")";
-                for al3 in _assign_writes(writes, expr3, carries, types) {
+                for al3 in _assign_writes(writes, expr3, carries, types, bool(n.get("outcome"))) {
                     body.append(al3);
                 }
             } elif can_dispatch and tgt3 and (tgt3 in ckeys) {
@@ -3001,7 +3036,7 @@ impl _emit_walker(ir: any) -> list[any] {
                     body.append(el);
                 }
             } elif expr and tool_exprA {
-                for alA in _assign_writes(writes, expr, carries, types) {
+                for alA in _assign_writes(writes, expr, carries, types, bool(n.get("outcome"))) {
                     body.append(alA);
                 }
             } elif expr {
@@ -3018,7 +3053,7 @@ impl _emit_walker(ir: any) -> list[any] {
                     + "("
                     + _bind_args(stP[1], reads, carries, types)
                     + ")";
-                for alP in _assign_writes(writes, exprP, carries, types) {
+                for alP in _assign_writes(writes, exprP, carries, types, bool(n.get("outcome"))) {
                     body.append(alP);
                 }
             } elif proc {
@@ -3112,7 +3147,7 @@ impl _emit_walker(ir: any) -> list[any] {
                     + "("
                     + _bind_args(stC[1], reads, carries, types, wtC)
                     + ")";
-                for alC in _assign_writes(writes, expr, carries, types) {
+                for alC in _assign_writes(writes, expr, carries, types, bool(n.get("outcome"))) {
                     body.append(alC);
                 }
             } elif n.get("body") {
@@ -3131,8 +3166,15 @@ impl _emit_walker(ir: any) -> list[any] {
         okO = str(n.get("outcome") or "");
         errO = str(n.get("outcome_error") or "");
         if okO and (okO in ckeys) and body {
+            cutO = len(body);
+            for (iO, blO0) in enumerate(body) {
+                if (cutO == len(body)) and str(blO0).strip().startswith("_rw = ") {
+                    cutO = iO + 1;
+                }
+            }
+            fitO: list[any] = body[cutO:];
             wrapO: list[any] = ["        try {"];
-            for blO in body {
+            for blO in body[:cutO] {
                 wrapO.append("    " + str(blO).replace("\n", "\n    "));
             }
             wrapO.append(f"            self.{_safe(okO)} = True;");
@@ -3148,6 +3190,17 @@ impl _emit_walker(ir: any) -> list[any] {
                 );
             }
             wrapO.append("        }");
+            if fitO {
+                wrapO.append(f"        if self.{_safe(okO)} {{");
+                wrapO.append("            try {");
+                for flO in fitO {
+                    wrapO.append("        " + str(flO).replace("\n", "\n        "));
+                }
+                wrapO.append("            } except Exception {");
+                wrapO.append("                _rw = None;");
+                wrapO.append("            }");
+                wrapO.append("        }");
+            }
             body = wrapO;
         }
         has_flow = False;
@@ -3235,6 +3288,7 @@ impl _emit_run(ir: any, walker_name: any, env: bool = False) -> str {
         "def run(task: str, model: Model, skill: str, params: dict[str, any] = {}) -> str {",
         "    _run_reset();",
         "    llm = model;",
+        f"    _sigil_note_caps(model, {_user_slot_budget()});",
         "",
     ];
     if env {

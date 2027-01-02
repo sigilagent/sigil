@@ -47,6 +47,7 @@ glob PROSE_BUDGET: int = 2500,
          "list": 2000,
      };
 
+def _user_slot_budget -> int;
 def _slot_budget(ret: str, types: any) -> int;
 
 glob _FALLBACKS: list[any] = [];
@@ -118,7 +119,9 @@ def _list_inner_declared(tstr: any, types: any) -> str;
 
 def _assign_carry(tgt: any, expr: str, carries: any, types: any) -> str;
 
-def _assign_writes(writes: any, expr: str, carries: any, types: any) -> list[any];
+def _assign_writes(
+    writes: any, expr: str, carries: any, types: any, split: bool = False
+) -> list[any];
 
 def _llm_trace_in(slot: str, creads: list[any]) -> str;
 

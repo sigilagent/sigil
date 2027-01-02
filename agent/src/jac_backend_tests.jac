@@ -732,6 +732,9 @@ test "SIGIL_SLOT_BUDGET=<n> overrides the prose budget only" {
     assert "max_tokens=600" in src;
     # a type that bounds its own output is not raised or lowered by the override
     assert "max_tokens=96" in src;
+    # the run says the cap is the user's, so the reasoning-token floor stops at it
+    assert "    _sigil_note_caps(model, 600);" in src;
+    assert "    _sigil_note_caps(model, 0);" in transpile_ir(BUDGET_IR, "researcher");
 }
 
 

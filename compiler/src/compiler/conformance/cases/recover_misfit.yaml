@@ -1,0 +1,42 @@
+name: recover_misfit
+covers: [OBSERVE, ESCALATE, BRANCH]
+doc: In a `recover:` region only a raise is a failed attempt (ais-spec §10.6). A tool that returns a value its carry cannot hold has succeeded; the carry keeps its value (§7.7) and the program goes on, with no repair and no question.
+observe: [flag, probe__ok]
+agir: |
+  walker:
+    name: RecoverMisfit
+    carries:
+      task: {type: str, role: input}
+      flag: {type: bool, produced_by: probe}
+  nodes:
+    - id: probe
+      type: OBSERVE
+      tool: odd_probe
+      reads: [task]
+      writes: [flag]
+      recover:
+        attempts: 0
+        escalate:
+          doc: "The probe failed."
+    - {id: done, type: RETURN, reads: [flag]}
+  edges:
+    - {from: probe, to: done}
+  tools:
+    odd_probe:
+      sig: "(task) -> bool"
+      surface: OBSERVE
+      serves: [probe]
+      body: |
+        def odd_probe(task):
+            class Unanswerable:
+                def __bool__(self):
+                    raise ValueError("this value has no truth value")
+                def __str__(self):
+                    return "Unanswerable()"
+                __repr__ = __str__
+            return Unanswerable()
+runs:
+  - id: a_misfit_is_not_a_failure
+    expect:
+      visits: {probe: 1, probe__check: 1, probe__escalate: 0, done: 1}
+      snapshot: {flag: false, probe__ok: true}

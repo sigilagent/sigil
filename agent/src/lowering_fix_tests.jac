@@ -27,7 +27,7 @@ import ast;
 import from .sigil_compiler { jac_module as transpile_ir }
 import from .compiler.agir_util { embedded_py }
 
-import from .lowering_fix_tests_py { _runtime_ns, _asset_text, _budget_probe }
+import from .lowering_fix_tests_py { _runtime_ns, _asset_text, _budget_probe, _stdin_escalate_probe, _mcp_serial_probe, _FakeModel }
 
 
 # ---------------------------------------------------------------- the injected runtime
@@ -2223,14 +2223,21 @@ test "run() resets run-scoped runtime state first, so a warm MCP server's Nth ca
     assert not ns["_INPUT_PATHS"] and not ns["_DEST_PATHS"] and not ns["_WRITTEN_PATHS"];
     assert ns["_TASK_TEXT"]["t"] == "" and not ns["_JOIN_ARRIVALS"];
     assert not ns["_LOOP_VISITS"];
+    # what a tool stashed belongs to the call that made it
+    ns["_stash"]("frames", [1, 2]);
+    ns["_run_reset"]();
+    assert ns["_unstash"]("frames") == [];
     # ESCALATE's scripted replies start from the first one on every call
     os.environ["SIGIL_HUMAN_ANSWERS"] = '["yes"]';
-    for _ in range(2) {
-        ns["_run_reset"]();
-        _esc = ns["_sigil_escalate"]("ask", "Proceed?", [], ["yes", "no"], None, None);
-        assert _esc["status"] == "answered" and _esc["answer"] == "yes", _esc;
+    try {
+        for _ in range(2) {
+            ns["_run_reset"]();
+            _esc = ns["_sigil_escalate"]("ask", "Proceed?", [], ["yes", "no"], None, None);
+            assert _esc["status"] == "answered" and _esc["answer"] == "yes", _esc;
+        }
+    } finally {
+        os.environ.pop("SIGIL_HUMAN_ANSWERS", None);
     }
-    del os.environ["SIGIL_HUMAN_ANSWERS"];
     # a run that raised inside a no-think retry left SIGIL_THINK forced off: restored
     os.environ["SIGIL_THINK"] = "low";
     ns["_nothink_push"]();
@@ -2243,6 +2250,33 @@ test "run() resets run-scoped runtime state first, so a warm MCP server's Nth ca
     assert os.environ["SIGIL_THINK"] == "false";
     ns["_run_reset"]();
     assert "SIGIL_THINK" not in os.environ;
+}
+
+test "a question on the terminal honours its timeout" {
+    # ais-spec §4.6: an in-process wait MUST honour `timeout`; the stdin channel
+    # blocked on input() for as long as nobody typed
+    r: list[any] = list(_stdin_escalate_probe(_runtime_ns(), 0.3));
+    assert r[2], "the question waited past its 0.3 s timeout";
+    assert r[0] == "timeout" and r[1] < 5, r;
+}
+
+test "a warm MCP server runs one call at a time and delivers a PARTIAL run's result" {
+    # run() resets the module's run state first thing; a second tools/call started
+    # while a PARTIAL run was still going reset it under that run
+    import from .sigil_compiler { jac_program }
+    servers = [p for p in embedded_py(jac_program(SEED_IR, "seedskill")) if "def _mcp_serve(" in p];
+    assert len(servers) == 1, len(servers);
+    r: list[any] = list(_mcp_serial_probe(servers[0]));
+    started = r[0];
+    most = r[1];
+    replies: list[str] = [str(x) for x in r[2]];
+    assert most == 1, ("runs overlapped", most, replies);
+    assert len(replies) == 4, replies;
+    assert replies[0].startswith("PARTIAL"), replies[0];
+    assert replies[1].startswith("BUSY") and ("NOT started" in replies[1]), replies[1];
+    assert ("done: job1" in replies[2]) and ("NOT started" in replies[2]), replies[2];
+    assert replies[3].startswith("PARTIAL"), replies[3];
+    assert started == 2, (started, replies);
 }
 
 test "a reasoning model's tight slot cap is floored while it reasons, and 'think off' maps per provider" {
@@ -2270,6 +2304,36 @@ test "a reasoning model's tight slot cap is floored while it reasons, and 'think
     # non-reasoning models and look-alike names are untouched
     assert tk({"model": "gpt-4o", "max_tokens": 96}, "low") == {"model": "gpt-4o", "max_tokens": 96};
     assert tk({"model": "openai/gpt-4o-2024", "max_tokens": 96}, "") == {"model": "openai/gpt-4o-2024", "max_tokens": 96};
+    # ...and so are the non-reasoning members of a reasoning family
+    for nm in ["deepseek/deepseek-chat", "ollama_chat/qwen3-coder:30b", "qwen3-30b-a3b-instruct-2507",
+               "glm-4-plus", "zhipu/glm-4", "deepseek-v3"] {
+        assert tk({"model": nm, "max_tokens": 96}, "") == {"model": nm, "max_tokens": 96}, nm;
+    }
+    for nm in ["deepseek-reasoner", "ollama_chat/deepseek-r1:7b", "qwen3:8b", "qwen3-235b-a22b-thinking-2507",
+               "glm-4.5-air", "ollama_chat/glm-5.2", "glm-4.1v-thinking", "gpt-oss:20b"] {
+        assert tk({"model": nm, "max_tokens": 96}, "")["max_tokens"] == 8192, nm;
+    }
+    # a cap the USER set is never raised: the floor stops at it. It arrives on the
+    # Model handed to run() (a harness's `--model-arg max_tokens=2500`) or as
+    # SIGIL_SLOT_BUDGET at compile time; a slot call later REPLACES the Model's
+    # call_params, so what the Model held when first seen is what counts
+    m = _FakeModel({"max_tokens": 2500});
+    try {
+        assert ns["_sigil_note_caps"](m, 0) == 2500;
+        assert tk({"model": "glm-5.2", "max_tokens": 2500}, "")["max_tokens"] == 2500;
+        assert tk({"model": "glm-5.2", "max_tokens": 96}, "")["max_tokens"] == 2500;
+        m.call_params = {"max_tokens": 96};
+        ns["_run_reset"]();
+        assert ns["_sigil_note_caps"](m, 0) == 2500;
+        ns["_run_reset"]();
+        assert ns["_sigil_note_caps"](_FakeModel({}), 600) == 600;
+        assert tk({"model": "glm-5.2", "max_tokens": 96}, "")["max_tokens"] == 600;
+        ns["_run_reset"]();
+        assert ns["_USER_CAP"]["n"] == 0;
+        assert tk({"model": "glm-5.2", "max_tokens": 96}, "")["max_tokens"] == 8192;
+    } finally {
+        ns["_run_reset"]();
+    }
     # the floor is env-tunable and 0 disables it
     os.environ["SIGIL_REASONING_MIN_TOKENS"] = "0";
     assert tk({"model": "gpt-5.5", "max_tokens": 96}, "")["max_tokens"] == 96;
@@ -2336,4 +2400,80 @@ test "a tool def's defaulted params the sig omits keep their defaults; a require
     ns: dict[str, any] = {};
     exec("\n".join(L[i:j]), ns);
     assert ns["_recalc_probe__impl"]("book.xlsx") == "book.xlsx|30|full|None";
+}
+
+glob BOUND_DEFAULT_IR: str = """---
+name: upcase
+description: Upper-case a text.
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+types: {}
+tools:
+  upcase:
+    sig: "(text, timeout)"
+    surface: SENSE
+    doc: "Upper-case the text."
+    body: |
+      def upcase(text, timeout=30):
+          return "%s|%s" % (text.upper(), timeout)
+  slicer:
+    sig: "(a, b, c)"
+    surface: SENSE
+    doc: "Join three parts."
+    body: |
+      def slicer(a, /, b, c):
+          return "%s-%s-%s" % (a, b, c)
+  spare:
+    sig: "(a, b, c)"
+    surface: SENSE
+    doc: "Positional-only parameters with defaults."
+    body: |
+      def spare(a, b=2, c=3, /):
+          return "%s-%s-%s" % (a, b, c)
+walker:
+  name: UpcaseAgent
+  carries:
+    task: {type: str, role: input}
+    out: {type: str, produced_by: up}
+    out2: {type: str, produced_by: sl}
+    out3: {type: str, produced_by: sp}
+nodes:
+  - {id: up, type: SENSE, owner: code, op: upcase, reads: [task], writes: [out]}
+  - {id: sl, type: SENSE, owner: code, op: slicer, reads: [task], writes: [out2]}
+  - {id: sp, type: SENSE, owner: code, op: spare, reads: [task], writes: [out3]}
+  - {id: done, type: TERMINAL}
+edges:
+  - {from: up, to: sl, modality: mandatory}
+  - {from: sl, to: sp, modality: mandatory}
+  - {from: sp, to: done, modality: mandatory}
+""";
+
+def _impl_ns(src: str, fname: str) -> dict[str, any] {
+    L = src.split("\n");
+    i = next((k for (k, ln) in enumerate(L) if ln.startswith("def _" + fname + "__impl(")), -1);
+    assert i >= 0, fname + ": impl not emitted";
+    j = next((k for (k, ln) in enumerate(L) if k > i and ln.startswith("def ")), len(L));
+    ns: dict[str, any] = {};
+    exec("\n".join(L[i:j]), ns);
+    return ns;
+}
+
+test "a defaulted param in the sig keeps the def's default when the caller leaves it unbound" {
+    # sig (text, timeout), body `def upcase(text, timeout=30)`: the wrapper's
+    # timeout=None was forwarded by name and overrode 30, the recalc failure again
+    src = transpile_ir(BOUND_DEFAULT_IR, "upcase");
+    up = _impl_ns(src, "upcase")["_upcase__impl"];
+    assert up("ab") == "AB|30", up("ab");
+    assert up("ab", None) == "AB|30";
+    assert up("ab", 5) == "AB|5";
+    assert up(text="ab", timeout=0) == "AB|0";
+    # positional-only params: every regular param after them is still passed
+    sl = _impl_ns(src, "slicer")["_slicer__impl"];
+    assert sl("x", "y", "z") == "x-y-z", sl("x", "y", "z");
+    sp = _impl_ns(src, "spare")["_spare__impl"];
+    assert sp("x") == "x-2-3", sp("x");
+    assert sp("x", 9) == "x-9-3";
+    assert sp("x", 9, 8) == "x-9-8";
 }
