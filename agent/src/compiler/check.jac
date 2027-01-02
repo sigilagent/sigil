@@ -1,6 +1,5 @@
 """The compile oracle on one AG-IR text, with no model call and no product around it.
 
-    agir_name      the name an AG-IR files under: its frontmatter `name`, slugged
     gate_report    COMPILE + G4 + G2_OVERLOAD: the `gate` verb's checks
 
 Everything in the agent that judges an AG-IR calls gate_report here: `sigil-agent gate`,
@@ -16,20 +15,7 @@ compiler still lowers the text and still runs G4 and G2_OVERLOAD, and the report
 says the type-check did not run.
 """
 
-import re;
-
-
-# The name sigil files an AG-IR under: its frontmatter `name`, slugged.
-def agir_name(agir: str) -> str {
-    for line in str(agir).splitlines() {
-        s = line.strip();
-        if s.startswith("name:") {
-            raw = s.split(":", 1)[1].strip().strip("\"").strip("'");
-            return re.sub(r"[^a-z0-9_]+", "_", raw.lower()).strip("_") or "untitled_agent";
-        }
-    }
-    return "untitled_agent";
-}
+import from .agir_util { agir_name }
 
 
 # The compile oracle on one text: {ok, report}. The `gate` verb prints this

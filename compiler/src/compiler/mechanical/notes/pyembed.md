@@ -28,11 +28,6 @@ by an escaped keyword, so such a name is left unbound.
 
 Names the Jac text itself declares or imports; binding one again would clash.
 
-## embedded_py
-
-The Python sources embedded in a lowered module, in order: what tests (and
-anything else that used to split on the fence) read the Python half through.
-
 ## embed_py_blocks
 
 The Jac half: everything outside the blocks, read for the names it declares.

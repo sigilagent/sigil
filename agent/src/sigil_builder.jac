@@ -27,12 +27,13 @@ import shutil;
 import subprocess;
 import from .sigil_runtime { sigil_home, _jac_bin, entry_script, project_root, repo_root }
 import from .sigil_api { child_env, JSON_MARKER }
-import from .compiler.check { agir_name, gate_report }
+import from .compiler.check { gate_report }
+import from .compiler.agir_util { agir_name }
 
 glob EDIT_TURNS: int = 60;
 
-# agir_name and gate_report live in src/compiler/check.jac; they are imported above
-# so callers here keep their import.
+# gate_report lives in src/compiler/check.jac and agir_name in src/compiler/agir_util.py;
+# they are imported above so callers here keep their import.
 
 # Gate, then register as the next version of `name`. A failing gate saves nothing.
 def save(agir: str) -> dict[str, any] {

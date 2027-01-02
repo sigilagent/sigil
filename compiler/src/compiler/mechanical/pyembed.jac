@@ -77,6 +77,4 @@ glob _JAC_KEYWORDS: set[str] = {
 
 def _jac_declares(jac: str, name: str) -> bool;
 
-def embedded_py(module_src: str) -> list[str];
-
 def embed_py_blocks(module_src: str) -> str;

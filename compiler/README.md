@@ -40,6 +40,7 @@ src/
   sigil_suite.jac     the test suite (`neojac run sigil_suite`)
   compiler/
     check.jac           structure, the gate, then each target: what `sigil check` reports
+    agir_util.py        small readers of an AG-IR, a tool signature or a lowered module
     gate/gates.jac      COMPILE, G4 and G2_OVERLOAD
     mechanical/         the back-end, with no judgment in it
       compiler.jac        AG-IR to one Jac program (transpile_ir)
@@ -57,7 +58,8 @@ install.sh · install.ps1 · npm/ · docker/   how a release hands it out
 docs/               this program's documentation
 ```
 
-The four `.py` modules above are plain Python on purpose: the Sigil agent runs the
+The five shared `.py` modules above (sigil_ais, sigil_agir_yaml, agir_util, toolib,
+envbind) are plain Python on purpose: the Sigil agent runs the
 same code, as a copy under `agent/src/` that CI holds byte for byte to these
 (`.github/scripts/sync-agir-lib.sh --check`). Edit the compiler's, then run the script
 without `--check` to copy them over.

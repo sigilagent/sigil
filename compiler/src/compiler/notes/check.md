@@ -1,9 +1,5 @@
 # check
 
-## agir_name
-
-The name sigil files an AG-IR under: its frontmatter `name`, slugged.
-
 ## jac_available
 
 True when COMPILE can type-check here: an installed jac, or the runtime this

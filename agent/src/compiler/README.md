@@ -7,7 +7,7 @@ classic compiler:
 src/compiler/
   check.jac          gate_report: the compiler's gate verdict on one AG-IR text,
                      shared by `sigil-agent gate` and the Studio editor
-  agir_util.jac      small readers of an AG-IR, a tool signature or a lowered module
+  agir_util.py       small readers of an AG-IR, a tool signature or a lowered module
   mechanical/        what the lift needs around lowering (lowering itself is the compiler's)
     envbind.py         a module's environment: its dependency manifest and probe
     toolib.py          the builtin tools a code node may bind by name
@@ -29,8 +29,8 @@ src/compiler/
     lift.jac           the public entrypoint: lift(skill, name, skill_dir) -> LiftResult
 ```
 
-`mechanical/envbind.py` and `mechanical/toolib.py`, with `src/sigil_ais.py` and
-`src/sigil_agir_yaml.py`, are copies of the compiler's modules of the same names
+`agir_util.py`, `mechanical/envbind.py` and `mechanical/toolib.py`, with
+`src/sigil_ais.py` and `src/sigil_agir_yaml.py`, are copies of the compiler's modules of the same names
 (compiler/src/), held to them byte for byte by `.github/scripts/sync-agir-lib.sh
 --check` in CI. Edit the compiler's and run the script to copy them here.
 

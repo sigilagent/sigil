@@ -49,102 +49,9 @@ glob PROSE_BUDGET: int = 2500,
 
 def _slot_budget(ret: str, types: any) -> int;
 
-glob PATH_PARAMS: list[any] = [
-    "path",
-    "out",
-    "dest",
-    "outfile",
-    "filename",
-    "file",
-    "out_path",
-    "output_path",
-    "outpath",
-    "target",
-    "target_path",
-    "dest_path",
-];
-
-glob _PATH_SUFFIXES: list[any] = [
-    "_path",
-    "_paths",
-    "_file",
-    "_files",
-    "_dir",
-    "_folder",
-    "_media",
-    "_image",
-    "_images",
-    "_doc",
-    "_workbook",
-];
-
-def is_path_param(name: any) -> bool;
-
-glob CONTENT_PARAMS: list[any] = [
-    "content",
-    "text",
-    "data",
-    "body",
-    "code",
-    "source",
-    "markdown",
-    "html",
-    "payload",
-];
-
-def _pathish_carry(name: any) -> bool;
-
 glob _FALLBACKS: list[any] = [];
 
 glob _INTERMEDIATES: list[any] = [];
-
-glob RESERVED: list[any] = [
-    "True",
-    "False",
-    "None",
-    "and",
-    "or",
-    "not",
-    "in",
-    "is",
-    "if",
-    "else",
-    "elif",
-    "for",
-    "while",
-    "def",
-    "class",
-    "return",
-    "import",
-    "from",
-    "as",
-    "walker",
-    "node",
-    "edge",
-    "obj",
-    "has",
-    "can",
-    "with",
-    "visit",
-    "spawn",
-    "report",
-    "root",
-    "global",
-    "nonlocal",
-    "lambda",
-    "del",
-    "try",
-    "except",
-    "async",
-    "await",
-    "yield",
-    "pass",
-    "enum",
-    "sem",
-    "here",
-    "self",
-    "visitor",
-];
 
 glob BIND: dict[str, any] = {
     "input": "args.inputs[0] if args.inputs else None",
@@ -171,8 +78,6 @@ def _toolfn_prefix(nm: any) -> str;
 
 def _camel(s: any) -> str;
 
-def _safe(s: any) -> str;
-
 def _arch(nid: any, types: any) -> str;
 
 def _slot_name(nid: any, carries: any) -> str;
@@ -182,10 +87,6 @@ def _spawn_worker(nid: any) -> str;
 def _q(s: any) -> str;
 
 def _block_lit(s: any) -> str;
-
-def _param(nm: any) -> str;
-
-def _parse_sig(sig: any) -> list[any];
 
 def _jac_type(tstr: any, types: any) -> list[any];
 
@@ -206,8 +107,6 @@ def _slot_assign(tgt: any, call: str, carries: any, types: any, code_owned: any)
 def _multi_writes(n: any, carries: any, types: any) -> list[any];
 
 def _multi_out_type(nid: any, types: any) -> str;
-
-def _record_fields(text: any) -> list[str];
 
 def _record_fields_for(n: any, w: str, carries: any, types: any) -> list[str];
 
@@ -280,13 +179,9 @@ def _bind_args(params: any, reads: any, carries: any, types: any, write_target: 
 
 def _shared_helpers -> str;
 
-def _load_ir(text: str) -> any;
-
 def _dispatcher_lines(
     fnname: str, toollist: any, arg_fields: any, sense: bool = False
 ) -> list[any];
-
-def _py_ok(code: str) -> bool;
 
 glob _SHELL_CLIS: list[any] = [
     "pandoc",
@@ -326,8 +221,6 @@ def _rewrite_exec_subprocess(body: str) -> str;
 def _indent_py(body: str, pad: str) -> list[any];
 
 def _py_parse_error(body: str) -> str;
-
-def unparseable_tools(osp: str) -> list[str];
 
 def _body_lines(body: str, params: list[any]) -> list[any];
 
